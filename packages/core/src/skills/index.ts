@@ -91,7 +91,9 @@ function quoteYaml(val: string): string {
   return clean
 }
 
-function splitFrontmatter(markdown: string): { fields: Record<string, string>; body: string } | null {
+function splitFrontmatter(
+  markdown: string,
+): { fields: Record<string, string>; body: string } | null {
   const normalized = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
   const trimmed = normalized.trimStart()
   if (!trimmed.startsWith('---\n')) return null
@@ -112,7 +114,7 @@ function splitFrontmatter(markdown: string): { fields: Record<string, string>; b
 /** Parses a Fixnote Skill note (`fixnote: skill` in YAML frontmatter), or null for normal notes. */
 export function parseSkill(markdown: string): ParsedSkill | null {
   const parsed = splitFrontmatter(markdown)
-  if (!parsed || parsed.fields.fixnote !== 'skill') return null
+  if (parsed?.fields.fixnote !== 'skill') return null
   const name = parsed.fields.name?.trim() || 'Untitled skill'
   const slug = slugifySkill(parsed.fields.slug || name)
   const description = parsed.fields.description?.trim() || ''
@@ -250,7 +252,9 @@ export class SkillStore {
     reason: string
     clientName: string
   }): Promise<SkillProposal> {
-    const parsed = parseSkill(input.proposedContent) ?? parseImportedSkill(input.proposedContent, input.name || input.slug)
+    const parsed =
+      parseSkill(input.proposedContent) ??
+      parseImportedSkill(input.proposedContent, input.name || input.slug)
     const normalizedContent = formatSkillMarkdown(
       { ...parsed.meta, slug: slugifySkill(input.slug || parsed.meta.slug) },
       parsed.body,
@@ -283,7 +287,9 @@ export class SkillStore {
     return proposal
   }
 
-  async listProposals(status: 'pending' | 'accepted' | 'rejected' | 'all' = 'pending'): Promise<SkillProposal[]> {
+  async listProposals(
+    status: 'pending' | 'accepted' | 'rejected' | 'all' = 'pending',
+  ): Promise<SkillProposal[]> {
     const where = status === 'all' ? '' : 'WHERE status = ?'
     const rows = await this.db.query<{
       id: string
@@ -329,7 +335,9 @@ export class SkillStore {
    * Lists visible Skills as SEP-2640 manifests (`io.modelcontextprotocol/skills`), strictly isolated
    * to `SKILL_SQL` notes and filtered by `mcpScope` (and optional project `folderId`).
    */
-  async listCatalog(opts: { scope?: McpScope | null; projectFolderId?: string | null } = {}): Promise<SkillManifest[]> {
+  async listCatalog(
+    opts: { scope?: McpScope | null; projectFolderId?: string | null } = {},
+  ): Promise<SkillManifest[]> {
     const rows = await this.db.query<{
       id: string
       folder_id: string | null
@@ -348,8 +356,7 @@ export class SkillStore {
           folders.map((f) => ({ id: f.id, parentId: f.parent_id })),
         )
       : null
-    const allowedNotes =
-      opts.scope && opts.scope.kind === 'some' ? new Set(opts.scope.notes) : null
+    const allowedNotes = opts.scope && opts.scope.kind === 'some' ? new Set(opts.scope.notes) : null
 
     const projectSubtree = opts.projectFolderId
       ? scopeFolderIds(
@@ -417,7 +424,7 @@ export class SkillStore {
     opts: { scope?: McpScope | null; projectFolderId?: string | null } = {},
   ): Promise<{ uri: string; mimeType: string; text: string; sha256: string } | null> {
     const parsedUri = parseSkillUri(uri)
-    if (!parsedUri || parsedUri.file !== 'SKILL.md') return null
+    if (parsedUri?.file !== 'SKILL.md') return null
     const manifest = await this.getManifest(parsedUri.slug, opts)
     if (!manifest) return null
     const [row] = await this.db.query<{ content: string }>(
