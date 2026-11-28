@@ -3,6 +3,7 @@ import { LINK_SQL, linkUrlOf } from '../links/note'
 import type { SqlDriver, SqlRow, SqlValue } from '../platform'
 import { containsProtectedReference } from '../privacy/reference'
 import { type ProtectionChange, receivedProtection, scrubProtectedCopies } from '../privacy/scrub'
+import { parseSkill, SKILL_SQL } from '../skills'
 import { merge3, unionLines } from '../sync/merge'
 import { addTasks, type DailyTask, openTaskItems } from './daily'
 import { deriveExcerpt, deriveTitle, taskProgress, toPlainText } from './markdown'
@@ -12,6 +13,7 @@ import {
   type ConflictChoice,
   type Counts,
   type Folder,
+  type FolderKindCounts,
   MARK_END,
   MARK_START,
   type Note,
@@ -110,17 +112,23 @@ const SUMMARY_COLUMNS = `
 
 function toSummary(row: NoteRow): NoteSummary {
   const body = row.body ?? ''
-  const url = linkUrlOf(body)
+  const parsedSkill = parseSkill(body)
+  const url = parsedSkill ? null : linkUrlOf(body)
   return {
     ...(url ? { url } : {}),
+    ...(parsedSkill ? { skill: parsedSkill.meta } : {}),
     id: row.id,
     folderId: row.folder_id,
     type: row.type as NoteType,
     dailyDate: row.daily_date,
-    title: row.title,
-    excerpt: deriveExcerpt(body),
-    tasks: taskProgress(body),
-    cover: body.match(/!\[[^\]]*\]\(((?:attachment:|https?:\/\/)[^)\s]+)/)?.[1] ?? null,
+    title: parsedSkill ? parsedSkill.meta.name : row.title,
+    excerpt: parsedSkill
+      ? parsedSkill.meta.description || deriveExcerpt(parsedSkill.body)
+      : deriveExcerpt(body),
+    tasks: parsedSkill ? null : taskProgress(body),
+    cover: parsedSkill
+      ? null
+      : (body.match(/!\[[^\]]*\]\(((?:attachment:|https?:\/\/)[^)\s]+)/)?.[1] ?? null),
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
     sharedId: row.shared_id ?? null,
     readOnly: Number(row.read_only) === 1,
@@ -152,7 +160,19 @@ function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } 
     where.push('n.type = ?')
     params.push(filter.type)
   }
-  if (filter.links) where.push(LINK_SQL)
+  if (filter.links) {
+    where.push(LINK_SQL)
+    where.push(`NOT ${SKILL_SQL}`)
+  }
+  if (filter.skills) where.push(SKILL_SQL)
+  if (filter.kind === 'skills') where.push(SKILL_SQL)
+  else if (filter.kind === 'links') {
+    where.push(LINK_SQL)
+    where.push(`NOT ${SKILL_SQL}`)
+  } else if (filter.kind === 'notes') {
+    where.push(`NOT ${LINK_SQL}`)
+    where.push(`NOT ${SKILL_SQL}`)
+  }
   if (filter.pinned !== undefined) {
     where.push(filter.pinned ? 'n.pinned_at IS NOT NULL' : 'n.pinned_at IS NULL')
   }
@@ -596,11 +616,13 @@ export class NotesRepo {
       inbox: number
       daily: number
       links: number
+      skills: number
     }>(
       `SELECT count(*) AS "all",
               coalesce(sum(n.folder_id IS NULL), 0) AS inbox,
               coalesce(sum(n.type = 'daily'), 0) AS daily,
-              coalesce(sum(${LINK_SQL}), 0) AS links
+              coalesce(sum(${LINK_SQL} AND NOT ${SKILL_SQL}), 0) AS links,
+              coalesce(sum(${SKILL_SQL}), 0) AS skills
          FROM notes n WHERE n.deleted_at IS NULL`,
     )
     return {
@@ -608,18 +630,20 @@ export class NotesRepo {
       inbox: Number(row?.inbox ?? 0),
       daily: Number(row?.daily ?? 0),
       links: Number(row?.links ?? 0),
+      skills: Number(row?.skills ?? 0),
     }
   }
 
   /** The sidebar and list header share one query, and one IPC round trip on desktop. */
   async navigation(): Promise<{ counts: Counts; folders: Folder[] }> {
     const rows = await this.db.query<
-      FolderRow & { all: number; inbox: number; daily: number; links: number }
+      FolderRow & { all: number; inbox: number; daily: number; links: number; skills: number }
     >(
       `SELECT ${FOLDER_COLUMNS}, totals.* FROM (
          SELECT count(*) AS "all", coalesce(sum(n.folder_id IS NULL), 0) AS inbox,
                 coalesce(sum(n.type = 'daily'), 0) AS daily,
-                coalesce(sum(${LINK_SQL}), 0) AS links
+                coalesce(sum(${LINK_SQL} AND NOT ${SKILL_SQL}), 0) AS links,
+                coalesce(sum(${SKILL_SQL}), 0) AS skills
            FROM notes n WHERE n.deleted_at IS NULL
        ) totals LEFT JOIN folders f ON f.deleted_at IS NULL
        ORDER BY f.sort, f.name COLLATE NOCASE`,
@@ -631,9 +655,30 @@ export class NotesRepo {
         inbox: Number(row?.inbox ?? 0),
         daily: Number(row?.daily ?? 0),
         links: Number(row?.links ?? 0),
+        skills: Number(row?.skills ?? 0),
       },
       // A LEFT JOIN still returns the aggregate row when there are no folders.
       folders: foldersFromRows(rows.filter((r) => r.id !== null)),
+    }
+  }
+
+  /** Counts of notes, links, and skills inside a folder subtree (to show kind chips only when 2+ kinds exist). */
+  async folderKinds(folderId: string): Promise<FolderKindCounts> {
+    const [row] = await this.db.query<{ notes: number; links: number; skills: number }>(
+      `WITH RECURSIVE sub(id) AS (
+         SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+           WHERE f.deleted_at IS NULL
+       )
+       SELECT coalesce(sum(NOT ${LINK_SQL} AND NOT ${SKILL_SQL}), 0) AS notes,
+              coalesce(sum(${LINK_SQL} AND NOT ${SKILL_SQL}), 0) AS links,
+              coalesce(sum(${SKILL_SQL}), 0) AS skills
+         FROM notes n WHERE n.deleted_at IS NULL AND n.folder_id IN (SELECT id FROM sub)`,
+      [folderId],
+    )
+    return {
+      notes: Number(row?.notes ?? 0),
+      links: Number(row?.links ?? 0),
+      skills: Number(row?.skills ?? 0),
     }
   }
 

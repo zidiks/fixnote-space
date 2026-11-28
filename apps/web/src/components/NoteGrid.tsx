@@ -131,12 +131,15 @@ export function NoteGrid({
   empty,
   pinnedFirst = false,
   onNew,
+  newLabel,
 }: {
   filter: NoteFilter
   empty: React.ReactNode
   pinnedFirst?: boolean
   /** Shows a "New note" item first (in a folder: a note in that folder). */
   onNew?: () => void
+  /** Custom label for the "New …" card/row (e.g. "New link", "New skill"). */
+  newLabel?: string
 }) {
   const { t } = useTranslation()
   const view = useUi((s) => s.noteView)
@@ -160,9 +163,9 @@ export function NoteGrid({
   const newItem = onNew ? (
     <li>
       {view === 'cards' ? (
-        <NewNoteCard onClick={onNew} />
+        <NewNoteCard onClick={onNew} label={newLabel} />
       ) : (
-        <NewNoteRow onClick={onNew} compact={view === 'compact'} />
+        <NewNoteRow onClick={onNew} compact={view === 'compact'} label={newLabel} />
       )}
     </li>
   ) : null
@@ -239,9 +242,9 @@ export function NoteGrid({
                     <Item note={note} inFolder={filter.folderId} date={date} />
                   ) : onNew ? (
                     view === 'cards' ? (
-                      <NewNoteCard onClick={onNew} />
+                      <NewNoteCard onClick={onNew} label={newLabel} />
                     ) : (
-                      <NewNoteRow onClick={onNew} compact={view === 'compact'} />
+                      <NewNoteRow onClick={onNew} compact={view === 'compact'} label={newLabel} />
                     )
                   ) : null}
                 </div>
@@ -268,7 +271,15 @@ export function NoteGrid({
   )
 }
 
-function NewNoteRow({ onClick, compact }: { onClick: () => void; compact: boolean }) {
+function NewNoteRow({
+  onClick,
+  compact,
+  label,
+}: {
+  onClick: () => void
+  compact: boolean
+  label?: string
+}) {
   const { t } = useTranslation()
   return (
     <button
@@ -280,12 +291,12 @@ function NewNoteRow({ onClick, compact }: { onClick: () => void; compact: boolea
       )}
     >
       <Plus className="size-4" />
-      {t('sidebar.newNote')}
+      {label ?? t('sidebar.newNote')}
     </button>
   )
 }
 
-function NewNoteCard({ onClick }: { onClick: () => void }) {
+function NewNoteCard({ onClick, label }: { onClick: () => void; label?: string }) {
   const { t } = useTranslation()
   return (
     <button
@@ -294,7 +305,7 @@ function NewNoteCard({ onClick }: { onClick: () => void }) {
       className="flex h-full min-h-32 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed text-sm text-muted-foreground transition-colors outline-none hover:border-foreground/30 hover:bg-card hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
     >
       <Plus className="size-5" />
-      {t('sidebar.newNote')}
+      {label ?? t('sidebar.newNote')}
     </button>
   )
 }

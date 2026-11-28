@@ -59,6 +59,7 @@ import { NoteEditor, type NoteEditorHandle, type SaveState } from './editor/Note
 import { LiveBar, useSharedLive } from './LiveBar'
 import { NewFolderDialog } from './NewFolderDialog'
 import { ShareDialog } from './ShareDialog'
+import { SkillHeader } from './SkillDialogs'
 
 export function NoteView({ id }: { id: string }) {
   const { t, i18n } = useTranslation()
@@ -359,6 +360,17 @@ export function NoteView({ id }: { id: string }) {
       {shared.live ? <LiveBar live={shared.live} /> : null}
 
       <div className="mt-6">
+        {n.skill ? (
+          <SkillHeader
+            note={n}
+            onRestore={async (content) => {
+              const saved = await repo.updateContent(n.id, content, { base: n.content })
+              savedNote(n, saved)
+              setPrivacyRevision((r) => r + 1)
+              await invalidate()
+            }}
+          />
+        ) : null}
         {n.sharedId && !shared.live && !shared.failed ? (
           <p className="text-sm text-muted-foreground">{t('people.connecting')}</p>
         ) : (

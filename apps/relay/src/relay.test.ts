@@ -391,7 +391,7 @@ describe('MCP answers', () => {
     const c = ctx()
     expect(await answer({ jsonrpc: '2.0', method: 'notifications/initialized' }, c)).toBeNull()
     expect(await answerBody([{ jsonrpc: '2.0', method: 'notifications/x' }], c)).toBeNull()
-    expect(await answer({ jsonrpc: '2.0', id: 9, method: 'resources/read' }, c)).toMatchObject({
+    expect(await answer({ jsonrpc: '2.0', id: 9, method: 'prompts/get' }, c)).toMatchObject({
       error: { code: -32601 },
     })
     expect(await answer({ id: 1 }, c)).toMatchObject({ error: { code: -32600 } })

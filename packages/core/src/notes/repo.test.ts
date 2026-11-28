@@ -168,7 +168,7 @@ describe('listNotes', () => {
     expect(await titles({ folderId: folder.id })).toEqual(['filed #work/fixnote'])
     expect(await titles({ type: 'daily' })).toEqual(['Daily'])
     expect(await titles({ updatedSince: t })).toEqual(['Daily', 'filed #work/fixnote'])
-    expect(await repo.counts()).toEqual({ all: 3, inbox: 2, daily: 1, links: 0 })
+    expect(await repo.counts()).toEqual({ all: 3, inbox: 2, daily: 1, links: 0, skills: 0 })
     // A folder also lists the notes of its subfolders.
     const sub = await repo.createFolder('Sub', folder.id)
     await repo.createNote({ content: 'deeper', folderId: sub.id })
@@ -279,7 +279,7 @@ describe('daily notes', () => {
 describe('folders', () => {
   it('reads navigation in one query, including an empty library and no remaining folders', async () => {
     expect(await repo.navigation()).toEqual({
-      counts: { all: 0, inbox: 0, daily: 0, links: 0 },
+      counts: { all: 0, inbox: 0, daily: 0, links: 0, skills: 0 },
       folders: [],
     })
     const folder = await repo.createFolder('Work')

@@ -76,6 +76,8 @@ function useRouteLabel(route: Route): string {
       return t('layout.overview')
     case 'links':
       return t('links.nav')
+    case 'skills':
+      return t('skills.nav')
   }
 }
 

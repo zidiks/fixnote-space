@@ -3,6 +3,7 @@ import { appInfo } from '@fixnote/platform-tauri'
 import { Button, cn, Kbd, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
 import { useQuery } from '@tanstack/react-query'
 import {
+  Blocks,
   CalendarDays,
   CloudAlert,
   CloudCheck,
@@ -23,7 +24,7 @@ import { useLlm } from '../lib/assistant/llm'
 import { useTidy } from '../lib/assistant/tidy'
 import { useLayout, useListRoute } from '../lib/layout'
 import { usePlatform } from '../lib/platform'
-import { useCounts, useOpenDaily } from '../lib/queries'
+import { useCounts, useOpenDaily, usePendingSkillProposalCount } from '../lib/queries'
 import { useShortcutLabel } from '../lib/shortcuts'
 import { ProCard } from './ProCard'
 import { SidebarFolders } from './SidebarFolders'
@@ -70,6 +71,7 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
   const route = useUi((s) => s.route)
   const navigate = useUi((s) => s.navigate)
   const counts = useCounts().data
+  const pendingSkills = usePendingSkillProposalCount().data ?? 0
   const openDaily = useOpenDaily()
   const tidyPending = useTidy((s) => s.pending)
   const layout = useLayout()
@@ -79,6 +81,8 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
   const homeActive = layout === 'notes' ? list?.kind === 'home' && !whole : route.kind === 'home'
   const todayActive = layout === 'notes' && list?.kind === 'today' && !whole
   const linksActive = layout === 'notes' ? list?.kind === 'links' && !whole : route.kind === 'links'
+  const skillsActive =
+    layout === 'notes' ? list?.kind === 'skills' && !whole : route.kind === 'skills'
   const overviewActive = layout === 'notes' && route.kind === 'overview'
   const tidyActive = route.kind === 'tidy'
   const activeNav = homeActive
@@ -87,11 +91,13 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       ? 'today'
       : linksActive
         ? 'links'
-        : overviewActive
-          ? 'overview'
-          : tidyActive
-            ? 'tidy'
-            : null
+        : skillsActive
+          ? 'skills'
+          : overviewActive
+            ? 'overview'
+            : tidyActive
+              ? 'tidy'
+              : null
   // Today: the daily note; in the notes layout also what was edited today, listed beside it.
   const today = () =>
     openDaily.mutate(undefined, {
@@ -151,6 +157,13 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
             count={counts?.links}
             active={linksActive}
             onClick={() => navigate({ kind: 'links' })}
+          />
+          <NavItem
+            icon={Blocks}
+            label={t('skills.nav')}
+            count={pendingSkills > 0 ? pendingSkills : counts?.skills}
+            active={skillsActive}
+            onClick={() => navigate({ kind: 'skills' })}
           />
           {layout === 'notes' ? (
             <NavItem

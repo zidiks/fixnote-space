@@ -1,5 +1,6 @@
 /** Plain-text helpers over note Markdown. Pure functions; no Markdown parser dependency. */
 import { redactProtectedReferences } from '../privacy/reference'
+import { parseSkill } from '../skills'
 
 const FENCE = /^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm
 
@@ -80,6 +81,12 @@ export function toPlainText(markdown: string, opts: { tasks?: boolean } = {}): s
 
 /** First non-empty line as plain text, Bear-style. Empty string when the note is blank. */
 export function deriveTitle(markdown: string, max = 120): string {
+  const skill = parseSkill(markdown)
+  if (skill) {
+    return skill.meta.name.length > max
+      ? `${skill.meta.name.slice(0, max - 1).trimEnd()}…`
+      : skill.meta.name
+  }
   const first = plainLines(markdown)[0] ?? ''
   return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first
 }

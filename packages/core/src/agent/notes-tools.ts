@@ -8,6 +8,7 @@ import type { NotesRepo } from '../notes/repo'
 import type { Folder, Note } from '../notes/types'
 import type { SqlDriver } from '../platform'
 import { protectedReferenceMatches, redactProtectedReferences } from '../privacy/reference'
+import { parseSkill, type SkillManifest, SkillStore } from '../skills'
 import type { ToolLevel } from './tool-specs'
 
 /** A tool was refused by the user's settings; the message says where to change them. */
@@ -177,10 +178,15 @@ export class NoteTools {
     return !reach.folderIds || reach.folderIds.has(id)
   }
 
-  /** A note the tools may see, or an error that does not reveal whether it exists. */
+  /** A note the tools may see, or an error that does not reveal whether it exists. Skills are isolated. */
   protected async visibleNote(reach: Reach, id: string): Promise<Note> {
     const note = await this.repo.getNote(id)
     if (!note || !this.sees(reach, note)) throw new Error(`No note with id ${id}.`)
+    if (note.skill) {
+      throw new Error(
+        `Item ${id} is an Agent Skill, not a regular note. Use get_skill("${note.skill.slug}") to read it or propose_skill_edit to suggest changes.`,
+      )
+    }
     return note
   }
 
@@ -336,12 +342,15 @@ export class NoteTools {
     )
     const ids = [...new Set(hits.map((h) => h.noteId))]
     const rows = ids.length
-      ? await this.db.query<{ id: string; folder_id: string | null }>(
-          `SELECT id, folder_id FROM notes WHERE id IN (${ids.map(() => '?').join(',')})`,
+      ? await this.db.query<{ id: string; folder_id: string | null; head: string }>(
+          `SELECT id, folder_id, substr(content, 1, 1400) AS head FROM notes WHERE id IN (${ids.map(() => '?').join(',')})`,
           ids,
         )
       : []
     const folderOf = new Map(rows.map((r) => [r.id, r.folder_id]))
+    const skillIds = new Set(rows.filter((r) => parseSkill(r.head) !== null).map((r) => r.id))
+    // Strictly isolate Agent Skills from regular note search.
+    hits = hits.filter((h) => !skillIds.has(h.noteId))
     if (reach.folderIds) {
       hits = hits.filter((h) =>
         this.sees(reach, { id: h.noteId, folderId: folderOf.get(h.noteId) ?? null }),
@@ -377,10 +386,10 @@ export class NoteTools {
     const within = folder?.trim() ? this.folderRef(reach, folder) : null
     const want = Math.min(Math.max(limit, 1), 50)
     const page = await this.repo.listNotes({
-      limit: reach.folderIds ? 200 : want,
+      limit: reach.folderIds ? 200 : want + 20,
       ...(within ? { filter: { folderId: within.id } } : {}),
     })
-    const items = page.items.filter((n) => this.sees(reach, n)).slice(0, want)
+    const items = page.items.filter((n) => !n.skill && this.sees(reach, n)).slice(0, want)
     if (!items.length) {
       return within ? `No notes in "${this.folderPath(reach, within.id)}".` : 'No notes yet.'
     }
@@ -419,6 +428,11 @@ export class NoteTools {
   async create(content: string, folder?: string): Promise<string> {
     await this.need('write')
     if (!content.trim()) throw new Error('The note is empty.')
+    if (parseSkill(content)) {
+      throw new AccessError(
+        'Cannot create an Agent Skill directly with create_note. Create skills in Fixnote or propose edits to existing ones with propose_skill_edit.',
+      )
+    }
     assertNoProtectedReferences(content)
     const folderId = this.target(await this.reach(), folder)
     const { result } = await this.track(
@@ -620,5 +634,73 @@ export class NoteTools {
       [day],
     )
     return row ? this.repo.getNote(row.id) : null
+  }
+
+  // ── Agent Skills (SEP-2640 + Outbox) ──────────────────────────────────────
+
+  /** SEP-2640 `skills/list`: catalog of isolated Agent Skills with SHA-256 digests. */
+  async skillsList(projectFolder?: string): Promise<SkillManifest[]> {
+    await this.need('read')
+    const reach = await this.reach()
+    const within = projectFolder?.trim() ? this.folderRef(reach, projectFolder) : null
+    return new SkillStore(this.db).listCatalog({
+      scope: reach.scope,
+      projectFolderId: within?.id ?? null,
+    })
+  }
+
+  /** SEP-2640 `skills/get`: manifest for a single skill by URI or slug. */
+  async skillsGet(uriOrSlug: string): Promise<SkillManifest | null> {
+    await this.need('read')
+    const reach = await this.reach()
+    return new SkillStore(this.db).getManifest(uriOrSlug, { scope: reach.scope })
+  }
+
+  /** SEP-2640 `resources/read` for `skill://<slug>/SKILL.md`. */
+  async skillsRead(
+    uri: string,
+  ): Promise<{ uri: string; mimeType: string; text: string; sha256: string } | null> {
+    await this.need('read')
+    const reach = await this.reach()
+    return new SkillStore(this.db).readResource(uri, { scope: reach.scope })
+  }
+
+  /** Fallback tool `list_skills` for MCP clients without native SEP-2640 support. */
+  async listSkills(folder?: string): Promise<string> {
+    const skills = await this.skillsList(folder)
+    if (!skills.length) return 'No Agent Skills available.'
+    return skills
+      .map(
+        (s, i) =>
+          `${i + 1}. ${s.name} (slug: ${s.slug}, v${s.version}, ${s.scope}, uri: ${s.uri})${s.description ? `\n   ${s.description}` : ''}`,
+      )
+      .join('\n\n')
+  }
+
+  /** Fallback tool `get_skill` for MCP clients without native SEP-2640 support. */
+  async getSkill(slugOrUri: string): Promise<string> {
+    const manifest = await this.skillsGet(slugOrUri)
+    if (!manifest) throw new Error(`No Agent Skill found for "${slugOrUri}".`)
+    const res = await this.skillsRead(manifest.uri)
+    if (!res) throw new Error(`No Agent Skill found for "${slugOrUri}".`)
+    return res.text
+  }
+
+  /** Outbox tool `propose_skill_edit`: queues a proposed skill change for human approval. */
+  async proposeSkillEdit(slug: string, content: string, reason: string): Promise<string> {
+    await this.need('write')
+    assertNoProtectedReferences(content)
+    const reach = await this.reach()
+    const store = new SkillStore(this.db)
+    const existing = await store.getManifest(slug, { scope: reach.scope })
+    const proposal = await store.propose({
+      noteId: existing?.noteId ?? null,
+      slug: existing?.slug ?? slug,
+      name: existing?.name,
+      proposedContent: content,
+      reason,
+      clientName: this.opts.provider(),
+    })
+    return `Queued skill proposal "${proposal.name}" (slug: ${proposal.slug}, proposal id: ${proposal.id}) in Fixnote Outbox for user approval. Skills are never modified without explicit confirmation.`
   }
 }

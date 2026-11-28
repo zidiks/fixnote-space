@@ -50,6 +50,12 @@ export async function runNoteTool(
       return tools.renameFolder(need(args, 'folder'), need(args, 'name'))
     case 'delete_folder':
       return tools.deleteFolder(need(args, 'folder'))
+    case 'list_skills':
+      return tools.listSkills(str(args.folder) || undefined)
+    case 'get_skill':
+      return tools.getSkill(need(args, 'slug'))
+    case 'propose_skill_edit':
+      return tools.proposeSkillEdit(need(args, 'slug'), need(args, 'content'), need(args, 'reason'))
     default:
       throw new Error(`There is no tool named ${name}.`)
   }

@@ -161,6 +161,38 @@ export const NOTE_TOOL_SPECS: readonly ToolSpec[] = [
     parameters: params({ folder: { type: 'string', description: FOLDER } }, ['folder']),
     level: 'full',
   },
+  {
+    name: 'list_skills',
+    description:
+      'Lists Agent Skills (reusable SKILL.md instruction sets) available to this client, with their slug, version, description, and skill:// URI. Call get_skill(slug) when a task matches a skill.',
+    parameters: params({
+      folder: { type: 'string', description: `Optional project folder filter. ${FOLDER}` },
+    }),
+    level: 'read',
+  },
+  {
+    name: 'get_skill',
+    description:
+      'Reads the full SKILL.md instructions for an Agent Skill by slug or skill:// URI. Skills are isolated from regular notes.',
+    parameters: params({ slug: { type: 'string', description: 'Skill slug or skill:// URI' } }, [
+      'slug',
+    ]),
+    level: 'read',
+  },
+  {
+    name: 'propose_skill_edit',
+    description:
+      'Queues a proposed edit (or new skill) into the Fixnote Outbox for human approval. Agents cannot modify skills directly.',
+    parameters: params(
+      {
+        slug: { type: 'string', description: 'Target skill slug' },
+        content: { type: 'string', description: 'Proposed full SKILL.md markdown content' },
+        reason: { type: 'string', description: 'Why this change is proposed' },
+      },
+      ['slug', 'content', 'reason'],
+    ),
+    level: 'write',
+  },
 ]
 
 export function noteToolSpec(name: string): ToolSpec {

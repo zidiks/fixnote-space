@@ -13,9 +13,12 @@ import {
   cn,
 } from '@fixnote/ui'
 import {
+  Blocks,
   CalendarDays,
   Check,
   CheckSquare,
+  Download,
+  ExternalLink,
   FileText,
   Folder,
   FolderInput,
@@ -34,11 +37,42 @@ import { useLlm } from '../lib/assistant/llm'
 import { acquireAttachmentUrl, releaseAttachmentUrl } from '../lib/attachments'
 import { useCommentAlerts } from '../lib/comments/store'
 import { useDb } from '../lib/db'
+import { platform } from '../lib/platform'
 import { useDeleteWithUndo, useFolders, useMoveNote, useSetPinned } from '../lib/queries'
 import { useNotePress } from '../lib/selection'
 import { formatCardDate } from '../lib/time'
+import { exportSkillMarkdown } from './SkillDialogs'
 
 const LOCAL_IMG_SRC = /^(data:image\/|blob:)/i
+
+/** Site favicon for a saved link, respecting localOnly and falling back to Link2 on error. */
+function LinkFavicon({ url, className = 'size-3.5' }: { url: string; className?: string }) {
+  const localOnly = useLlm((s) => s.localOnly)
+  const [failed, setFailed] = useState(false)
+  const host = linkHost(url)
+  if (localOnly || !host || failed) {
+    return <Link2 className={cn(className, 'shrink-0 text-muted-foreground')} />
+  }
+  return (
+    <img
+      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`}
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      draggable={false}
+      onError={() => setFailed(true)}
+      className={cn(className, 'shrink-0 rounded-[3px] object-contain')}
+    />
+  )
+}
+
+/** Distinct leading icon by item kind: Skill icon, Link favicon, Daily calendar, or Document. */
+function NoteItemIcon({ note, className = 'size-3.5' }: { note: NoteSummary; className?: string }) {
+  if (note.skill) return <Blocks className={cn(className, 'shrink-0 text-brand')} />
+  if (note.url) return <LinkFavicon url={note.url} className={className} />
+  if (note.type === 'daily') return <CalendarDays className={cn(className, 'shrink-0')} />
+  return <FileText className={cn(className, 'shrink-0')} />
+}
 
 /** The note's first image: attachments resolve to a ref-counted object URL; remote URLs respect localOnly. */
 function useCoverUrl(src: string): string | null {
@@ -110,6 +144,7 @@ function Thumb({ src, small = false }: { src: string; small?: boolean }) {
 /** Lazy menu body: only subscribes to folders & mutations when right-click menu is open. */
 function NoteMenuBody({ note }: { note: NoteSummary }) {
   const { t } = useTranslation()
+  const { repo } = useDb()
   const navigate = useUi((s) => s.navigate)
   const folders = useFolders().data ?? []
   const move = useMoveNote()
@@ -124,6 +159,24 @@ function NoteMenuBody({ note }: { note: NoteSummary }) {
         <SquareArrowOutUpRight />
         {t('menu.open')}
       </ContextMenuItem>
+      {note.url ? (
+        <ContextMenuItem onSelect={() => void platform.openExternal(note.url as string)}>
+          <ExternalLink />
+          {t('links.openInBrowser')}
+        </ContextMenuItem>
+      ) : null}
+      {note.skill ? (
+        <ContextMenuItem
+          onSelect={() => {
+            void repo.getNote(note.id).then((full) => {
+              if (full) void exportSkillMarkdown(full)
+            })
+          }}
+        >
+          <Download />
+          {t('skills.export')}
+        </ContextMenuItem>
+      ) : null}
       <ContextMenuItem onSelect={() => setPinned.mutate({ id: note.id, pinned: !pinned })}>
         {pinned ? <PinOff /> : <Pin />}
         {pinned ? t('pin.unpin') : t('pin.pin')}
@@ -223,9 +276,13 @@ function useMarks(note: NoteSummary, inFolder: string | undefined) {
         <Users className="size-3.5 shrink-0 text-brand" aria-label={t('people.badge')} />
       ) : null}
       <CommentBadge sharedId={note.sharedId} />
+      {note.skill ? (
+        <span className="inline-flex shrink-0 items-center rounded bg-brand/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-brand">
+          v{note.skill.version}
+        </span>
+      ) : null}
       {note.url ? (
         <span className="flex min-w-0 items-center gap-1" title={note.url}>
-          <Link2 className="size-3.5 shrink-0" aria-label={t('links.badge')} />
           <span className="truncate">{linkHost(note.url)}</span>
         </span>
       ) : null}
@@ -276,7 +333,6 @@ function NoteCardView({ note, inFolder, date = 'edited' }: ItemProps) {
   const { t, i18n } = useTranslation()
   const marks = useMarks(note, inFolder)
   const press = useNotePress(note)
-  const Icon = note.type === 'daily' ? CalendarDays : FileText
 
   return (
     <NoteMenu note={note}>
@@ -290,7 +346,7 @@ function NoteCardView({ note, inFolder, date = 'edited' }: ItemProps) {
         ) : null}
         {note.cover ? <Cover src={note.cover} /> : null}
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Icon className="size-3.5" />
+          <NoteItemIcon note={note} className="size-3.5" />
           <span>
             {formatCardDate(
               date === 'created' ? note.createdAt : note.updatedAt,
@@ -337,13 +393,16 @@ function NoteRowView({ note, inFolder, date = 'edited' }: ItemProps) {
       >
         {press.selecting ? <SelectMark selected={press.selected} className="self-center" /> : null}
         <span className="min-w-0 flex-1">
-          <span
-            className={cn(
-              'block truncate font-medium leading-[22px]',
-              !note.title && 'text-muted-foreground',
-            )}
-          >
-            {note.title || t('common.untitled')}
+          <span className="flex items-center gap-1.5">
+            {note.skill || note.url ? <NoteItemIcon note={note} className="size-3.5" /> : null}
+            <span
+              className={cn(
+                'block min-w-0 flex-1 truncate font-medium leading-[22px]',
+                !note.title && 'text-muted-foreground',
+              )}
+            >
+              {note.title || t('common.untitled')}
+            </span>
           </span>
           {note.excerpt ? (
             <span className="mt-0.5 line-clamp-2 text-[13px] leading-[22px] text-muted-foreground [overflow-wrap:anywhere]">
@@ -373,7 +432,6 @@ function NoteLineView({ note, inFolder, date = 'edited' }: ItemProps) {
   const { t, i18n } = useTranslation()
   const marks = useMarks(note, inFolder)
   const press = useNotePress(note)
-  const Icon = note.type === 'daily' ? CalendarDays : FileText
 
   return (
     <NoteMenu note={note}>
@@ -388,7 +446,7 @@ function NoteLineView({ note, inFolder, date = 'edited' }: ItemProps) {
         {press.selecting ? (
           <SelectMark selected={press.selected} />
         ) : (
-          <Icon className="size-4 shrink-0 text-muted-foreground" />
+          <NoteItemIcon note={note} className="size-4 text-muted-foreground" />
         )}
         <span className={cn('shrink truncate font-medium', !note.title && 'text-muted-foreground')}>
           {note.title || t('common.untitled')}
@@ -445,13 +503,16 @@ function NoteSnippetView({
       >
         {press.selecting ? <SelectMark selected={press.selected} className="mt-0.5" /> : null}
         <span className="min-w-0 flex-1">
-          <span
-            className={cn(
-              'block truncate text-sm font-medium',
-              !note.title && 'text-muted-foreground',
-            )}
-          >
-            {note.title || t('common.untitled')}
+          <span className="flex items-center gap-1.5">
+            {note.skill || note.url ? <NoteItemIcon note={note} className="size-3.5" /> : null}
+            <span
+              className={cn(
+                'block min-w-0 flex-1 truncate text-sm font-medium',
+                !note.title && 'text-muted-foreground',
+              )}
+            >
+              {note.title || t('common.untitled')}
+            </span>
           </span>
           {text ? (
             <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">

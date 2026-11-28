@@ -1,17 +1,42 @@
 import { type NoteFilter, type NoteSummary, subtreeCounts } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { Button, chipVariants, cn, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
-import { CalendarDays, Folder, House, Link2, Pin, Search, SquarePen, X } from 'lucide-react'
+import {
+  Blocks,
+  CalendarDays,
+  Folder,
+  House,
+  Inbox,
+  Link2,
+  Pin,
+  Plus,
+  Search,
+  SquarePen,
+  Upload,
+  X,
+} from 'lucide-react'
 import { type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { clampListWidth, LIST_WIDTH, type ListRoute, useUi } from '../app/store'
+import { useDb } from '../lib/db'
+import { errorMessage } from '../lib/errors'
 import { listFilter } from '../lib/layout'
 import { useNoteList } from '../lib/note-list'
-import { useCounts, useCreateNote, useFolders, useSearch } from '../lib/queries'
+import {
+  useCounts,
+  useCreateNote,
+  useFolders,
+  useInvalidateNotes,
+  usePendingSkillProposalCount,
+  useSearch,
+} from '../lib/queries'
 import { startOfDay } from '../lib/time'
-import { LinksBar } from './LinksBar'
+import { FolderKindChips } from './FolderKindChips'
+import { NewLinkDialog, usePasteUrlToSave } from './NewLinkDialog'
 import { NoteSnippet } from './NoteCard'
 import { useGroupLabel, ViewMenu } from './NoteGrid'
 import { SelectionBar } from './SelectionBar'
+import { NewSkillDialog, SkillOutboxDialog, tryImportSkillFile } from './SkillDialogs'
 import { Snippet } from './Spotlight'
 import { VirtualList } from './VirtualList'
 
@@ -36,13 +61,20 @@ export function NoteColumn({
   wide?: boolean
 }) {
   const { t } = useTranslation()
+  const { repo, attachments } = useDb()
+  const invalidate = useInvalidateNotes()
   const navigate = useUi((s) => s.navigate)
   const width = useUi((s) => s.listWidth)
   const columnRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const importInputRef = useRef<HTMLInputElement>(null)
   const [listScrolled, setListScrolled] = useState(false)
+  const [newLinkOpen, setNewLinkOpen] = useState(false)
+  const [newSkillOpen, setNewSkillOpen] = useState(false)
+  const [outboxOpen, setOutboxOpen] = useState(false)
   const folders = useFolders().data
   const counts = useCounts().data
+  const pendingProposals = usePendingSkillProposalCount().data ?? 0
   const createNote = useCreateNote()
   const [q, setQ] = useState('')
   const query = useDeferredValue(q).trim()
@@ -56,6 +88,10 @@ export function NoteColumn({
   const filter = useMemo(() => listFilter(list, midnight), [list, midnight])
 
   const folder = list.kind === 'folder' ? folders?.find((f) => f.id === list.id) : undefined
+  usePasteUrlToSave(
+    list.kind === 'links' || (list.kind === 'folder' && folder?.access !== 'view'),
+    list.kind === 'folder' ? list.id : null,
+  )
   const title =
     list.kind === 'folder'
       ? (folder?.name ?? '')
@@ -63,7 +99,9 @@ export function NoteColumn({
         ? t('sidebar.daily')
         : list.kind === 'links'
           ? t('links.nav')
-          : t('nav.home')
+          : list.kind === 'skills'
+            ? t('skills.nav')
+            : t('nav.home')
   const Icon =
     list.kind === 'folder'
       ? Folder
@@ -71,7 +109,9 @@ export function NoteColumn({
         ? CalendarDays
         : list.kind === 'links'
           ? Link2
-          : House
+          : list.kind === 'skills'
+            ? Blocks
+            : House
   const count =
     list.kind === 'folder'
       ? folder && folders
@@ -83,14 +123,28 @@ export function NoteColumn({
           : counts?.all
         : list.kind === 'links'
           ? counts?.links
-          : undefined
-  // View only: nothing is added to someone else's folder from here. Links come from the bar.
-  const canAdd = folder?.access !== 'view' && list.kind !== 'links'
+          : list.kind === 'skills'
+            ? counts?.skills
+            : undefined
+  // View only: nothing is added to someone else's folder from here.
+  const canAdd = folder?.access !== 'view' && list.kind !== 'links' && list.kind !== 'skills'
   const newNote = () =>
     createNote.mutate(
       { content: '', folderId: list.kind === 'folder' ? list.id : null },
       { onSuccess: (n) => navigate({ kind: 'note', id: n.id }) },
     )
+  const onImportSkill = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const created = await tryImportSkillFile(file, repo, attachments, null)
+      if (!created) return
+      await invalidate()
+      toast(t('skills.imported', { name: created.title }))
+      navigate({ kind: 'note', id: created.id })
+    } catch (err) {
+      toast.error(errorMessage(err))
+    }
+  }
 
   return (
     <section
@@ -111,6 +165,70 @@ export function NoteColumn({
           ) : null}
           <span className="ml-auto flex items-center gap-0.5">
             <ViewMenu sortOnly />
+            {list.kind === 'links' ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => setNewLinkOpen(true)}
+                    aria-label={t('links.newLink')}
+                  >
+                    <Plus />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t('links.newLink')}</TooltipContent>
+              </Tooltip>
+            ) : null}
+            {list.kind === 'skills' ? (
+              <>
+                {pendingProposals > 0 ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        className="relative text-brand"
+                        onClick={() => setOutboxOpen(true)}
+                        aria-label={t('skills.outbox')}
+                      >
+                        <Inbox />
+                        <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-brand px-0.5 text-[9px] font-semibold leading-none text-brand-foreground tabular-nums">
+                          {pendingProposals}
+                        </span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('skills.outbox')}</TooltipContent>
+                  </Tooltip>
+                ) : null}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => importInputRef.current?.click()}
+                      aria-label={t('skills.import')}
+                    >
+                      <Upload />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t('skills.import')}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => setNewSkillOpen(true)}
+                      aria-label={t('skills.newSkill')}
+                    >
+                      <Plus />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t('skills.newSkill')}</TooltipContent>
+                </Tooltip>
+              </>
+            ) : null}
             {canAdd ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -155,7 +273,9 @@ export function NoteColumn({
             </button>
           ) : null}
         </label>
-        {list.kind === 'links' ? <LinksBar list={list} /> : null}
+        {list.kind === 'folder' ? (
+          <FolderKindChips folderId={list.id} active={list.kindFilter ?? 'all'} />
+        ) : null}
         {list.kind === 'home' ? (
           <div className="flex gap-1">
             {(['all', 'inbox'] as const).map((s) => {
@@ -210,16 +330,31 @@ export function NoteColumn({
                   ? t('list.emptyFolder')
                   : list.kind === 'links'
                     ? t('links.empty')
-                    : list.kind === 'today'
-                      ? t('layout.emptyToday')
-                      : list.filter === 'inbox'
-                        ? t('home.emptyFiltered')
-                        : t('home.empty.title')
+                    : list.kind === 'skills'
+                      ? t('skills.empty')
+                      : list.kind === 'today'
+                        ? t('layout.emptyToday')
+                        : list.filter === 'inbox'
+                          ? t('home.emptyFiltered')
+                          : t('home.empty.title')
               }
             />
           )}
         </div>
       </div>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".md,.zip"
+        className="hidden"
+        onChange={(e) => {
+          void onImportSkill(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+      <NewLinkDialog open={newLinkOpen} onClose={() => setNewLinkOpen(false)} />
+      <NewSkillDialog open={newSkillOpen} onClose={() => setNewSkillOpen(false)} />
+      <SkillOutboxDialog open={outboxOpen} onClose={() => setOutboxOpen(false)} />
       {wide ? null : <Resizer target={columnRef} />}
     </section>
   )

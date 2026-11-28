@@ -7,6 +7,7 @@ import { useDb, useRepo } from '../lib/db'
 import { droppedMarkdown, dropSink, isExternalDrag } from '../lib/drop'
 import { listedFolderId } from '../lib/layout'
 import { useInvalidateNotes, writableFolder } from '../lib/queries'
+import { tryImportSkillFile } from './SkillDialogs'
 
 const isTextField = (el: EventTarget | null) =>
   el instanceof HTMLElement && el.closest('input, textarea') !== null
@@ -80,6 +81,39 @@ export function DropLayer() {
       const at = { x: e.clientX, y: e.clientY }
       const target = dropSink()
       const { attachments: files, repo: notes, invalidate: refresh, t: tr } = deps.current
+      // Intercept dropped `SKILL.md` or skill `.zip` archives as dedicated Agent Skills.
+      const droppedFiles = [...data.files]
+      const maybeSkill =
+        droppedFiles.length === 1 &&
+        droppedFiles[0] &&
+        (/(^|[/\\])skill\.md$/i.test(droppedFiles[0].name) ||
+          /\.skill\.md$/i.test(droppedFiles[0].name) ||
+          /\.zip$/i.test(droppedFiles[0].name))
+      if (maybeSkill && droppedFiles[0]) {
+        const skillFile = droppedFiles[0]
+        void (async () => {
+          const folderId = await writableFolder(notes, listedFolderId())
+          const imported = await tryImportSkillFile(skillFile, notes, files, folderId)
+          if (imported) {
+            await refresh()
+            useUi.getState().navigate({ kind: 'note', id: imported.id })
+            toast(tr('skills.imported', { name: imported.skill?.name || imported.title }))
+            return
+          }
+          const { markdown, failed } = await droppedMarkdown(data, files)
+          for (const reason of failed) toast.error(reason)
+          if (!markdown) return
+          if (target) {
+            target.insert(markdown, at)
+            return
+          }
+          const note = await notes.createNote({ content: markdown, folderId })
+          await refresh()
+          useUi.getState().navigate({ kind: 'note', id: note.id })
+          toast(tr('drop.created'))
+        })()
+        return
+      }
       void droppedMarkdown(data, files).then(async ({ markdown, failed }) => {
         for (const reason of failed) toast.error(reason)
         if (!markdown) return

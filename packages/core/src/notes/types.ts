@@ -1,4 +1,8 @@
+import type { SkillMeta } from '../skills'
+
 export type NoteType = 'text' | 'daily'
+
+export type NoteKindFilter = 'all' | 'notes' | 'links' | 'skills'
 
 export interface NoteSummary {
   id: string
@@ -22,6 +26,8 @@ export interface NoteSummary {
   updatedAt: number
   /** A saved link (`links/note.ts`): its address. */
   url?: string
+  /** An Agent Skill (`skills/index.ts`): parsed YAML frontmatter metadata. */
+  skill?: SkillMeta
 }
 
 export interface Note extends NoteSummary {
@@ -40,6 +46,10 @@ export interface NoteFilter {
   pinned?: boolean
   /** Only saved links (`links/note.ts`). */
   links?: boolean
+  /** Only Agent Skills (`skills/index.ts`). */
+  skills?: boolean
+  /** Filter a folder or list by item kind (`all` includes notes, links, and skills). */
+  kind?: NoteKindFilter
 }
 
 /** How a list of notes is ordered: last edited or created first, or by title (A to Z). */
@@ -83,6 +93,13 @@ export interface Counts {
   inbox: number
   daily: number
   links: number
+  skills: number
+}
+
+export interface FolderKindCounts {
+  notes: number
+  links: number
+  skills: number
 }
 
 /** Snippet highlight markers: private-use characters, safe to split on without HTML parsing. */

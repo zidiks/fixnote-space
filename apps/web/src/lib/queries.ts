@@ -1,4 +1,11 @@
-import type { Note, NoteCursor, NoteFilter, NoteSort, NotesRepo } from '@fixnote/core'
+import {
+  type Note,
+  type NoteCursor,
+  type NoteFilter,
+  type NoteSort,
+  type NotesRepo,
+  SkillStore,
+} from '@fixnote/core'
 import { i18n } from '@fixnote/i18n'
 import {
   keepPreviousData,
@@ -17,7 +24,7 @@ import {
   notifyNotesChanged,
   useAssistant,
 } from './assistant/assistant'
-import { useRepo } from './db'
+import { useDb, useRepo } from './db'
 import { clearFoldedPositions } from './folded-storage'
 import { navBack } from './nav-history'
 import { cacheSavedNote } from './saved-note'
@@ -80,6 +87,45 @@ export function useCounts() {
 export function useLinkFolders() {
   const repo = useRepo()
   return useQuery({ queryKey: [...keys.notes, 'link-folders'], queryFn: () => repo.linkFolders() })
+}
+
+/** Counts of notes, links, and skills inside a folder (to show filter chips only when 2+ kinds exist). */
+export function useFolderKinds(folderId: string | null) {
+  const repo = useRepo()
+  return useQuery({
+    queryKey: [...keys.notes, 'folder-kinds', folderId],
+    queryFn: () => repo.folderKinds(folderId as string),
+    enabled: Boolean(folderId),
+  })
+}
+
+/** Pending Agent Skill edit proposals in the Outbox. */
+export function useSkillProposals(enabled = true) {
+  const { driver } = useDb()
+  return useQuery({
+    queryKey: [...keys.notes, 'skill-proposals'],
+    queryFn: () => new SkillStore(driver).listProposals('pending'),
+    enabled,
+  })
+}
+
+/** Number of pending Agent Skill proposals (for the sidebar badge). */
+export function usePendingSkillProposalCount() {
+  const { driver } = useDb()
+  return useQuery({
+    queryKey: [...keys.notes, 'skill-proposals-count'],
+    queryFn: () => new SkillStore(driver).pendingProposalCount(),
+  })
+}
+
+/** Version history snapshots for a Skill note. */
+export function useSkillRevisions(noteId: string | null) {
+  const { driver } = useDb()
+  return useQuery({
+    queryKey: [...keys.notes, 'skill-revisions', noteId],
+    queryFn: () => new SkillStore(driver).listRevisions(noteId as string),
+    enabled: Boolean(noteId),
+  })
 }
 
 export function useFolders() {

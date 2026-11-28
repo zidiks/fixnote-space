@@ -6,17 +6,34 @@ import {
   WRITING_STYLE_SHORT,
 } from '@fixnote/core'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { ErrorCode, McpError, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { NotesTools, type ToolContent } from './tools'
 
-export const VERSION = '0.1.2'
+export const VERSION = '0.1.3'
+
+const SkillsListRequestSchema = z.object({
+  method: z.literal('skills/list'),
+  params: z.object({}).optional(),
+})
+
+const SkillsGetRequestSchema = z.object({
+  method: z.literal('skills/get'),
+  params: z.object({ uri: z.string().min(1) }),
+})
 
 /** The Fixnote MCP server over an open notes database and, when given, the app's files. */
 export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string): McpServer {
   const server = new McpServer(
     { name: 'fixnote', version: VERSION },
     {
-      instructions: `${"Fixnote holds the user's personal notes (Markdown). Search before answering questions about what the user wrote, and quote note titles. Notes can hold images and files: get_note lists them, get_attachment opens one, attach_file adds one. Create, change, move or delete notes and folders only when the user asks; every change is shown to the user in Fixnote and can be undone there. The user decides in Fixnote what this app may do and which folders and notes it can see."} ${WRITING_STYLE_SHORT}`,
+      capabilities: {
+        resources: {},
+        experimental: {
+          'io.modelcontextprotocol/skills': { directoryRead: false },
+        },
+      },
+      instructions: `${"Fixnote holds the user's personal notes (Markdown) and isolated Agent Skills (SKILL.md). Search notes before answering questions about what the user wrote, and quote note titles. For reusable workflows or instructions, call list_skills / get_skill (or SEP-2640 skills/list & resources/read); never modify skills directly — use propose_skill_edit so changes go to the Fixnote Outbox for user approval. Notes can hold images and files: get_note lists them, get_attachment opens one, attach_file adds one. Create, change, move or delete notes and folders only when the user asks; every change is shown to the user in Fixnote and can be undone there. The user decides in Fixnote what this app may do and which folders and notes it can see."} ${WRITING_STYLE_SHORT}`,
     },
   )
   const tools = new NotesTools(
@@ -231,6 +248,57 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ date, append }) => run(() => tools.daily(date, append)),
   )
+  server.registerTool(
+    'list_skills',
+    {
+      title: 'List Agent Skills',
+      description: noteToolSpec('list_skills').description,
+      inputSchema: {
+        folder: z.string().optional().describe('Optional project folder filter'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    ({ folder }) => run(() => tools.listSkills(folder)),
+  )
+  server.registerTool(
+    'get_skill',
+    {
+      title: 'Get an Agent Skill',
+      description: noteToolSpec('get_skill').description,
+      inputSchema: { slug: z.string().min(1).describe('Skill slug or skill:// URI') },
+      annotations: { readOnlyHint: true },
+    },
+    ({ slug }) => run(() => tools.getSkill(slug)),
+  )
+  server.registerTool(
+    'propose_skill_edit',
+    {
+      title: 'Propose a skill edit (Outbox)',
+      description: noteToolSpec('propose_skill_edit').description,
+      inputSchema: {
+        slug: z.string().min(1).describe('Target skill slug'),
+        content: z.string().min(1).describe('Proposed full SKILL.md content'),
+        reason: z.string().min(1).describe('Why this change is proposed'),
+      },
+    },
+    ({ slug, content, reason }) => run(() => tools.proposeSkillEdit(slug, content, reason)),
+  )
+
+  // SEP-2640 (`io.modelcontextprotocol/skills`): skills/list, skills/get, and resources/read.
+  server.server.setRequestHandler(SkillsListRequestSchema, async () => {
+    const skills = await tools.skillsList()
+    return { skills }
+  })
+  server.server.setRequestHandler(SkillsGetRequestSchema, async (req) => {
+    const skill = await tools.skillsGet(req.params.uri)
+    if (!skill) throw new McpError(ErrorCode.InvalidParams, `Skill not found: ${req.params.uri}`)
+    return { skill }
+  })
+  server.server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
+    const res = await tools.skillsRead(req.params.uri)
+    if (!res) throw new McpError(ErrorCode.InvalidParams, `Resource not found: ${req.params.uri}`)
+    return { contents: [{ uri: res.uri, mimeType: res.mimeType, text: res.text }] }
+  })
 
   // The full writing guide the in-app assistant follows, for clients that let the user pick prompts.
   server.registerPrompt(

@@ -17,7 +17,15 @@ describe('remote MCP protocol', () => {
     expect(names).not.toContain('delete_folder')
     expect(names).not.toContain('rename_folder')
     const reads = tools.filter((t) => t.annotations.readOnlyHint).map((t) => t.name)
-    expect(reads).toEqual(['search_notes', 'get_note', 'list_recent', 'list_folders', 'daily_note'])
+    expect(reads).toEqual([
+      'search_notes',
+      'get_note',
+      'list_recent',
+      'list_folders',
+      'daily_note',
+      'list_skills',
+      'get_skill',
+    ])
     const replaces = tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name)
     expect(replaces).toEqual(['edit_note', 'update_note'])
     const daily = tools.find((t) => t.name === 'daily_note')

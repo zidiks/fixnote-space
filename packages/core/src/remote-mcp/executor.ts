@@ -15,6 +15,7 @@ import {
 import type { NotesRepo } from '../notes/repo'
 import type { SqlDriver } from '../platform'
 import {
+  isRemoteSkillMethod,
   isRemoteTool,
   MAX_RESULT_CHARS,
   type RelayCall,
@@ -195,7 +196,8 @@ export class RemoteExecutor {
     let ok = true
     let changed = false
     try {
-      if (!isRemoteTool(call.tool)) {
+      const skillMethod = isRemoteSkillMethod(call.tool)
+      if (!skillMethod && !isRemoteTool(call.tool)) {
         const spec = NOTE_TOOL_SPECS.find((t) => t.name === call.tool)
         if (!spec) throw new Error(`There is no tool named ${call.tool}.`)
         throw new AccessError(spec.level === 'full' ? NO_DELETE : NOT_REMOTE)
@@ -213,12 +215,29 @@ export class RemoteExecutor {
           this.opts.onChange?.(action)
         },
       })
-      // Remote MCP advertises `daily_note` with `readOnlyHint: true`; never let `append` through.
-      const args =
-        call.tool === 'daily_note'
-          ? Object.fromEntries(Object.entries(call.args).filter(([key]) => key !== 'append'))
-          : call.args
-      text = await runNoteTool(tools, call.tool, args)
+      if (skillMethod) {
+        if (call.tool === '__skills_list') {
+          const skills = await tools.skillsList()
+          text = JSON.stringify({ skills })
+        } else if (call.tool === '__skills_get') {
+          const uri = typeof call.args.uri === 'string' ? call.args.uri : ''
+          const skill = await tools.skillsGet(uri)
+          if (!skill) throw new Error(`Skill not found: ${uri}`)
+          text = JSON.stringify({ skill })
+        } else {
+          const uri = typeof call.args.uri === 'string' ? call.args.uri : ''
+          const resource = await tools.skillsRead(uri)
+          if (!resource) throw new Error(`Skill resource not found: ${uri}`)
+          text = JSON.stringify({ contents: [resource] })
+        }
+      } else {
+        // Remote MCP advertises `daily_note` with `readOnlyHint: true`; never let `append` through.
+        const args =
+          call.tool === 'daily_note'
+            ? Object.fromEntries(Object.entries(call.args).filter(([key]) => key !== 'append'))
+            : call.args
+        text = await runNoteTool(tools, call.tool, args)
+      }
     } catch (err) {
       ok = false
       text = err instanceof Error ? err.message : String(err)

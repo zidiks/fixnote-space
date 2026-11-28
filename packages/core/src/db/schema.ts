@@ -305,6 +305,32 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX note_comments_note ON note_comments(note_id);
   `,
+  // 22: Agent Skills local version snapshots and Outbox proposals (agent-suggested edits waiting
+  // for human review). Skills themselves live as E2EE notes with `fixnote: skill` frontmatter.
+  `
+  CREATE TABLE skill_revisions (
+    id         TEXT PRIMARY KEY,
+    note_id    TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    version    INTEGER NOT NULL,
+    content    TEXT NOT NULL,
+    summary    TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX skill_revisions_note ON skill_revisions(note_id, created_at DESC);
+
+  CREATE TABLE skill_proposals (
+    id               TEXT PRIMARY KEY,
+    note_id          TEXT REFERENCES notes(id) ON DELETE CASCADE,
+    slug             TEXT NOT NULL,
+    name             TEXT NOT NULL DEFAULT '',
+    proposed_content TEXT NOT NULL,
+    reason           TEXT NOT NULL DEFAULT '',
+    client_name      TEXT NOT NULL DEFAULT '',
+    status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+    created_at       INTEGER NOT NULL
+  );
+  CREATE INDEX skill_proposals_status ON skill_proposals(status, created_at DESC);
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

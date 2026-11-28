@@ -1,4 +1,4 @@
-import type { NoteSort } from '@fixnote/core'
+import type { NoteKindFilter, NoteSort } from '@fixnote/core'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
@@ -12,7 +12,7 @@ export type FontMode = (typeof FONT_MODES)[number]
 export type Route =
   /** Home: the greeting and every note; `filter: 'inbox'` shows notes without a folder. */
   | { kind: 'home'; filter?: 'inbox' }
-  | { kind: 'folder'; id: string }
+  | { kind: 'folder'; id: string; kindFilter?: NoteKindFilter }
   | { kind: 'note'; id: string }
   /** Tidy suggestions to review. */
   | { kind: 'tidy' }
@@ -22,12 +22,18 @@ export type Route =
   | { kind: 'overview' }
   /** Saved links from every folder; `folder`: only that topic (and its subfolders). */
   | { kind: 'links'; folder?: string }
+  /** Agent Skills (SKILL.md) across all folders and global scope. */
+  | { kind: 'skills' }
 
 /** Routes that are a list of notes: in the notes layout they fill the middle column. */
-export type ListRoute = Extract<Route, { kind: 'home' | 'folder' | 'today' | 'links' }>
+export type ListRoute = Extract<Route, { kind: 'home' | 'folder' | 'today' | 'links' | 'skills' }>
 
 export const isListRoute = (r: Route): r is ListRoute =>
-  r.kind === 'home' || r.kind === 'folder' || r.kind === 'today' || r.kind === 'links'
+  r.kind === 'home' ||
+  r.kind === 'folder' ||
+  r.kind === 'today' ||
+  r.kind === 'links' ||
+  r.kind === 'skills'
 
 /**
  * The list shown beside an open note in the notes layout: the route itself when it is a list,

@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { NoteTools, OPEN_GATE } from '../agent/notes-tools'
+import { AuditLog } from '../ai/audit'
+import { prepareDatabase } from '../db/migrate'
+import { NotesRepo } from '../notes/repo'
+import type { SqlDriver } from '../platform'
+import { createMemoryDriver } from '../testing/memory-driver'
+import {
+  formatSkillMarkdown,
+  parseImportedSkill,
+  parseSkill,
+  parseSkillUri,
+  SkillStore,
+  sha256Hex,
+  skillUri,
+  slugifySkill,
+} from './index'
+
+let db: SqlDriver
+let repo: NotesRepo
+let tools: NoteTools
+let store: SkillStore
+
+beforeEach(async () => {
+  db = await createMemoryDriver()
+  await prepareDatabase(db)
+  repo = new NotesRepo(db)
+  store = new SkillStore(db)
+  tools = new NoteTools(db, repo, new AuditLog(db, repo), {
+    gate: OPEN_GATE,
+    provider: () => 'Test Agent',
+    kinds: 'mcp',
+  })
+})
+
+describe('skill markdown parsing', () => {
+  it('round-trips frontmatter and body', () => {
+    const md = formatSkillMarkdown(
+      {
+        name: 'Code Review',
+        slug: 'code-review',
+        description: 'Review PRs for security and clarity',
+        version: 2,
+        scope: 'global',
+      },
+      '# Code Review\n\nAlways check edge cases.',
+    )
+    const parsed = parseSkill(md)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.meta).toEqual({
+      name: 'Code Review',
+      slug: 'code-review',
+      description: 'Review PRs for security and clarity',
+      version: 2,
+      scope: 'global',
+    })
+    expect(parsed?.body).toContain('Always check edge cases.')
+  })
+
+  it('returns null for regular notes without fixnote: skill', () => {
+    expect(parseSkill('# Regular note\n\nJust text')).toBeNull()
+    expect(parseSkill('---\ntitle: Hello\n---\nBody')).toBeNull()
+  })
+
+  it('imports external SKILL.md without fixnote marker', () => {
+    const imported = parseImportedSkill(
+      '---\nname: Deploy Helper\ndescription: Helps deploy safely\n---\nRun tests first.',
+      'fallback',
+    )
+    expect(imported.meta.name).toBe('Deploy Helper')
+    expect(imported.meta.slug).toBe('deploy-helper')
+    expect(imported.meta.description).toBe('Helps deploy safely')
+    expect(imported.body).toBe('Run tests first.')
+  })
+
+  it('builds and parses skill:// URIs', () => {
+    expect(slugifySkill('My Cool Skill!')).toBe('my-cool-skill')
+    expect(skillUri('code-review')).toBe('skill://code-review/SKILL.md')
+    expect(parseSkillUri('skill://code-review/SKILL.md')).toEqual({
+      slug: 'code-review',
+      file: 'SKILL.md',
+    })
+    expect(parseSkillUri('https://example.com')).toBeNull()
+  })
+})
+
+describe('folder kinds & counts', () => {
+  it('counts notes, links, and skills separately inside a folder', async () => {
+    const folder = await repo.createFolder('Project X')
+    await repo.createNote({ content: '# Meeting notes\n\nDiscussed roadmap', folderId: folder.id })
+    await repo.createNote({
+      content: '# Docs\n\nhttps://example.com/docs',
+      folderId: folder.id,
+    })
+    await repo.createNote({
+      content: formatSkillMarkdown(
+        {
+          name: 'Release Checklist',
+          slug: 'release-checklist',
+          description: 'Steps before shipping',
+          version: 1,
+          scope: 'folder',
+        },
+        'Run build and tests.',
+      ),
+      folderId: folder.id,
+    })
+
+    const counts = await repo.counts()
+    expect(counts.skills).toBe(1)
+    expect(counts.links).toBe(1)
+
+    const kinds = await repo.folderKinds(folder.id)
+    expect(kinds).toEqual({ notes: 1, links: 1, skills: 1 })
+
+    const onlyNotes = await repo.listNotes({ filter: { folderId: folder.id, kind: 'notes' } })
+    const onlyLinks = await repo.listNotes({ filter: { folderId: folder.id, kind: 'links' } })
+    const onlySkills = await repo.listNotes({ filter: { folderId: folder.id, kind: 'skills' } })
+    expect(onlyNotes.items).toHaveLength(1)
+    expect(onlyLinks.items).toHaveLength(1)
+    expect(onlySkills.items).toHaveLength(1)
+    expect(onlySkills.items[0]?.skill?.slug).toBe('release-checklist')
+  })
+})
+
+describe('SEP-2640 store & agent isolation', () => {
+  it('lists catalog, returns manifest with SHA-256, and reads skill resource', async () => {
+    const content = formatSkillMarkdown(
+      {
+        name: 'SQL Tuning',
+        slug: 'sql-tuning',
+        description: 'Optimize slow queries',
+        version: 1,
+        scope: 'global',
+      },
+      'Always inspect EXPLAIN QUERY PLAN.',
+    )
+    const note = await repo.createNote({ content })
+
+    const catalog = await store.listCatalog()
+    expect(catalog).toHaveLength(1)
+    expect(catalog[0]?.uri).toBe('skill://sql-tuning/SKILL.md')
+    expect(catalog[0]?.files[0]?.sha256).toBe(await sha256Hex(new TextEncoder().encode(content)))
+
+    const manifest = await store.getManifest('sql-tuning')
+    expect(manifest?.noteId).toBe(note.id)
+
+    const res = await store.readResource('skill://sql-tuning/SKILL.md')
+    expect(res?.text).toBe(content)
+    expect(res?.mimeType).toBe('text/markdown')
+  })
+
+  it('isolates skills from regular note tools and routes edits to Outbox', async () => {
+    const content = formatSkillMarkdown(
+      {
+        name: 'API Style',
+        slug: 'api-style',
+        description: 'REST conventions',
+        version: 1,
+        scope: 'global',
+      },
+      'Use plural nouns.',
+    )
+    const skillNote = await repo.createNote({ content })
+    await repo.createNote({ content: '# Regular Note\n\nREST conventions draft' })
+
+    // Regular tools cannot read, search, list, or create skills directly
+    await expect(tools.get(skillNote.id)).rejects.toThrow(/Agent Skill/)
+    const searchOut = await tools.search('REST conventions')
+    expect(searchOut).toContain('Regular Note')
+    expect(searchOut).not.toContain('API Style')
+    const recentOut = await tools.recent(10)
+    expect(recentOut).not.toContain('API Style')
+    await expect(tools.create(content)).rejects.toThrow(/propose_skill_edit/)
+
+    // Dedicated skill tools work and propose_skill_edit writes to Outbox
+    const listOut = await tools.listSkills()
+    expect(listOut).toContain('api-style')
+    const getOut = await tools.getSkill('api-style')
+    expect(getOut).toContain('Use plural nouns.')
+
+    const proposed = await tools.proposeSkillEdit(
+      'api-style',
+      'Use plural nouns and cursor pagination.',
+      'Add pagination rule',
+    )
+    expect(proposed).toContain('Outbox')
+    expect(await store.pendingProposalCount()).toBe(1)
+
+    // Original skill remains unmodified until human approves
+    const unchanged = await repo.getNote(skillNote.id)
+    expect(unchanged?.content).toBe(content)
+
+    const [proposal] = await store.listProposals('pending')
+    expect(proposal?.slug).toBe('api-style')
+    expect(proposal?.reason).toBe('Add pagination rule')
+    await store.resolveProposal(proposal!.id, 'accepted')
+    expect(await store.pendingProposalCount()).toBe(0)
+  })
+})

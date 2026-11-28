@@ -108,7 +108,13 @@ export async function answer(message: unknown, ctx: McpContext): Promise<JsonRpc
         id,
         result: {
           protocolVersion: negotiateProtocol(params.protocolVersion),
-          capabilities: { tools: { listChanged: false } },
+          capabilities: {
+            tools: { listChanged: false },
+            resources: {},
+            extensions: {
+              'io.modelcontextprotocol/skills': { directoryRead: false },
+            },
+          },
           serverInfo: {
             name: 'fixnote',
             title: 'Fixnote',
@@ -128,6 +134,39 @@ export async function answer(message: unknown, ctx: McpContext): Promise<JsonRpc
       if (typeof params.name !== 'string') return fail(id, -32602, 'Missing tool name')
       const args = isRecord(params.arguments) ? params.arguments : {}
       return { jsonrpc: '2.0', id, result: await ctx.call(params.name, args) }
+    }
+    case 'skills/list': {
+      const res = await ctx.call('__skills_list', {})
+      if (res.isError) return fail(id, -32000, res.content[0]?.text ?? 'Unable to list skills')
+      try {
+        return { jsonrpc: '2.0', id, result: JSON.parse(res.content[0]?.text ?? '{"skills":[]}') }
+      } catch {
+        return { jsonrpc: '2.0', id, result: { skills: [] } }
+      }
+    }
+    case 'skills/get': {
+      if (typeof params.uri !== 'string' || !params.uri.trim()) {
+        return fail(id, -32602, 'Missing skill uri')
+      }
+      const res = await ctx.call('__skills_get', { uri: params.uri })
+      if (res.isError) return fail(id, -32602, res.content[0]?.text ?? 'Skill not found')
+      try {
+        return { jsonrpc: '2.0', id, result: JSON.parse(res.content[0]?.text ?? '{}') }
+      } catch {
+        return fail(id, -32602, 'Skill not found')
+      }
+    }
+    case 'resources/read': {
+      if (typeof params.uri !== 'string' || !params.uri.trim()) {
+        return fail(id, -32602, 'Missing resource uri')
+      }
+      const res = await ctx.call('__resources_read', { uri: params.uri })
+      if (res.isError) return fail(id, -32602, res.content[0]?.text ?? 'Resource not found')
+      try {
+        return { jsonrpc: '2.0', id, result: JSON.parse(res.content[0]?.text ?? '{"contents":[]}') }
+      } catch {
+        return fail(id, -32602, 'Resource not found')
+      }
     }
     default:
       return fail(id, -32601, `Method not found: ${req.method}`)
