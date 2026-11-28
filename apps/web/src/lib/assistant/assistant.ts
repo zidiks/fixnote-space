@@ -542,10 +542,11 @@ export async function ask(
       memory: memoryText,
       language: (opts.language ?? i18n.language).slice(0, 2),
       spoken: Boolean(opts.voice),
-      // The folders at a glance, so "what is in Work" needs no guessing.
-      folders: await tools.folders().catch(() => ''),
+      // The folders at a glance, so "what is in Work" needs no guessing. Skip for compact on-device models.
+      folders: onDevice ? '' : await tools.folders().catch(() => ''),
       reasoning: hard,
       followUp,
+      compact: onDevice,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }
     const fixed = messagesTokens(buildAgentMessages(base)) + (onDevice ? 0 : TOOLS_TOKENS)

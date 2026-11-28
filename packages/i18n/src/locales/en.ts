@@ -1109,6 +1109,7 @@ const en = {
     models: {
       small: { name: 'Light', body: 'Qwen3 0.6B: fast, for writing help' },
       standard: { name: 'Standard', body: 'Qwen3 1.7B: smarter, needs a good computer' },
+      large: { name: 'Smart', body: 'Qwen3 4B: highest quality, needs a strong GPU' },
     },
     pick: 'Model',
     installMore: 'Install a model on this device…',

@@ -8,7 +8,6 @@ import {
 import { useTranslation } from '@fixnote/i18n'
 import { Button, cn } from '@fixnote/ui'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
 import {
   installDeviceModel,
   removeDeviceModel,
@@ -70,25 +69,13 @@ export function DeviceModels() {
   const settings = useLlm((s) => s.settings)
   const installed = useLlm((s) => s.deviceModels)
   const speed = useLlm((s) => s.deviceSpeed)
+  const busy = useLlm((s) => s.deviceInstall)
+  const error = useLlm((s) => s.deviceInstallError)
   const hw = useHardware()
-  const [busy, setBusy] = useState<{ key: LocalLlmKey; progress: number | null } | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const current = settings.kind === 'device' ? (settings.deviceModel ?? installed.at(-1)) : null
 
-  const install = async (key: LocalLlmKey) => {
-    setError(null)
-    setBusy({ key, progress: 0 })
-    try {
-      await installDeviceModel(key, (progress) => setBusy({ key, progress }))
-      setBusy({ key, progress: null })
-      await saveProvider({ kind: 'device', deviceModel: key })
-    } catch (err) {
-      setError(
-        t('deviceModels.failed', { message: err instanceof Error ? err.message : String(err) }),
-      )
-    } finally {
-      setBusy(null)
-    }
+  const install = (key: LocalLlmKey) => {
+    void installDeviceModel(key, undefined, { select: true }).catch(() => undefined)
   }
 
   return (
@@ -122,11 +109,19 @@ export function DeviceModels() {
                 {t(`deviceModels.models.${key}.body`)} · {gb(model.approxBytes)}
               </p>
               {mine && (
-                <p className="text-xs text-muted-foreground">
-                  {busy.progress === null || busy.progress >= 1
-                    ? t('deviceModels.measuring')
-                    : t('deviceModels.downloading', { percent: Math.round(busy.progress * 100) })}
-                </p>
+                <div className="space-y-1 pt-0.5">
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {busy.phase === 'measuring' || busy.progress >= 1
+                      ? t('deviceModels.measuring')
+                      : t('deviceModels.downloading', { percent: Math.round(busy.progress * 100) })}
+                  </p>
+                  <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-brand transition-[width] duration-200"
+                      style={{ width: `${Math.max(4, Math.round(busy.progress * 100))}%` }}
+                    />
+                  </div>
+                </div>
               )}
             </div>
             {has ? (
@@ -155,7 +150,7 @@ export function DeviceModels() {
                 className="shrink-0"
                 loading={mine}
                 disabled={Boolean(busy) && !mine}
-                onClick={() => void install(key)}
+                onClick={() => install(key)}
               >
                 {t('deviceModels.install')}
               </Button>

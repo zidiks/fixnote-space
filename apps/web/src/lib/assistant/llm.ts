@@ -73,6 +73,12 @@ export type AiLevel = 'medium' | 'hard'
 export const AI_LEVELS: readonly AiLevel[] = ['medium', 'hard']
 const AI_LEVEL_KEY = 'ai.level'
 
+export interface DeviceInstallState {
+  key: LocalLlmKey
+  phase: 'downloading' | 'measuring'
+  progress: number
+}
+
 interface LlmState {
   mode: AiMode
   level: AiLevel
@@ -84,6 +90,10 @@ interface LlmState {
   deviceModels: LocalLlmKey[]
   /** Tokens per second each on-device model made here, measured after its download. */
   deviceSpeed: Partial<Record<LocalLlmKey, number>>
+  /** Active background download/benchmark of an on-device model (persists across modal/tab switches). */
+  deviceInstall: DeviceInstallState | null
+  /** Error from the last failed on-device model install. */
+  deviceInstallError: string | null
   /** The settings above were read from this device (until then they are defaults). */
   loaded: boolean
 }
@@ -96,6 +106,8 @@ export const useLlm = create<LlmState>()(() => ({
   hasKey: false,
   deviceModels: [],
   deviceSpeed: {},
+  deviceInstall: null,
+  deviceInstallError: null,
   loaded: false,
 }))
 
@@ -334,23 +346,66 @@ async function installedDeviceModels(store: Kv): Promise<LocalLlmKey[]> {
   return keys.filter((_, i) => present[i])
 }
 
-/** Downloads (the first time) and loads an on-device model; it then shows as installed. */
-export async function installDeviceModel(key: LocalLlmKey, onProgress?: (p: number) => void) {
-  const local = platform.localLlm?.()
-  if (!local) throw new Error('On-device models are not available here')
-  await local.load(LOCAL_LLM_MODELS[key].id, onProgress)
-  // How fast it really is here: the badge in Settings shows this instead of the guess.
-  const speed = await local.benchmark(LOCAL_LLM_MODELS[key].id).catch(() => 0)
-  if (speed > 0) {
-    const deviceSpeed = { ...useLlm.getState().deviceSpeed, [key]: Math.round(speed * 10) / 10 }
-    useLlm.setState({ deviceSpeed })
-    await kv?.set(DEVICE_SPEED_KEY, JSON.stringify(deviceSpeed))
-  }
-  const deviceModels = [...new Set([...useLlm.getState().deviceModels, key])].sort(
-    (a, b) => DEVICE_ORDER.indexOf(a) - DEVICE_ORDER.indexOf(b),
-  )
-  useLlm.setState({ deviceModels })
-  await kv?.set(DEVICE_MODELS_KEY, JSON.stringify(deviceModels))
+let activeDeviceInstall: Promise<void> | null = null
+
+/**
+ * Downloads (the first time) and loads an on-device model; progress lives in `useLlm` so closing
+ * Settings or switching tabs never drops or cancels it.
+ */
+export function installDeviceModel(
+  key: LocalLlmKey,
+  onProgress?: (p: number) => void,
+  opts: { select?: boolean } = {},
+): Promise<void> {
+  if (activeDeviceInstall) return activeDeviceInstall
+  const run = (async () => {
+    const local = platform.localLlm?.()
+    if (!local) throw new Error('On-device models are not available here')
+    useLlm.setState({
+      deviceInstall: { key, phase: 'downloading', progress: 0 },
+      deviceInstallError: null,
+    })
+    try {
+      await local.load(LOCAL_LLM_MODELS[key].id, (p) => {
+        const clamped = Math.max(0, Math.min(1, p))
+        useLlm.setState((s) =>
+          s.deviceInstall?.key === key
+            ? {
+                deviceInstall: {
+                  key,
+                  phase: 'downloading',
+                  progress: Math.max(s.deviceInstall.progress, clamped),
+                },
+              }
+            : s,
+        )
+        onProgress?.(clamped)
+      })
+      useLlm.setState({ deviceInstall: { key, phase: 'measuring', progress: 1 } })
+      // How fast it really is here: the badge in Settings shows this instead of the guess.
+      const speed = await local.benchmark(LOCAL_LLM_MODELS[key].id).catch(() => 0)
+      if (speed > 0) {
+        const deviceSpeed = { ...useLlm.getState().deviceSpeed, [key]: Math.round(speed * 10) / 10 }
+        useLlm.setState({ deviceSpeed })
+        await kv?.set(DEVICE_SPEED_KEY, JSON.stringify(deviceSpeed))
+      }
+      const deviceModels = [...new Set([...useLlm.getState().deviceModels, key])].sort(
+        (a, b) => DEVICE_ORDER.indexOf(a) - DEVICE_ORDER.indexOf(b),
+      )
+      useLlm.setState({ deviceModels })
+      await kv?.set(DEVICE_MODELS_KEY, JSON.stringify(deviceModels))
+      if (opts.select) await saveProvider({ kind: 'device', deviceModel: key })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      useLlm.setState({ deviceInstallError: i18n.t('deviceModels.failed', { message }) })
+      throw err
+    } finally {
+      useLlm.setState({ deviceInstall: null })
+      activeDeviceInstall = null
+    }
+  })()
+  activeDeviceInstall = run
+  return run
 }
 
 /** Removes an on-device model's files; a chat that used it goes back to Fixnote AI. */

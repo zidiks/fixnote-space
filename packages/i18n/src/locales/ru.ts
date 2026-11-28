@@ -1116,6 +1116,7 @@ const ru: LocaleResource = {
     models: {
       small: { name: 'Лёгкая', body: 'Qwen3 0.6B: быстрая, для помощи с текстом' },
       standard: { name: 'Стандартная', body: 'Qwen3 1.7B: умнее, нужен хороший компьютер' },
+      large: { name: 'Умная', body: 'Qwen3 4B: самая точная, нужна хорошая видеокарта' },
     },
     pick: 'Модель',
     installMore: 'Установить модель на это устройство…',

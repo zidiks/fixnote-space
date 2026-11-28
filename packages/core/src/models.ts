@@ -20,6 +20,7 @@ export const SEARCH_MODEL: ModelInfo = { id: 'Xenova/multilingual-e5-small', app
 export const LOCAL_LLM_MODELS = {
   small: { id: 'onnx-community/Qwen3-0.6B-ONNX', approxBytes: 570e6 },
   standard: { id: 'onnx-community/Qwen3-1.7B-ONNX', approxBytes: 1.3e9 },
+  large: { id: 'onnx-community/Qwen3-4B-ONNX', approxBytes: 2.5e9 },
 } as const satisfies Record<string, ModelInfo>
 
 export type LocalLlmKey = keyof typeof LOCAL_LLM_MODELS

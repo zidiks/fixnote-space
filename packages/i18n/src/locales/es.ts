@@ -1120,6 +1120,7 @@ const es: LocaleResource = {
     models: {
       small: { name: 'Ligero', body: 'Qwen3 0.6B: rápido, para ayudar a escribir' },
       standard: { name: 'Estándar', body: 'Qwen3 1.7B: más listo, necesita un buen ordenador' },
+      large: { name: 'Avanzado', body: 'Qwen3 4B: mayor calidad, necesita una buena GPU' },
     },
     pick: 'Modelo',
     installMore: 'Instalar un modelo en este dispositivo…',

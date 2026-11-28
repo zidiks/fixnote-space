@@ -35,6 +35,12 @@ export interface AgentInput {
   historyAsText?: boolean
   /** Few fragments were looked up: the message seems to go on with what is already there. */
   followUp?: boolean
+  /**
+   * Compact mode for small on-device models without tool calling: uses a short system prompt in
+   * the user's language, omits tool instructions and folder lists so small models stay coherent
+   * (especially in non-English languages like Russian).
+   */
+  compact?: boolean
   now?: Date
   /** The user's time zone (IANA name), shown with the time. */
   timeZone?: string
@@ -70,6 +76,55 @@ Answering:
 ${WRITING_STYLE}`
 
 const LANGUAGE_NAMES: Record<string, string> = { en: 'English', ru: 'Russian', es: 'Spanish' }
+
+const COMPACT_SYSTEM = {
+  ru: `Ты — встроенный ассистент приложения для заметок Fixnote.
+Правила:
+- Всегда отвечай на русском языке (или на языке вопроса пользователя).
+- Отвечай кратко, ясно и по делу, опираясь на переданные фрагменты заметок.
+- После факта из фрагмента ставь ссылку в квадратных скобках, например [1].
+- Если в заметках нет ответа на вопрос, честно скажи об этом в одном предложении и не выдумывай.
+- Если пользователь просто общается или задаёт общий вопрос без привязки к заметкам, ответь кратко и естественно.
+- Не упоминай инструменты (tools) и не пиши JSON или вызовы функций.`,
+  es: `Eres el asistente integrado en la app de notas Fixnote.
+Reglas:
+- Responde siempre en español (o en el idioma de la pregunta).
+- Sé breve y concreto, basándote en los fragmentos de notas proporcionados.
+- Cita los fragmentos usados como [1] o [2].
+- Si las notas no contienen la respuesta, dilo en una frase corta y no inventes.
+- No menciones herramientas ni escribas llamadas a funciones.`,
+  en: `You are the built-in assistant inside Fixnote, a private notes app.
+Rules:
+- Always answer in the language of the user's message.
+- Be brief and concrete, grounding answers about the user's notes in the provided fragments.
+- Cite fragments you use like [1] or [2].
+- If the fragments do not contain the answer, say so in one short sentence without guessing.
+- Never mention tools or output function calls.`,
+}
+
+const COMPACT_LABELS = {
+  ru: {
+    today: 'Сегодня',
+    fragments: 'Фрагменты заметок',
+    noFragments: 'Подходящих фрагментов заметок не найдено.',
+    memory: 'Что ты знаешь о пользователе',
+    question: 'Вопрос',
+  },
+  es: {
+    today: 'Hoy',
+    fragments: 'Fragmentos de notas',
+    noFragments: 'No se encontraron fragmentos relevantes.',
+    memory: 'Lo que sabes sobre el usuario',
+    question: 'Pregunta',
+  },
+  en: {
+    today: 'Today',
+    fragments: 'Note fragments',
+    noFragments: 'No relevant note fragments were found.',
+    memory: 'What you know about the user',
+    question: 'Question',
+  },
+}
 
 function scopeLine(scope: ChatScope): string {
   if (scope.kind === 'note')
@@ -109,6 +164,37 @@ const summaryPrefix = (summary: string) =>
  */
 export function buildAgentMessages(input: AgentInput): AgentMessage[] {
   const now = input.now ?? new Date()
+  if (input.compact) {
+    const lang = (
+      input.language && input.language in COMPACT_SYSTEM ? input.language : 'en'
+    ) as keyof typeof COMPACT_SYSTEM
+    const labels = COMPACT_LABELS[lang]
+    const sys = [
+      COMPACT_SYSTEM[lang],
+      input.memory?.trim() ? `${labels.memory}:\n${input.memory.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    const frags = input.fragments
+      .map((f, i) => `[${i + 1}] "${f.title || 'Untitled'}"\n${f.text}`)
+      .join('\n\n')
+    const recentHistory = input.history
+      .slice(-4)
+      .flatMap((t) => [
+        { role: 'user' as const, content: t.question },
+        ...(t.answer.trim() ? [{ role: 'assistant' as const, content: t.answer.trim() }] : []),
+      ])
+    const userContent = [
+      `${labels.today}: ${localDay(now)}.`,
+      frags ? `${labels.fragments}:\n\n${frags}` : labels.noFragments,
+      `${labels.question}: ${input.question}`,
+    ].join('\n\n')
+    return [
+      { role: 'system', content: sys },
+      ...recentHistory,
+      { role: 'user', content: userContent },
+    ]
+  }
   const fragments = input.fragments
     .map(
       (f, i) =>

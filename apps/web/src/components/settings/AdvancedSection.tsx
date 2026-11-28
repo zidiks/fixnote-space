@@ -12,11 +12,18 @@ import { Button, cn, Spinner } from '@fixnote/ui'
 import { Download, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { create } from 'zustand'
 import { fileSize } from '../../lib/attachments'
 import { usePlatform } from '../../lib/platform'
 import { DeviceModels } from './DeviceModels'
 
 type Kind = 'search' | 'ocr' | 'russian' | SpeechModelKey
+
+/** Persists active download/removal state for auxiliary models across modal & tab switches. */
+const useAuxModels = create<{
+  busy: { kind: Kind; progress: number | null } | null
+  version: number
+}>()(() => ({ busy: null, version: 0 }))
 
 const ROWS: { kind: Kind; model: ModelInfo }[] = [
   { kind: 'search', model: SEARCH_MODEL },
@@ -78,7 +85,8 @@ function ModelsSection() {
   /** Bytes on disk per model; a model not in it yet is still being measured. */
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [speech, setSpeech] = useState<string | null>(null)
-  const [busy, setBusy] = useState<{ kind: Kind; progress: number | null } | null>(null)
+  const busy = useAuxModels((s) => s.busy)
+  const version = useAuxModels((s) => s.version)
   const gpu = useWebGpu()
 
   const refresh = useCallback(async () => {
@@ -92,10 +100,11 @@ function ModelsSection() {
     )
   }, [models])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version bumps whenever any background download/removal finishes
   useEffect(() => {
     void refresh()
     void platform.transcriber().then((tr) => setSpeech(tr.modelId))
-  }, [platform, refresh])
+  }, [platform, refresh, version])
 
   const choose = async (kind: SpeechModelKey) => {
     const transcriber = await platform.transcriber()
@@ -104,28 +113,34 @@ function ModelsSection() {
   }
 
   const load = async (kind: Kind) => {
-    setBusy({ kind, progress: null })
+    if (useAuxModels.getState().busy) return
+    useAuxModels.setState({ busy: { kind, progress: 0 } })
     try {
-      await download(platform, kind, (p) => setBusy({ kind, progress: p }))
+      await download(platform, kind, (p) => {
+        const clamped = Math.max(0, Math.min(1, p))
+        useAuxModels.setState((s) =>
+          s.busy?.kind === kind
+            ? { busy: { kind, progress: Math.max(s.busy.progress ?? 0, clamped) } }
+            : s,
+        )
+      })
       if (kind !== 'search' && kind !== 'ocr' && kind !== 'russian')
         setSpeech(SPEECH_MODELS[kind].id)
     } catch (err) {
       toast(t('models.failed', { message: err instanceof Error ? err.message : String(err) }))
     } finally {
-      setBusy(null)
-      await refresh()
+      useAuxModels.setState((s) => ({ busy: null, version: s.version + 1 }))
     }
   }
 
   const remove = async (kind: Kind, model: ModelInfo) => {
-    if (!models) return
-    setBusy({ kind, progress: null })
+    if (!models || useAuxModels.getState().busy) return
+    useAuxModels.setState({ busy: { kind, progress: null } })
     try {
       await models.remove(model.id)
       await unload(platform, kind)
     } finally {
-      setBusy(null)
-      await refresh()
+      useAuxModels.setState((s) => ({ busy: null, version: s.version + 1 }))
     }
   }
 

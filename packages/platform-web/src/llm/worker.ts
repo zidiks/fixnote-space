@@ -195,11 +195,13 @@ async function runGeneration(
   maxPromptTokens: number,
 ): Promise<{ tokens: number; ms: number }> {
   const { tokenizer, model, device } = loaded
-  const prompt =
-    (tokenizer.apply_chat_template(req.messages, {
-      add_generation_prompt: true,
-      tokenize: false,
-    }) as string) + NO_THINKING
+  const templated = tokenizer.apply_chat_template(req.messages, {
+    add_generation_prompt: true,
+    tokenize: false,
+    enable_thinking: false,
+  } as Parameters<PreTrainedTokenizer['apply_chat_template']>[1]) as string
+  const needsNoThink = /qwen3/i.test(req.model) && !templated.includes('</think>')
+  const prompt = needsNoThink ? templated + NO_THINKING : templated
   const raw = tokenizer(prompt, { add_special_tokens: false }) as {
     input_ids: Tensor
     attention_mask: Tensor
@@ -237,9 +239,11 @@ async function runGeneration(
         ...(past ? { past_key_values: past } : {}),
         max_new_tokens: req.maxTokens,
         do_sample: req.temperature > 0,
-        temperature: Math.max(req.temperature, 0.01),
+        // Qwen3 non-thinking mode degrades into loops at very low temperature; clamp to >= 0.5 when sampling.
+        temperature: req.temperature > 0 ? Math.max(req.temperature, 0.5) : 0.01,
         top_p: 0.8,
         top_k: 20,
+        repetition_penalty: 1.1,
         streamer,
         stopping_criteria: stopping,
       })
