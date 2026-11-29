@@ -101,7 +101,8 @@ async function seed({ repo }: HeadlessDevice, now: number) {
   }
   for (const note of DEMO_NOTES) {
     const at = Math.round(now - note.ago * DAY_MS)
-    const date = new Date(at).toISOString().slice(0, 10)
+    // Daily notes use whole-day offsets so fractional `ago` (e.g. 0.1 vs 1.0) never collide across UTC midnight.
+    const date = new Date(now - Math.floor(note.ago) * DAY_MS).toISOString().slice(0, 10)
     await repo.createNote({
       content: note.daily ? `# ${date}\n\n${note.content}` : note.content,
       folderId: note.folder ? await folderId(note.folder) : null,
