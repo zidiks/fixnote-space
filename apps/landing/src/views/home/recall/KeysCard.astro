@@ -6,7 +6,6 @@ import Search from '@lucide/astro/icons/search'
 import X from '@lucide/astro/icons/x'
 import photo from '../../../assets/landing/recall/sofa.jpg'
 import { type Lang, t } from '../../../i18n'
-import { loopCss } from '../../../lib/anim'
 import Typed from './Typed.astro'
 import { KEY_WIDTHS, keysLoop } from './timelines'
 
@@ -17,7 +16,6 @@ interface Props {
 const d = t(Astro.props.lang).landing.recall.demo
 const c = d.keys
 const loop = keysLoop(c.query)
-const css = loopCss('rck', loop.length, loop.tracks)
 ---
 
 <div class="rc rck" style={`--still:-${loop.still.toFixed(3)}s`} aria-hidden="true">
@@ -82,4 +80,3 @@ const css = loopCss('rck', loop.length, loop.tracks)
     }
   </div>
 </div>
-<Fragment set:html={`<style>${css}</style>`} />

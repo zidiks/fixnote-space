@@ -1,4 +1,5 @@
 # The public site is English and Spanish; retired Russian URLs lead to English.
+/sitemap.xml /sitemap-index.xml 301
 /ru/blog/assistent-kotoryj-menyaet-zametki/ /blog/ai-assistant-for-notes/ 301
 /ru/blog/claude-i-cursor-chitayut-zametki/ /blog/mcp-server-for-notes/ 301
 /ru/blog/diktovka-bez-interneta/ /blog/offline-speech-to-text-dictation/ 301

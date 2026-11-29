@@ -6,7 +6,6 @@ import Sparkles from '@lucide/astro/icons/sparkles'
 import X from '@lucide/astro/icons/x'
 import texture from '../../../assets/landing/recall/ember-silk.jpg'
 import { type Lang, t } from '../../../i18n'
-import { loopCss } from '../../../lib/anim'
 import { marks } from './marks'
 import Typed from './Typed.astro'
 import { meaningLoop } from './timelines'
@@ -18,7 +17,6 @@ interface Props {
 const d = t(Astro.props.lang).landing.recall.demo
 const c = d.meaning
 const loop = meaningLoop(c.query)
-const css = loopCss('rcm', loop.length, loop.tracks)
 ---
 
 <div class="rc rc-silk rcm" style={`--still:-${loop.still.toFixed(3)}s`} aria-hidden="true">
@@ -78,4 +76,3 @@ const css = loopCss('rcm', loop.length, loop.tracks)
     </div>
   </div>
 </div>
-<Fragment set:html={`<style>${css}</style>`} />

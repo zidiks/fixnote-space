@@ -50,10 +50,23 @@ Tus notas tienen cifrado de extremo a extremo, así que nuestro servidor no pued
 
 Una app conectada así puede buscar y leer notas y, si «Apps conectadas (MCP)» permite escribir, crear y cambiar notas y crear carpetas. Nunca elimina ni renombra nada. «Notas visibles» también se le aplica, cada cambio aparece en la actividad de la IA y se puede deshacer, y en el acceso remoto ves las apps conectadas y puedes revocar cualquiera.
 
+## Clientes, modos y planes de un vistazo
+
+| Cliente | Transporte | Plan | ¿Necesita Fixnote abierto? | Acceso máximo |
+|---|---|---|---|---|
+| Claude Desktop, Claude Code, Cursor, Codex | MCP local (`fixnote-mcp`) | Free (sin cuenta) | No (lee la BD local) | Desactivado / Solo lectura / Lectura y escritura / Completo |
+| ChatGPT, claude.ai y apps de IA web | MCP remoto (`https://mcp.fixnote.space/mcp`) | Pro | Sí (app de escritorio o pestaña `app.fixnote.space`) | Solo lectura / Lectura y escritura (nunca borra ni renombra) |
+
+## Agent Skills y Fragmentos protegidos
+
+El MCP de Fixnote también expone **Agent Skills** reutilizables (`SKILL.md`, SEP-2640: `list_skills`, `get_skill` y `propose_skill_edit`). Los agentes siguen tus procedimientos mientras leen los hechos de tus notas, y cualquier cambio propuesto en un skill llega al Outbox de Fixnote para que lo apruebes antes de aplicarse.
+
+Si una nota contiene contraseñas, claves API o datos privados, márcalos como **Fragmentos protegidos**. Se cifran por separado y se sustituyen por marcadores antes de que la búsqueda, la IA integrada o el MCP local o remoto puedan leer la nota.
+
 ## Cuándo resulta útil
 
 En Cursor puedes pedir «busca en mis notas qué decidimos sobre la API y tenlo en cuenta». En Claude Desktop puedes armar una lista de tareas con las notas de trabajo de la semana o, con permiso de escritura, añadir el resumen de una conversación a la [nota del día](/es/features/daily-notes/). Son las mismas herramientas de notas que usa el [asistente](/es/features/ask-your-notes/) de Fixnote, así que, dentro del acceso que le des, una app puede hacer lo mismo que él.
 
 ## Cuándo conviene otra herramienta
 
-Si el conocimiento está en un espacio de equipo, te sirve más el servidor MCP de Notion: con él, las apps trabajan con las páginas de tu espacio de Notion. Mira la [comparación entre Fixnote y Notion](/es/vs/notion/). El servidor MCP local de Fixnote trabaja con las notas de un ordenador; para claude.ai y ChatGPT usa el acceso remoto. Para empezar, elige «Solo lectura» y dale a la app una sola carpeta de notas de trabajo.
+Si tu empresa ya guarda todas sus bases de datos y wikis en un espacio en la nube y busca automatizaciones de IA del lado del servidor, el servidor MCP de Notion encaja con ese modelo. Fixnote está pensado para notas personales y carpetas compartidas de equipo con cifrado de extremo a extremo, donde el descifrado, el alcance por carpetas, los Fragmentos protegidos y los Agent Skills quedan bajo tus propias claves. Mira la [comparación entre Fixnote y Notion](/es/vs/notion/). Para empezar, elige «Solo lectura» y dale a la app una sola carpeta de notas de trabajo.

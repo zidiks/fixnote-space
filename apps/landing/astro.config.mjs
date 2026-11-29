@@ -76,8 +76,8 @@ export default defineConfig({
   trailingSlash: 'always',
   build: {
     format: 'directory',
-    // One small stylesheet: inlined, so the first paint needs no extra request.
-    inlineStylesheets: 'always',
+    // Externalize shared stylesheets so every page does not re-inline 100+ KB of CSS.
+    inlineStylesheets: 'auto',
   },
   i18n: {
     defaultLocale: 'en',
@@ -86,10 +86,10 @@ export default defineConfig({
   },
   integrations: [
     sitemap({
-      filter: (page) => !/\/404\/?$/.test(page),
+      filter: (page) => !/\/404\/?$/.test(page) && !/\.css$/.test(page),
       i18n: {
         defaultLocale: 'en',
-        locales: { en: 'en-US', es: 'es-ES' },
+        locales: { en: 'en', es: 'es' },
       },
     }),
     localized404,

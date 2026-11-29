@@ -48,6 +48,6 @@ Images and files in a shared note are encrypted with the same key, and the space
 
 ## When another tool is a better fit
 
-If your whole team needs a knowledge base with comments, databases and fine-grained permissions, Notion will serve you better. Fixnote has two roles and no comments on text, and its server can't read your notes. See the [Notion comparison](/vs/notion/).
+If your team needs relational databases, kanban boards and complex workspace automations, Notion will serve you better. Fixnote focuses on end-to-end encrypted shared notes and folders with four folder roles (Owner, Admin, Moderator and Reader) and comments with `@mentions`, while keeping your content unreadable to our servers. See the [Notion comparison](/vs/notion/).
 
 When you only need to show a note to someone who doesn't use Fixnote, skip the invitation and send a [read-only link](/features/share-links/).

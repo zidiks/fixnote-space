@@ -2,7 +2,6 @@
 import { Image } from 'astro:assets'
 import texture from '../../../assets/landing/recall/orange.jpg'
 import { type Lang, t } from '../../../i18n'
-import { loopCss } from '../../../lib/anim'
 import { voiceLoop } from './timelines'
 
 /**
@@ -15,7 +14,6 @@ interface Props {
 }
 const searches = t(Astro.props.lang).landing.recall.demo.voice
 const loop = voiceLoop(searches.map((s) => s.phrase))
-const css = `${loopCss('rcv', loop.length, loop.tracks)}\n.rcv .rcv-turn{animation-duration:${loop.length}s}`
 const HALOS = [132, 146, 122]
 ---
 
@@ -76,4 +74,3 @@ const HALOS = [132, 146, 122]
     ))
   }
 </div>
-<Fragment set:html={`<style>${css}</style>`} />

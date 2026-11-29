@@ -6,7 +6,7 @@ export const es: Dict = {
     home: {
       title: 'Notas cifradas y memoria privada para IA con MCP | Fixnote',
       description:
-        'Notas con cifrado de extremo a extremo, búsqueda local, voz sin internet y MCP. Dale memoria real a cualquier IA con claves que solo tú tienes. Gratis y sin registro.',
+        'Notas con cifrado de extremo a extremo, búsqueda local, voz sin internet y MCP. Dale memoria privada a asistentes de IA compatibles con claves que solo tú tienes. Gratis y sin registro.',
     },
     features: {
       title: 'Funciones: notas cifradas, búsqueda local y MCP | Fixnote',
@@ -16,11 +16,16 @@ export const es: Dict = {
     security: {
       title: 'Seguridad: notas cifradas de extremo a extremo | Fixnote',
       description:
-        'Cómo Fixnote cifra tus notas en el dispositivo (XChaCha20-Poly1305), cómo MCP local y remoto protegen tus claves y cómo trabajar totalmente sin conexión.',
+        'Cómo Fixnote cifra tus notas en el dispositivo (XChaCha20-Poly1305), qué permanece sin conocimiento en la sincronización y el relay MCP, qué llega al proveedor de IA y cómo trabajar sin conexión.',
     },
     privacy: {
-      title: 'Política de privacidad | Fixnote',
+      title: 'Política de privacidad y manejo de datos cifrados | Fixnote',
       description: 'Qué datos tiene Fixnote, para qué los necesita y cómo borrarlos.',
+    },
+    terms: {
+      title: 'Términos del servicio | Fixnote',
+      description:
+        'Condiciones de uso de Fixnote Free y Pro, sincronización cifrada de extremo a extremo, frase de recuperación y conexiones MCP local o remoto.',
     },
     download: {
       title: 'Descargar notas cifradas para Windows, Mac y Web | Fixnote',
@@ -33,7 +38,7 @@ export const es: Dict = {
         'Cómo tomar notas que luego encuentras, cómo funciona el cifrado de extremo a extremo y cómo un asistente te ayuda a recordar.',
     },
     releaseNotes: {
-      title: 'Novedades e historial de versiones | Fixnote',
+      title: 'Historial de versiones y novedades de Fixnote | Fixnote',
       description:
         'Todas las versiones de Fixnote en orden: qué se añadió y qué se corrigió en las apps de Windows y macOS y en la versión web.',
     },
@@ -90,7 +95,7 @@ export const es: Dict = {
   intro: {
     line1: 'Notas privadas para ti',
     line2: 'y tus agentes de IA.',
-    lead: 'Cifrado de extremo a extremo en tu dispositivo.\nBusca en local y dale a cualquier IA memoria duradera por MCP.',
+    lead: 'Cifrado de extremo a extremo en tu dispositivo.\nBusca en local y dale memoria duradera a asistentes de IA compatibles por MCP.',
     download: 'Descargar',
     tryBrowser: 'Probar en el navegador',
     free: 'Gratis',
@@ -1104,6 +1109,7 @@ export const es: Dict = {
     webApp: 'Versión web',
     rss: 'RSS',
     privacy: 'Privacidad',
+    terms: 'Términos',
     email: 'Escríbenos',
     help: '¿Una pregunta sobre Fixnote? Escribe a ',
     rights: 'Todos los derechos reservados.',
@@ -1164,11 +1170,15 @@ export const es: Dict = {
       },
       {
         title: 'Qué ve el asistente',
-        text: 'La búsqueda en tus notas ocurre en tu dispositivo. Al modelo de lenguaje le llegan tu pregunta y las notas que el asistente encontró o abrió para responder. Elige Fixnote AI, tu propia clave (OpenAI, OpenRouter, Groq, DeepSeek) u Ollama en la app de escritorio, y entonces nada sale a internet.',
+        text: 'La búsqueda en tus notas ocurre en tu dispositivo. Al modelo de lenguaje solo le llegan tu pregunta y los fragmentos no protegidos que el asistente encontró o abrió. Elige Fixnote AI (pasa al proveedor del modelo sin guardar notas), tu propia clave API (va directo a OpenAI, OpenRouter, Groq o DeepSeek) o ejecuta todo en local con el LLM ONNX integrado u Ollama — en ese modo nada sale de tu ordenador.',
       },
       {
-        title: 'MCP para agentes de IA',
-        text: 'El servidor MCP local para Claude Desktop, Cursor y Codex funciona en tu ordenador y nunca toca nuestros servidores. El MCP remoto (mcp.fixnote.space para ChatGPT y claude.ai) no tiene claves ni guarda el contenido: solo envía las peticiones a un dispositivo abierto con Fixnote, donde el descifrado y el alcance de carpetas ocurren en local.',
+        title: 'MCP para agentes de IA (local y remoto)',
+        text: 'El servidor MCP local (Free, para Claude Desktop, Claude Code, Cursor y Codex) funciona en tu ordenador contra tu base de datos local y nunca toca nuestros servidores. El MCP remoto (Pro, mcp.fixnote.space para ChatGPT y claude.ai) no tiene claves ni guarda contenido: reenvía peticiones en memoria a tu app de escritorio o web abierta con Fixnote, donde el descifrado y el alcance de carpetas ocurren en local. El texto permitido que lea un cliente de IA externo lo procesa el modelo de ese cliente según sus propias condiciones.',
+      },
+      {
+        title: 'Fragmentos protegidos',
+        text: 'Las líneas sensibles dentro de una nota — como claves API, contraseñas o identificadores de clientes — pueden marcarse como Fragmentos protegidos. Se cifran por separado y se sustituyen por un marcador antes de indexar la búsqueda, usar la IA integrada, MCP local o remoto, exportar o compartir enlaces.',
       },
       {
         title: 'Voz y Telegram',
@@ -1316,6 +1326,62 @@ export const es: Dict = {
       },
     ],
     contact: 'Preguntas sobre tus datos y solicitudes de borrado:',
+  },
+
+  termsPage: {
+    eyebrow: 'Términos',
+    title: 'Términos del servicio',
+    updated: 'Actualizados el 29 de noviembre de 2026',
+    lead: 'Condiciones claras para usar Fixnote en Windows, macOS, la web y mediante MCP local o remoto.',
+    sections: [
+      {
+        title: 'Uso de Fixnote',
+        text: [
+          'Fixnote es una aplicación para notas personales y de equipo. Mantienes la propiedad total de todo lo que escribes, adjuntas o guardas en Fixnote.',
+          'Puedes usar el plan Free sin cuenta. Para funciones Pro como sincronización cifrada, notas compartidas, Fixnote AI, canales de captura y MCP remoto necesitas una cuenta y una suscripción activa o periodo prepagado.',
+        ],
+      },
+      {
+        title: 'Tus claves y frase de recuperación',
+        text: [
+          'Las notas sincronizadas se cifran de extremo a extremo en tu dispositivo con una clave representada por una frase de recuperación de 12 palabras. No guardamos tu frase y no podemos restablecerla ni recuperarla.',
+          'Guarda una copia segura de tu frase de recuperación. Si pierdes todos tus dispositivos y tu frase, tus notas sincronizadas cifradas no se podrán descifrar.',
+        ],
+      },
+      {
+        title: 'Asistentes de IA conectados y MCP',
+        text: [
+          'El MCP local funciona en tu ordenador; el MCP remoto (mcp.fixnote.space) reenvía solicitudes a tu dispositivo Fixnote abierto sin almacenar contenido de notas ni claves.',
+          'Cuando conectas un cliente de IA externo como ChatGPT, Claude, Cursor o Codex, el contenido de las carpetas que autorices se envía a ese proveedor bajo sus propios términos y política de privacidad. Tú controlas el alcance de carpetas, el nivel de acceso y los Fragmentos protegidos en Fixnote.',
+        ],
+      },
+      {
+        title: 'Planes, facturación y cancelación',
+        text: [
+          'Pro está disponible en plan mensual o anual. Puedes cancelar una suscripción recurrente en cualquier momento en Ajustes → Facturación; Pro sigue activo hasta el final del periodo pagado.',
+          'Si dejas de pagar Pro, tus notas locales permanecen en tus dispositivos y siguen siendo exportables en Markdown en cualquier momento.',
+        ],
+      },
+      {
+        title: 'Uso aceptable',
+        text: [
+          'No abuses del servicio, no intentes interrumpir nuestros servidores o el relay, no eludas los límites del plan ni uses Fixnote para actividades ilícitas. Podemos suspender cuentas que pongan en riesgo la estabilidad o seguridad del servicio.',
+        ],
+      },
+      {
+        title: 'Disponibilidad y responsabilidad',
+        text: [
+          'Trabajamos para que Fixnote sea fiable, pero el software y los servicios en la nube se ofrecen «tal cual», sin garantía de disponibilidad ininterrumpida. En la máxima medida permitida por la ley, nuestra responsabilidad se limita a los importes pagados por Fixnote en los doce meses previos a una reclamación.',
+        ],
+      },
+      {
+        title: 'Cambios en estos términos',
+        text: [
+          'Podemos actualizar estos términos a medida que Fixnote evolucione. Cuando lo hagamos, actualizaremos la fecha en la parte superior de esta página.',
+        ],
+      },
+    ],
+    contact: 'Preguntas sobre estos términos:',
   },
 
   releasePage: {

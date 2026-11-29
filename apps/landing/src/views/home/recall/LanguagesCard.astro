@@ -13,7 +13,6 @@ import Search from '@lucide/astro/icons/search'
 import SquarePen from '@lucide/astro/icons/square-pen'
 import texture from '../../../assets/landing/recall/dawn-silk.jpg'
 import { type Lang, t } from '../../../i18n'
-import { loopCss } from '../../../lib/anim'
 import Typed from './Typed.astro'
 import { languagesLoop } from './timelines'
 
@@ -29,7 +28,6 @@ const d = all.landing.recall.demo
 const c = d.languages
 const sb = all.heroApp.sidebar
 const loop = languagesLoop(c.query)
-const css = loopCss('rcl', loop.length, loop.tracks)
 const first = c.list[0]
 const found = c.hits[1]
 // Only the sidebar's right edge shows: counts and the shortcut.
@@ -160,4 +158,3 @@ const folders = [
     </div>
   </div>
 </div>
-<Fragment set:html={`<style>${css}</style>`} />

@@ -8,7 +8,6 @@ import goodMorning from '../../../assets/landing/recall/good-morning.jpg'
 import vibes from '../../../assets/landing/recall/morning-vibes.jpg'
 import wallet from '../../../assets/landing/recall/wallet.png'
 import { type Lang, t } from '../../../i18n'
-import { loopCss } from '../../../lib/anim'
 import Typed from './Typed.astro'
 import { imagesLoop } from './timelines'
 
@@ -24,7 +23,6 @@ const c = d.images
 // The opening frame: the first three letters typed, the search running.
 const TYPED = 3
 const loop = imagesLoop(c.query, TYPED)
-const css = loopCss('rci', loop.length, loop.tracks)
 // Places as drawn (Figma 932:175457): the box Figma lays out, the turned square inside it, the
 // bitmap's crop in it and the marked word in the square's own axes.
 const pictures = [
@@ -133,4 +131,3 @@ const pictures = [
     ))
   }
 </div>
-<Fragment set:html={`<style>${css}</style>`} />

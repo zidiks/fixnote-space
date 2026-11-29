@@ -19,7 +19,9 @@ const websiteId = (lang: Lang) => `${new URL(localePath(lang, '/'), SITE).href}#
  * site never links there, CLAUDE.md).
  */
 export const SAME_AS: readonly string[] = [
+  'https://claude.ai/directory/fixnote',
   'https://www.saashub.com/fixnote',
+  'https://launchnest.io/p/fixnote',
   ...SOCIAL.map((account) => account.href),
 ]
 

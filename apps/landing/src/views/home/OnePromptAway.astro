@@ -134,8 +134,8 @@ const claudeActions = [cThumbsUp, cThumbsDown, cCopy, cRetry]
 const payload = { note: c.note, exchanges: c.exchanges }
 ---
 
-<div class="opa" data-one-prompt-away aria-hidden="true">
-  <aside class="opa-sidebar">
+<div class="opa" data-one-prompt-away aria-hidden="true" translate="no">
+  <div class="opa-sidebar">
     <div class="opa-side-head">
       <span class="opa-logo" set:html={word} />
       <span class="opa-icon-btn"><SquarePen {...icon} /></span>
@@ -148,7 +148,7 @@ const payload = { note: c.note, exchanges: c.exchanges }
         <span class="opa-kbd">Ctrl+K</span>
       </div>
     </div>
-    <nav class="opa-nav">
+    <div class="opa-nav">
       {
         nav.map(({ Icon, label, count }) => (
           <div class="opa-nav-item">
@@ -198,14 +198,14 @@ const payload = { note: c.note, exchanges: c.exchanges }
           ))
         }
       </div>
-    </nav>
+    </div>
     <div class="opa-side-foot">
       <span class="opa-icon-btn"><CloudCheck {...small} /></span>
       <span class="opa-icon-btn"><Settings {...icon} /></span>
     </div>
-  </aside>
+  </div>
 
-  <section class="opa-main">
+  <div class="opa-main">
     <div class="opa-titlebar">
       <div class="opa-history">
         <span class="opa-icon-btn"><ArrowLeft {...icon} /></span>
@@ -243,7 +243,7 @@ const payload = { note: c.note, exchanges: c.exchanges }
 
     <div class="opa-note-viewport">
       <div class="opa-note-content" data-a="noteScroll">
-        <h3 class="opa-note-title">{c.noteTitle}</h3>
+        <p class="opa-note-title">{c.noteTitle}</p>
         <div class="opa-note-body" data-a="noteBody">
           <div class="opa-intro">
             {
@@ -291,14 +291,14 @@ const payload = { note: c.note, exchanges: c.exchanges }
                     (() => {
                       const ws = tokens(entry.block.text)
                       return (
-                        <h4 class={noteClass[entry.block.kind]} data-a={`nb${entry.index}`}>
+                        <p class={noteClass[entry.block.kind]} data-a={`nb${entry.index}`}>
                           {ws.map((w, k) => (
                             <>
                               {k > 0 && ' '}
                               <span class="opa-w" data-a="nw">{w}</span>
                             </>
                           ))}
-                        </h4>
+                        </p>
                       )
                     })()
                   ),
@@ -353,14 +353,14 @@ const payload = { note: c.note, exchanges: c.exchanges }
                   (() => {
                     const ws = tokens(entry.block.text)
                     return (
-                      <h4 class={noteClass[entry.block.kind]} data-a={`nb${entry.index}`}>
+                      <p class={noteClass[entry.block.kind]} data-a={`nb${entry.index}`}>
                         {ws.map((w, k) => (
                           <>
                             {k > 0 && ' '}
                             <span class="opa-w" data-a="nw">{w}</span>
                           </>
                         ))}
-                      </h4>
+                      </p>
                     )
                   })()
                 ),
@@ -370,7 +370,7 @@ const payload = { note: c.note, exchanges: c.exchanges }
         </div>
       </div>
     </div>
-  </section>
+  </div>
 
   <div class="opa-claude" data-a="claude">
     <div class="opa-c-side">

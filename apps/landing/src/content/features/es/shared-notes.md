@@ -48,6 +48,6 @@ Las imágenes y archivos de una nota compartida se cifran con la misma clave, y 
 
 ## Cuándo conviene otra herramienta
 
-Si todo tu equipo necesita una base de conocimiento con comentarios, bases de datos y permisos detallados, Notion te servirá mejor. Fixnote tiene dos roles y no tiene comentarios en el texto, y su servidor no puede leer tus notas. Mira la [comparación con Notion](/es/vs/notion/).
+Si tu equipo necesita bases de datos relacionales, tableros kanban y automatizaciones complejas de espacio de trabajo, Notion te servirá mejor. Fixnote se centra en notas y carpetas compartidas con cifrado de extremo a extremo, cuatro roles de carpeta (Propietario, Administrador, Moderador y Lector) y comentarios con `@mentions`, manteniendo tu contenido ilegible para nuestros servidores. Mira la [comparación con Notion](/es/vs/notion/).
 
 Si solo quieres enseñar una nota a alguien que no usa Fixnote, no hace falta invitarle: basta con un [enlace de solo lectura](/es/features/share-links/).

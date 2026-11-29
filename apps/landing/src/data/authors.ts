@@ -19,10 +19,14 @@ export interface Author {
 }
 
 export const AUTHORS: Record<string, Author> = {
-  // Asked to be shown by first name and role only: no bio, photo or profiles.
   vladimir: {
     name: { en: 'Vladimir', es: 'Vladimir' },
     role: { en: 'co-founder of Fixnote', es: 'cofundador de Fixnote' },
+    bio: {
+      en: 'Co-founder of Fixnote. Writes about local-first notes, end-to-end encryption, and giving AI assistants scoped access to personal knowledge without handing over your keys.',
+      es: 'Cofundador de Fixnote. Escribe sobre notas locales primero, cifrado de extremo a extremo y cómo dar a los asistentes de IA acceso controlado al conocimiento personal sin entregar tus claves.',
+    },
+    links: ['https://www.linkedin.com/in/vladimir-mironov-b0152a1b9'],
   },
 }
 

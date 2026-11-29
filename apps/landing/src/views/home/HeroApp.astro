@@ -69,8 +69,9 @@ const folders = [
 const typedSection = (id: 'wb' | 'sp' | 'bd') => id
 ---
 
-<div class="ha" data-hero-app role="img" aria-label={d.intro.shotAlt}>
-  <aside class="ha-side">
+<span class="sr-only">{d.intro.shotAlt}</span>
+<div class="ha" data-hero-app aria-hidden="true" translate="no">
+  <div class="ha-side">
     <div class="ha-side-head">
       <span class="ha-logo" set:html={word} />
       <span class="ha-btn"><SquarePen {...icon} /></span>
@@ -113,9 +114,9 @@ const typedSection = (id: 'wb' | 'sp' | 'bd') => id
       <span class="ha-btn"><CloudCheck {...small} /></span>
       <span class="ha-btn"><Settings {...icon} /></span>
     </div>
-  </aside>
+  </div>
 
-  <main class="ha-main">
+  <div class="ha-main">
     <div class="ha-bar">
       <span class="ha-row"
         ><span class="ha-btn"><ArrowLeft {...icon} /></span><span class="ha-btn ha-dim"><ArrowRight {...icon} /></span></span
@@ -147,11 +148,11 @@ const typedSection = (id: 'wb' | 'sp' | 'bd') => id
             <span style="background:#14beaf">{localNames.ben[0]}</span>
           </span>
         </div>
-        <h2 class="ha-title">{c.title}</h2>
+        <p class="ha-title">{c.title}</p>
         <p class="ha-subtitle">{c.subtitle}</p>
         <p class="ha-p">{c.lead}<span data-h="s-intro">{c.intro}</span></p>
-        <section class="ha-block">
-          <h3 class="ha-h">{c.before}</h3>
+        <div class="ha-block">
+          <p class="ha-h">{c.before}</p>
           <div>
             {
               c.tasks.map((task, i) => (
@@ -164,9 +165,9 @@ const typedSection = (id: 'wb' | 'sp' | 'bd') => id
               ))
             }
           </div>
-        </section>
-        <section class="ha-block ha-block-tight">
-          <h3 class="ha-h">{c.route}</h3>
+        </div>
+        <div class="ha-block ha-block-tight">
+          <p class="ha-h">{c.route}</p>
           <ol class="ha-stops">
             {
               c.stops.map((s, i) => (
@@ -179,10 +180,10 @@ const typedSection = (id: 'wb' | 'sp' | 'bd') => id
               ))
             }
           </ol>
-        </section>
-        <section class="ha-insert" data-h="insert" style="display:none">
+        </div>
+        <div class="ha-insert" data-h="insert" style="display:none">
           <div class="ha-block" data-h="insert-in">
-            <h3 class="ha-h">{c.checklist.title}</h3>
+            <p class="ha-h">{c.checklist.title}</p>
             <div>
               {
                 a.items.map((item, i) => (
@@ -195,25 +196,25 @@ const typedSection = (id: 'wb' | 'sp' | 'bd') => id
             </div>
             <p class="ha-source">{c.checklist.source} <span class="ha-link">{a.sources[1]?.title}</span></p>
           </div>
-        </section>
+        </div>
         <p class="ha-p">{c.footer.before}<span class="ha-link">{c.footer.link}</span>{c.footer.after}</p>
         {
           (['wb', 'sp', 'bd'] as const).map((id) => (
-            <section class="ha-block ha-block-tight">
-              <h3 class="ha-h ha-typed" data-h={typedSection(id)} style="display:none">
+            <div class="ha-block ha-block-tight">
+              <p class="ha-h ha-typed" data-h={typedSection(id)} style="display:none">
                 <span data-h={`s-${id}H`} />
-              </h3>
+              </p>
               <p class="ha-p ha-typed" data-h={`${id}-p`} style="display:none">
                 <span data-h={`s-${id}P`} />
               </p>
-            </section>
+            </div>
           ))
         }
       </div>
     </div>
-  </main>
+  </div>
 
-  <aside class="ha-assistant">
+  <div class="ha-assistant">
     <div class="ha-as-head">
       <span class="ha-as-side"><span class="ha-btn"><Ellipsis {...icon} /></span></span>
       <span class="ha-as-title">{a.title}</span>
@@ -311,7 +312,7 @@ const typedSection = (id: 'wb' | 'sp' | 'bd') => id
         <span class="ha-send" data-h="send"><ArrowUp {...icon} /></span>
       </div>
     </div>
-  </aside>
+  </div>
   {(['sofia', 'ben'] as const).map((who) => <span hidden data-name={who}>{localNames[who]}</span>)}
 </div>
 <script type="application/json" id="hero-app-copy" set:html={JSON.stringify(c).replace(/</g, '\\u003c')} />

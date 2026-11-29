@@ -8,6 +8,28 @@ export interface Release {
 }
 
 export const RELEASES: readonly Release[] = [
+  {
+    version: '0.2.2',
+    date: '2026-11-29',
+    notes: {
+      en: [
+        'Remote MCP access at mcp.fixnote.space connects ChatGPT, claude.ai and other web AI apps directly to your open desktop or web Fixnote device without storing notes or keys on the relay.',
+        'Agent Skills support (SKILL.md, SEP-2640 and Outbox proposals): keep reusable agent instructions in Fixnote alongside your notes and approve edits before they apply.',
+        'Protected Fragments: encrypt sensitive snippets inside a note so they stay hidden from search, AI, MCP, exports and shared links.',
+        'Deep PDF OCR and image text search on device, plus built-in local ONNX LLM support alongside Ollama for fully offline AI.',
+        'Shared folders now support four roles (Owner, Admin, Moderator, Reader) and inline comments with @mentions.',
+        'Discord capture, browser extension capture, saved links and virtualized lists for smooth performance on large libraries.',
+      ],
+      es: [
+        'El acceso MCP remoto en mcp.fixnote.space conecta ChatGPT, claude.ai y otras apps de IA web directamente con tu dispositivo Fixnote abierto sin guardar notas ni claves en el relay.',
+        'Compatibilidad con Agent Skills (SKILL.md, SEP-2640 y propuestas en Outbox): guarda instrucciones reutilizables junto a tus notas y aprueba cada cambio antes de aplicarlo.',
+        'Fragmentos protegidos: cifra datos sensibles dentro de una nota para que queden fuera de la búsqueda, la IA, MCP, la exportación y los enlaces compartidos.',
+        'OCR de PDF e imágenes en el propio dispositivo, además de modelos LLM ONNX integrados junto a Ollama para usar IA totalmente sin conexión.',
+        'Las carpetas compartidas admiten cuatro roles (Propietario, Administrador, Moderador y Lector) y comentarios con menciones @.',
+        'Captura desde Discord, extensión de navegador, enlaces guardados y listas virtualizadas para un rendimiento fluido en bibliotecas grandes.',
+      ],
+    },
+  },
   { version: '0.1.32', date: '2026-10-09', notes: { en: [], es: [] } },
   {
     version: '0.1.31',

@@ -33,11 +33,11 @@ const columns = [
     title: d.footer.explore,
     links: [
       { label: d.nav.overview, href: home },
-      { label: d.nav.features, href: `${home}#experience` },
-      { label: d.nav.tools, href: `${home}#integrations` },
-      { label: d.nav.compare, href: guide },
+      { label: d.nav.features, href: localePath(lang, '/features/') },
+      { label: 'MCP', href: localePath(lang, '/features/mcp/') },
+      { label: d.nav.security, href: localePath(lang, '/security/') },
+      { label: d.nav.blog, href: localePath(lang, '/blog/') },
       { label: d.nav.pricing, href: `${home}#pricing` },
-      { label: d.nav.faq, href: `${home}#faq` },
     ],
   },
   {
@@ -50,16 +50,19 @@ const columns = [
   {
     title: d.footer.download,
     links: [
-      { label: 'Windows', href: localePath(lang, '/download/') },
+      { label: 'Windows', href: localePath(lang, '/windows/') },
       { label: 'macOS', note: 'Apple Silicon', href: localePath(lang, '/download/#mac') },
       { label: 'macOS', note: 'Intel', href: localePath(lang, '/download/#mac') },
       { label: d.download.web.name, href: APP_URL },
+      { label: d.nav.setup, href: localePath(lang, '/setup/') },
+      { label: d.nav.releaseNotes, href: localePath(lang, '/release-notes/') },
     ],
   },
   {
     title: d.footer.support,
     links: [
       { label: d.footer.privacy, href: localePath(lang, '/privacy/') },
+      { label: d.footer.terms, href: localePath(lang, '/terms/') },
       { label: d.consent.settings, href: localePath(lang, '/privacy/#cookies'), cookies: true },
       { label: d.landing.footer.contact, href: `mailto:${CONTACT_EMAIL}` },
       ...SOCIAL.map((account) => ({ label: account.name, href: account.href, social: true })),

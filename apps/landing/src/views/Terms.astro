@@ -1,0 +1,33 @@
+---
+import Article from '../components/Article.astro'
+import { CONTACT_EMAIL, type Lang, t } from '../i18n'
+import Base from '../layouts/Base.astro'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const d = t(lang)
+const p = d.termsPage
+---
+
+<Base lang={lang} title={d.meta.terms.title} description={d.meta.terms.description} path="/terms/" crumb={d.footer.terms} aboutApp={false}>
+  <Article lang={lang} eyebrow={p.eyebrow} title={p.title} intro={p.lead} cta={false}>
+    <p slot="meta" class="typo-caption mt-4 text-muted">{p.updated}</p>
+    {
+      p.sections.map((s) => (
+        <section class="mt-14 scroll-mt-20" id={'id' in s ? s.id : undefined}>
+          <h2 class="typo-subhead text-ink">{s.title}</h2>
+          {s.text.map((para) => (
+            <p class="typo-body mt-4 text-ink">{para}</p>
+          ))}
+        </section>
+      ))
+    }
+    <section class="mt-14 rounded-[18px] bg-panel p-7 small:p-10">
+      <p class="typo-body text-ink">
+        {p.contact} <a href={`mailto:${CONTACT_EMAIL}`} class="link">{CONTACT_EMAIL}</a>
+      </p>
+    </section>
+  </Article>
+</Base>

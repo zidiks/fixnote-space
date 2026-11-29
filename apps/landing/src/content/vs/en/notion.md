@@ -41,21 +41,21 @@ faq:
 
 Notion keeps its full AI in the Business plan. That covers Notion AI and Notion Agent, which answer questions from your pages with links to them and carry out multi-step tasks across your workspace and connected apps, and AI Meeting Notes, which records meetings in the desktop app and writes a summary. On Free and Plus you can only try these features.
 
-Fixnote's [assistant](/features/ask-your-notes/) is there on every plan. It searches by words and by meaning, answers with links to your notes, writes new notes and moves them between folders. Each change appears as a diff; deleting, or changing more than a few notes at once, always asks first, and Settings → AI keeps a log where any change can be undone. On Free you plug in your own model key or Ollama; Pro adds Fixnote AI, which needs no key. Inside a note you can select text and ask to [rewrite or expand it](/features/ai-edits/).
+Fixnote's [assistant](/features/ask-your-notes/) is there on every plan. It searches by words and by meaning, answers with links to your notes, writes new notes and moves them between folders. Each change appears as a diff; deleting, or changing more than a few notes at once, always asks first, and Settings → AI keeps a log where any change can be undone. On Free you can run a built-in on-device ONNX model, Ollama, or your own API key; Pro adds Fixnote AI, which needs no key. Inside a note you can select text and ask to [rewrite or expand it](/features/ai-edits/).
 
-Both apps can open your notes to Claude or Cursor over MCP. Notion's server runs in its cloud. Fixnote's [MCP server](/features/mcp/) runs on your computer, costs nothing, and lets you pick which folders a client sees and whether it can write.
+Both apps support MCP and reusable Agent Skills. Notion's MCP server runs in its cloud against plaintext workspace pages. Fixnote offers both a free Local [MCP server](/features/mcp/) (Claude Desktop, Claude Code, Cursor, Codex) and a Pro Remote MCP relay (`mcp.fixnote.space` for ChatGPT and `claude.ai`) where decryption and folder scopes stay on your own device, plus open `SKILL.md` Agent Skills with Outbox approval and **Protected Fragments** that hide sensitive lines from AI and MCP.
 
 ## Privacy and encryption
 
 Notion encrypts data in transit and on its servers (AES-256), but Notion holds the keys. Your pages can be decrypted on Notion's side, and there is no end-to-end option where only you hold the key.
 
-Fixnote encrypts a note on your device before it is sent, and the server stores only ciphertext. The keys come from a 12-word phrase that never leaves your devices. The [encryption page](/features/encryption/) explains what the server does and doesn't see. In Only on this device mode, Fixnote doesn't contact our server at all.
+Fixnote encrypts a note on your device before it is sent, and the server stores only ciphertext. The keys come from a 12-word phrase that never leaves your devices. Sensitive snippets marked as Protected Fragments are excluded before search, AI or MCP read the note. The [encryption page](/features/encryption/) explains what the server does and doesn't see. In Only on this device mode, Fixnote doesn't contact our server at all.
 
 ## Platforms, offline and price
 
-Notion runs in the browser and on Windows, macOS, iPhone and Android, and it always needs an account. Offline, its apps open only the pages you marked as available offline, and the browser version has no offline mode.
+Notion runs in the browser and on Windows, macOS, iPhone and Android, and it always needs an account. Offline access requires marking pages manually — or, on paid plans, relies on automatic caching of recent and favorite pages — rather than keeping your entire library local by default.
 
-Fixnote runs on Windows, macOS and in the browser, with no account required. Every note is stored on the device, so everything is available [offline](/features/offline/). Free costs nothing and never expires. Pro is $7 a month or $60 a year and adds sync, Fixnote AI, shared notes and the Telegram bot. You can try Pro for 7 days without a card.
+Fixnote runs on Windows, macOS and in the browser, with no account required. Every note is stored locally on the device, so your full library is available [offline](/features/offline/). Free costs nothing and never expires. Pro is $7 a month or $60 a year and adds sync, Fixnote AI, shared notes, Remote MCP and Telegram/Discord capture. You can try Pro for 7 days without a card. *(Checked November 29, 2026.)*
 
 ## How to move your notes from Notion
 

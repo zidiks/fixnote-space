@@ -44,4 +44,4 @@ Un número de reserva, una dirección de una captura del mapa o un código de pe
 
 ## Cuándo conviene otra herramienta
 
-Tesseract apenas lee la letra manuscrita. Si fotografías cuadernos, es más cómodo reconocer el texto en el móvil, por ejemplo con Google Lens, y pegarlo en una nota ya como texto. Fixnote no busca dentro de los PDF, aunque sean escaneos, ni lee idiomas que no sean español, inglés o ruso.
+Tesseract funciona mejor con texto impreso, capturas, recibos y documentos PDF — incluidos los PDF escaneados indexados en tu dispositivo en español, inglés y ruso. Para cuadernos escritos a mano o idiomas fuera de español, inglés y ruso, sigue siendo más cómodo escanear en el móvil con Google Lens y pegar el texto en una nota.

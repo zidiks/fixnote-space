@@ -41,21 +41,21 @@ faq:
 
 Notion reserva su IA completa para el plan Business. Incluye Notion AI y Notion Agent, que responden a partir de tus páginas con enlaces a ellas y hacen tareas de varios pasos en tu espacio de trabajo y en las apps conectadas, y AI Meeting Notes, que graba reuniones en la app de escritorio y escribe un resumen. En Free y Plus solo puedes probar estas funciones.
 
-El [asistente](/es/features/ask-your-notes/) de Fixnote está en todos los planes. Busca por palabras y por significado, responde con enlaces a tus notas, escribe notas nuevas y las mueve entre carpetas. Cada cambio se muestra como una edición; borrar, o cambiar muchas notas a la vez, siempre pide confirmación, y en Ajustes → IA hay un registro donde se puede deshacer cualquier cambio. En Free conectas tu propia clave de modelo u Ollama; Pro añade Fixnote AI, que no necesita clave. Dentro de una nota puedes seleccionar texto y pedir que lo [reescriba o lo amplíe](/es/features/ai-edits/).
+El [asistente](/es/features/ask-your-notes/) de Fixnote está en todos los planes. Busca por palabras y por significado, responde con enlaces a tus notas, escribe notas nuevas y las mueve entre carpetas. Cada cambio se muestra como una edición; borrar, o cambiar muchas notas a la vez, siempre pide confirmación, y en Ajustes → IA hay un registro donde se puede deshacer cualquier cambio. En Free puedes usar un modelo ONNX local integrado, Ollama o tu propia clave API; Pro añade Fixnote AI, que no necesita clave. Dentro de una nota puedes seleccionar texto y pedir que lo [reescriba o lo amplíe](/es/features/ai-edits/).
 
-Las dos apps pueden abrir tus notas a Claude o Cursor por MCP. El servidor de Notion está en su nube. El [servidor MCP](/es/features/mcp/) de Fixnote funciona en tu ordenador, es gratis y te deja elegir qué carpetas ve cada cliente y si puede escribir.
+Ambas apps admiten MCP y Agent Skills reutilizables. El servidor MCP de Notion funciona en su nube sobre páginas en texto plano. Fixnote ofrece tanto un [servidor MCP](/es/features/mcp/) local gratis (Claude Desktop, Claude Code, Cursor, Codex) como un relay MCP remoto en Pro (`mcp.fixnote.space` para ChatGPT y `claude.ai`) donde el descifrado y el alcance por carpetas permanecen en tu dispositivo, además de Agent Skills abiertos en `SKILL.md` con aprobación en Outbox y **Fragmentos protegidos** que ocultan datos sensibles a la IA y a MCP.
 
 ## Privacidad y cifrado
 
 Notion cifra los datos en tránsito y en sus servidores (AES-256), pero las claves las tiene Notion. Tus páginas se pueden descifrar del lado de Notion, y no hay opción de extremo a extremo en la que solo tú tengas la clave.
 
-Fixnote cifra cada nota en tu dispositivo antes de enviarla, y el servidor guarda solo texto cifrado. Las claves salen de una frase de 12 palabras que nunca sale de tus dispositivos. La página de [cifrado](/es/features/encryption/) explica qué ve el servidor y qué no. En el modo «Solo en este dispositivo», Fixnote no se conecta a nuestro servidor en absoluto.
+Fixnote cifra cada nota en tu dispositivo antes de enviarla, y el servidor guarda solo texto cifrado. Las claves salen de una frase de 12 palabras que nunca sale de tus dispositivos. Los datos marcados como Fragmentos protegidos quedan excluidos antes de la búsqueda, la IA o MCP. La página de [cifrado](/es/features/encryption/) explica qué ve el servidor y qué no. En el modo «Solo en este dispositivo», Fixnote no se conecta a nuestro servidor en absoluto.
 
 ## Plataformas, sin conexión y precio
 
-Notion funciona en el navegador y en Windows, macOS, iPhone y Android, y siempre pide una cuenta. Sin conexión, sus apps abren solo las páginas que marcaste como disponibles sin conexión, y la versión web no tiene ese modo.
+Notion funciona en el navegador y en Windows, macOS, iPhone y Android, y siempre pide una cuenta. El uso sin conexión requiere marcar páginas manualmente — o, en planes de pago, depende de la descarga automática de páginas recientes y favoritas — en lugar de guardar toda la biblioteca en local por defecto.
 
-Fixnote funciona en Windows, macOS y el navegador, sin necesidad de cuenta. Todas las notas están en el dispositivo, así que todo está disponible [sin conexión](/es/features/offline/). Free es gratis y no caduca. Pro cuesta $7 al mes o $60 al año y añade sincronización, Fixnote AI, notas compartidas y el bot de Telegram. Puedes probar Pro 7 días sin tarjeta.
+Fixnote funciona en Windows, macOS y el navegador, sin necesidad de cuenta. Todas las notas se guardan en local en tu dispositivo, así que toda la biblioteca está disponible [sin conexión](/es/features/offline/). Free es gratis y no caduca. Pro cuesta $7 al mes o $60 al año y añade sincronización, Fixnote AI, notas compartidas, MCP remoto y captura desde Telegram/Discord. Puedes probar Pro 7 días sin tarjeta. *(Revisado el 29 de noviembre de 2026.)*
 
 ## Cómo pasar tus notas desde Notion
 

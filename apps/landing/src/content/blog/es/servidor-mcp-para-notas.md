@@ -1,31 +1,40 @@
 ---
-title: 'Cómo conectar tus notas a Claude, Cursor y Codex con MCP'
-description: 'Cómo dar a Claude Desktop, Cursor y Codex acceso a tus notas de Fixnote con el servidor MCP, elegir el nivel de acceso y mostrar solo las carpetas que quieras.'
+title: 'Cómo conectar tus notas a Claude, ChatGPT, Cursor y Codex con MCP'
+description: 'Cómo conectar tus notas de Fixnote a Claude Desktop, Claude Code, Cursor, Codex, ChatGPT y claude.ai mediante MCP local o remoto, elegir permisos y limitar carpetas.'
 date: 2026-10-03
-updated: 2026-10-11
+updated: 2026-11-29
 translationKey: mcp
 faq:
   - q: '¿Hace falta Fixnote Pro para usar el servidor MCP?'
-    a: 'No. El servidor MCP está incluido en el plan Free. Funciona en tu ordenador con tus notas locales, así que no necesita cuenta ni internet.'
+    a: 'Para clientes de escritorio, no. El MCP local para Claude Desktop, Claude Code, Cursor y Codex está incluido en el plan Free y no necesita cuenta ni internet. El MCP remoto (https://mcp.fixnote.space/mcp) para ChatGPT y claude.ai forma parte de Pro.'
   - q: '¿Funciona MCP en la versión web de Fixnote?'
-    a: 'No. El servidor MCP viene con la app de escritorio para Windows y macOS: la app conectada lo inicia en el mismo ordenador.'
+    a: 'El MCP local solo funciona en escritorio (Windows y macOS). El MCP remoto para ChatGPT y claude.ai funciona tanto desde la app de escritorio como desde una pestaña abierta de app.fixnote.space con el acceso remoto activado (Pro).'
   - q: '¿Puede Claude borrar mis notas a través de MCP?'
-    a: 'Solo si el acceso está en «Completo». Todo lo que se borre así se puede recuperar en «Actividad de la IA», en Ajustes → IA.'
-  - q: '¿Claude o Cursor envían mis notas a su modelo?'
-    a: 'Nuestro servidor no interviene. Lo que una app conectada lee por MCP lo envía a su propio modelo según sus propias condiciones, así que ábrele solo las carpetas que no te importe enseñar.'
+    a: 'En MCP local, solo si el acceso está en «Completo». El MCP remoto nunca borra ni renombra notas ni carpetas. Todo lo borrado en local se puede recuperar en «Actividad de la IA», en Ajustes → IA.'
+  - q: '¿Claude, ChatGPT o Cursor envían mis notas a su modelo?'
+    a: 'Nuestros servidores nunca guardan el contenido de tus notas ni tus claves. Las notas permitidas que lea un cliente conectado por MCP local o remoto van al modelo de ese cliente según sus condiciones, así que abre solo las carpetas necesarias y protege los datos sensibles con Fragmentos protegidos.'
 ---
 
-Quieres que Claude Desktop, Cursor o Codex sepan qué decidiste en un proyecto y, de paso, que añadan a una nota lo que salió de una conversación. La app de escritorio de Fixnote trae un servidor MCP justo para eso. Aquí verás cómo conectarlo, qué permisos dar y cómo dejar a la app dentro de una sola carpeta de trabajo.
+Quieres que Claude Desktop, ChatGPT, Cursor o Codex sepan qué decidiste en un proyecto y, de paso, que añadan a una nota lo que salió de una conversación. Fixnote incluye tanto un **servidor MCP local** (Free, en tu ordenador) como un **relay MCP remoto** (Pro, para ChatGPT y `claude.ai`). Aquí verás cómo funcionan ambos modos, qué permisos dar y cómo limitar al asistente a una sola carpeta de trabajo.
+
+## MCP local frente a MCP remoto
+
+| Cliente | Modo | Plan | ¿Necesita Fixnote abierto? | Acceso máximo |
+|---|---|---|---|---|
+| Claude Desktop, Claude Code, Cursor, Codex | MCP local (`fixnote-mcp`) | Free (sin cuenta) | No (lee la BD local) | Desactivado / Solo lectura / Lectura y escritura / Completo |
+| ChatGPT, claude.ai y apps de IA web | MCP remoto (`https://mcp.fixnote.space/mcp`) | Pro | Sí (app de escritorio o pestaña `app.fixnote.space`) | Solo lectura / Lectura y escritura (no borra ni renombra) |
 
 ## Qué es MCP y qué hace el servidor de Fixnote
 
-Model Context Protocol (MCP) es un estándar con el que las apps de IA conectan herramientas externas. Lo entienden Claude Desktop, Claude Code, Cursor, Codex y muchos otros clientes. Fixnote les ofrece sus herramientas de notas, las mismas que usa el asistente integrado.
+Model Context Protocol (MCP) es un estándar con el que las apps de IA conectan herramientas externas. Lo entienden Claude Desktop, Claude Code, ChatGPT, `claude.ai`, Cursor, Codex y otros clientes. Fixnote les ofrece sus herramientas de notas (las mismas que usa el asistente integrado) además de **Agent Skills** (`SKILL.md`, SEP-2640: `list_skills`, `get_skill` y `propose_skill_edit` mediante Outbox).
 
-Con acceso de lectura, la app conectada busca notas, las lee junto con sus imágenes y archivos, consulta las notas recientes y la lista de carpetas y abre la nota del día. Con acceso de escritura, además crea notas, les añade texto y las edita, las mueve entre carpetas, crea y renombra carpetas y adjunta archivos. Para borrar notas y carpetas necesita acceso completo.
+Con acceso de lectura, la app conectada busca notas, las lee junto con sus imágenes y archivos, consulta las notas recientes y la lista de carpetas, abre la nota del día y lee los Agent Skills autorizados. Con acceso de escritura, además crea notas, les añade texto y las edita, las mueve entre carpetas, crea carpetas, adjunta archivos y propone cambios a skills para que tú los apruebes. Para borrar notas y carpetas necesita acceso completo (solo MCP local). Los datos marcados como **Fragmentos protegidos** se ocultan antes de que MCP lea la nota.
 
 ## Dónde funciona el servidor
 
-El servidor MCP viene con las apps para Windows y macOS; la versión web no lo tiene. La app conectada lo inicia cuando lo necesita, y el servidor lee la base de datos local de Fixnote en ese ordenador. No necesita internet ni cuenta, así que sigue funcionando en el modo «Solo en este dispositivo», del que hablamos en [Fixnote sin internet](/es/blog/app-de-notas-sin-internet/). MCP está incluido en el plan Free.
+El **MCP local** viene con las apps de escritorio para Windows y macOS y está incluido en el plan Free. La app conectada lo inicia cuando lo necesita y lee la base de datos local de Fixnote en ese ordenador — sin internet ni cuenta, así que sigue funcionando en el modo «Solo en este dispositivo» ([Fixnote sin internet](/es/blog/app-de-notas-sin-internet/)).
+
+El **MCP remoto** (`https://mcp.fixnote.space/mcp`) forma parte de Pro y conecta ChatGPT, `claude.ai` y otros clientes web desde cualquier dispositivo. El relay no guarda claves ni contenido de notas: reenvía cada petición en memoria a tu app de escritorio o a una pestaña abierta de `app.fixnote.space` con el acceso remoto activado, donde tu dispositivo descifra las notas y aplica el alcance de carpetas. Consulta todos los detalles en la [página de MCP](/es/features/mcp/).
 
 Abre Fixnote al menos una vez en el ordenador para que exista la base de datos. Después de actualizar Fixnote, reinicia también la app conectada; el aviso de actualización te lo recuerda.
 

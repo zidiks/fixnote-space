@@ -50,10 +50,23 @@ Your notes are end-to-end encrypted, so our server cannot read them. Each reques
 
 An app connected this way can search and read notes and, if "Connected apps (MCP)" allows writing, create and change notes and create folders. It never deletes or renames anything. "Visible notes" applies to it too, every change shows in AI activity and can be undone, and under Remote access you can see the connected apps and revoke any of them.
 
+## Clients, modes and plans at a glance
+
+| Client | Transport | Plan | Open Fixnote required? | Max access |
+|---|---|---|---|---|
+| Claude Desktop, Claude Code, Cursor, Codex | Local MCP (`fixnote-mcp`) | Free (no account) | No (reads local DB) | Off / Read only / Read & write / Full |
+| ChatGPT, claude.ai and web AI apps | Remote MCP (`https://mcp.fixnote.space/mcp`) | Pro | Yes (desktop app or `app.fixnote.space` tab) | Read only / Read & write (never deletes or renames) |
+
+## Agent Skills and Protected Fragments
+
+Fixnote MCP also exposes reusable **Agent Skills** (`SKILL.md`, SEP-2640: `list_skills`, `get_skill` and `propose_skill_edit`). Agents follow your procedures while reading facts from your notes, and any suggested skill edit lands in the Fixnote Outbox for your approval before it takes effect.
+
+If a note contains passwords, API keys or private snippets, mark them as **Protected Fragments**. They are encrypted separately and replaced with placeholders before search indexing, built-in AI, or Local and Remote MCP can read the note.
+
 ## When it helps
 
 In Cursor you can ask "find in my notes what we decided about the API and follow it". In Claude Desktop you can build a task list from the week's work notes or, with write access, add a summary of a discussion to today's [daily note](/features/daily-notes/). These are the same note tools Fixnote's own [assistant](/features/ask-your-notes/) uses, so within the access you give it, an app can do what the assistant can.
 
 ## When another tool is better
 
-If your knowledge lives in a team workspace, Notion's MCP server is the better fit: through it, apps work with the pages of your Notion workspace. See the [Fixnote and Notion comparison](/vs/notion/). Fixnote's local MCP server works with the notes on one computer; for claude.ai and ChatGPT use Remote access. To start, choose "Read only" and give the app a single folder of work notes.
+If your company already keeps all project databases and wikis inside a cloud workspace and wants cloud-side AI automations across them, Notion's MCP server fits that model. Fixnote is built for end-to-end encrypted personal and shared team folders where decryption, folder scopes, Protected Fragments and Agent Skills stay under your own keys. See the [Fixnote and Notion comparison](/vs/notion/). To start, choose "Read only" and give the app a single folder of work notes.

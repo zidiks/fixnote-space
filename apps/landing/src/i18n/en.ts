@@ -9,7 +9,7 @@ export const en = {
     home: {
       title: 'Encrypted Notes & Private AI Memory with MCP | Fixnote',
       description:
-        'End-to-end encrypted notes with local search, offline voice, and MCP. Give any AI real memory under keys only you hold. Free to start, no account needed.',
+        'End-to-end encrypted notes with local search, offline voice, and MCP. Give compatible AI assistants private memory under keys only you hold. Free to start, no account needed.',
     },
     features: {
       title: 'Encrypted AI Notes, Local Search & MCP Features | Fixnote',
@@ -19,11 +19,16 @@ export const en = {
     security: {
       title: 'End-to-End Encrypted Notes & Private AI Security | Fixnote',
       description:
-        'How Fixnote encrypts notes on your device (XChaCha20-Poly1305), how local and remote MCP stay zero-knowledge, and how to work fully offline.',
+        'How Fixnote encrypts notes on your device (XChaCha20-Poly1305), what stays zero-knowledge in sync and MCP relay, what reaches your chosen AI provider, and how to stay fully offline.',
     },
     privacy: {
-      title: 'Privacy Policy | Fixnote',
+      title: 'Privacy Policy & Zero-Knowledge Data Handling | Fixnote',
       description: 'What data Fixnote has, why it needs it and how to delete it.',
+    },
+    terms: {
+      title: 'Terms of Service | Fixnote',
+      description:
+        'Terms for using Fixnote Free and Pro, end-to-end encrypted sync, recovery phrases, and Local or Remote MCP connections.',
     },
     download: {
       title: 'Download Encrypted AI Notes for Windows, Mac & Web | Fixnote',
@@ -36,7 +41,7 @@ export const en = {
         'How to keep notes you can find again, how end-to-end encryption works and how an assistant helps you remember.',
     },
     releaseNotes: {
-      title: 'Release Notes & Changelog | Fixnote',
+      title: 'Fixnote Release Notes & Desktop/Web Changelog | Fixnote',
       description:
         'Every Fixnote version in order: what was added and what was fixed in the Windows and macOS apps and the web app.',
     },
@@ -93,7 +98,7 @@ export const en = {
   intro: {
     line1: 'Private notes for you',
     line2: 'and your AI agents.',
-    lead: 'End-to-end encrypted on your device.\nSearch locally and give any AI lasting memory over MCP.',
+    lead: 'End-to-end encrypted on your device.\nSearch locally and give compatible AI assistants lasting memory over MCP.',
     download: 'Download',
     tryBrowser: 'Try in browser',
     free: 'Free to use',
@@ -1096,6 +1101,7 @@ export const en = {
     webApp: 'Web app',
     rss: 'RSS',
     privacy: 'Privacy',
+    terms: 'Terms',
     email: 'Write to us',
     help: 'A question about Fixnote? Write to ',
     rights: 'All rights reserved.',
@@ -1161,11 +1167,15 @@ export const en = {
       },
       {
         title: 'What the assistant sees',
-        text: 'Searching your notes happens on your device. The language model gets your question and the notes the assistant found or opened to answer it. Choose Fixnote AI, your own key (OpenAI, OpenRouter, Groq, DeepSeek) or Ollama in the desktop app, and then nothing goes online.',
+        text: 'Searching your notes happens on your device. Only the question and the unmasked passages the assistant found or opened are sent to the language model. Choose Fixnote AI (passed to the model provider without storing notes), your own API key (sent straight to OpenAI, OpenRouter, Groq or DeepSeek), or run fully on your device with the built-in local ONNX LLM or Ollama — in that mode, nothing leaves your computer.',
       },
       {
-        title: 'MCP for AI agents',
-        text: 'The local MCP server for Claude Desktop, Cursor, and Codex runs on your computer and never touches our servers. Remote MCP (mcp.fixnote.space for ChatGPT and claude.ai) holds no keys and stores no note content: it only relays requests to an open Fixnote device, where decryption and your folder scope run locally.',
+        title: 'MCP for AI agents (Local and Remote)',
+        text: 'Local MCP (Free, for Claude Desktop, Claude Code, Cursor and Codex) runs on your computer against your local database and never touches our servers. Remote MCP (Pro, mcp.fixnote.space for ChatGPT and claude.ai) holds no encryption keys and stores no note content: it relays requests in memory to an open Fixnote desktop or web app, where your device decrypts the notes and enforces your folder scope. Whatever scoped text you allow an external AI client to read is then processed by that client’s model under its own terms.',
+      },
+      {
+        title: 'Protected Fragments',
+        text: 'Sensitive lines inside a note — such as API keys, passwords or client IDs — can be marked as Protected Fragments. They are encrypted separately and replaced with a placeholder before search indexing, built-in AI, Local or Remote MCP, exports and shared links.',
       },
       {
         title: 'Voice and Telegram',
@@ -1313,6 +1323,62 @@ export const en = {
       },
     ],
     contact: 'Questions about your data and deletion requests:',
+  },
+
+  termsPage: {
+    eyebrow: 'Terms',
+    title: 'Terms of service',
+    updated: 'Updated November 29, 2026',
+    lead: 'Plain terms for using Fixnote on Windows, macOS, the web, and over Local or Remote MCP.',
+    sections: [
+      {
+        title: 'Using Fixnote',
+        text: [
+          'Fixnote is a note-taking app for personal and team notes. You keep full ownership of everything you write, attach or store in Fixnote.',
+          'You may use the Free plan without an account. To use Pro features such as encrypted sync, shared notes, Fixnote AI, capture channels and Remote MCP, you need an account and a valid subscription or prepaid period.',
+        ],
+      },
+      {
+        title: 'Your keys and recovery phrase',
+        text: [
+          'Synced notes are end-to-end encrypted on your device using a key represented as a 12-word recovery phrase. We do not store your recovery phrase and cannot reset or recover it for you.',
+          'Keep a safe backup of your recovery phrase. If you lose both your devices and your phrase, your synced encrypted notes cannot be decrypted.',
+        ],
+      },
+      {
+        title: 'Connected AI assistants and MCP',
+        text: [
+          'Local MCP runs on your computer; Remote MCP (mcp.fixnote.space) relays requests to your open Fixnote device without storing note content or keys.',
+          'When you connect a third-party AI client such as ChatGPT, Claude, Cursor or Codex, any note content within the folders you allow is sent to that provider under its own terms and privacy policy. You control folder scope, access level and Protected Fragments in Fixnote.',
+        ],
+      },
+      {
+        title: 'Plans, billing and cancellation',
+        text: [
+          'Pro is available as a monthly or yearly plan. You can cancel a recurring subscription at any time in Settings → Billing; Pro stays active until the end of the paid period.',
+          'If you stop paying for Pro, your local notes stay on your devices and remain exportable in Markdown at any time.',
+        ],
+      },
+      {
+        title: 'Acceptable use',
+        text: [
+          'Do not abuse the service, attempt to disrupt our servers or relay, bypass plan limits, or use Fixnote for unlawful activity. We may suspend accounts that threaten service stability or security.',
+        ],
+      },
+      {
+        title: 'Availability and liability',
+        text: [
+          'We aim to keep Fixnote reliable, but the software and cloud services are provided "as is" without warranties of uninterrupted availability. To the fullest extent permitted by law, our liability is limited to the fees you paid for Fixnote in the twelve months before a claim.',
+        ],
+      },
+      {
+        title: 'Changes to these terms',
+        text: [
+          'We may update these terms as Fixnote evolves. When we do, we will update the date at the top of this page.',
+        ],
+      },
+    ],
+    contact: 'Questions about these terms:',
   },
 
   releasePage: {

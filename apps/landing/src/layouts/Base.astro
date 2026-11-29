@@ -5,7 +5,7 @@ import Header from '../components/Header.astro'
 import HomeFooter from '../components/HomeFooter.astro'
 import { ANALYTICS, CLOUDFLARE_BEACON, GA4_ID } from '../data/analytics'
 import { HTML_LANG, LANGS, type Lang, localePath, OG_LOCALE, t } from '../i18n'
-import { ogImagePath, organization, webPage, website } from '../lib/schema'
+import { app, ogImagePath, organization, webPage, website } from '../lib/schema'
 import '../styles/global.css'
 
 interface Props {
@@ -63,9 +63,13 @@ const alternates: Partial<Record<Lang, string>> =
 const canonical = new URL(alternates[lang] ?? localePath(lang, path), site).href
 const image = new URL(Astro.props.image ?? ogImagePath(lang, path), site).href
 const d = t(lang)
+const hasAppSchema = jsonLd.some((entry) => entry['@type'] === 'SoftwareApplication')
 const graph = [
   organization(),
   website(lang, d.meta.home.description),
+  ...(aboutApp && !hasAppSchema
+    ? [app(lang, d.meta.home.description, new URL(ogImagePath(lang, '/'), site).href)]
+    : []),
   ...(noindex ? [] : [webPage(lang, canonical, title, description, image, aboutApp)]),
   ...jsonLd,
 ]
@@ -78,6 +82,8 @@ const graph = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="google" content="notranslate" />
     <meta name="yandex" content="notranslate" />
+
+
     <script is:inline>document.documentElement.classList.add('js')</script>
     <title>{title}</title>
     <meta name="description" content={description} />
@@ -109,6 +115,7 @@ const graph = [
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={image} />
     <link rel="alternate" type="application/rss+xml" title={d.meta.blog.title} href={localePath(lang, '/rss.xml')} />
+    <slot name="head" />
     <script type="application/ld+json" is:inline set:html={JSON.stringify(graph)} />
   </head>
   <body class="flex min-h-screen flex-col overflow-x-clip">

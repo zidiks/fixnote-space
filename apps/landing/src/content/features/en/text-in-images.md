@@ -44,4 +44,4 @@ A booking number, an address from a map screenshot or an order code from an emai
 
 ## When another tool is better
 
-Tesseract hardly reads handwriting. If you photograph paper notebooks, it is easier to recognize the text on your phone, for example with Google Lens, and paste it into a note as text. Fixnote does not search inside PDFs, even scanned ones, and it does not read languages other than English, Russian and Spanish.
+Tesseract works best on printed text, screenshots, receipts and PDF documents — including scanned PDFs indexed on your device in English, Russian and Spanish. For messy handwritten notebooks or languages outside English, Russian and Spanish, a dedicated mobile scanner like Google Lens is still easier to paste from.
