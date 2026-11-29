@@ -1,4 +1,4 @@
-import { type ProjectSkillFile, SkillStore, type SqlDriver } from '@fixnote/core'
+import { type ProjectSkillFile, SkillStore, type SqlDriver, scopeFolderIds } from '@fixnote/core'
 import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { kvStore } from './kv'
@@ -36,8 +36,10 @@ export async function setFolderProjectSync(
 }
 
 /**
- * Syncs active skills of `folderId` into `<project>/.agents/skills/<slug>/SKILL.md` for every
- * linked local project path when optional IDE skill sync is enabled for this folder.
+ * Syncs active skills of `folderId` (including inherited parent-folder skills, with project-folder
+ * priority on slug collisions) into `<project>/.agents/skills/<slug>/SKILL.md` for every linked
+ * local project path when optional IDE skill sync is enabled.
+ * Also cascades to descendant project folders when a parent company/library folder changes.
  * Shows a toast warning whenever local files in a project were actually modified.
  */
 export async function syncLinkedProjectsForFolder(
@@ -47,45 +49,69 @@ export async function syncLinkedProjectsForFolder(
 ): Promise<void> {
   const syncFn = platform.syncProjectSkills
   if (!syncFn || !folderId) return
-  if (!opts.force && !(await getFolderProjectSync(driver, folderId))) return
 
-  const raw = await kvStore(driver).get(FOLDER_PROJECTS_KEY)
-  if (!raw) return
-  let paths: string[] = []
+  const kv = kvStore(driver)
+  const rawProjects = await kv.get(FOLDER_PROJECTS_KEY)
+  if (!rawProjects) return
+  let projectMap: Record<string, string[]> = {}
   try {
-    const map = JSON.parse(raw) as Record<string, string[]>
-    const entry = map[folderId]
-    paths = Array.isArray(entry) ? entry : []
+    projectMap = JSON.parse(rawProjects) as Record<string, string[]>
   } catch {
     return
   }
-  if (!paths.length) return
 
-  const store = new SkillStore(driver)
-  const catalog = await store.listCatalog({ projectFolderId: folderId })
-  // Only folder-scoped skills belonging to this folder subtree (active only — listCatalog skips drafts).
-  const folderSkills = catalog.filter((s) => s.folderId !== null)
-  const files: ProjectSkillFile[] = []
-  for (const s of folderSkills) {
-    const res = await store.readResource(s.uri, { projectFolderId: folderId })
-    if (res) files.push({ slug: s.slug, content: res.text })
+  let syncMap: Record<string, boolean> = {}
+  try {
+    syncMap = JSON.parse((await kv.get(FOLDER_PROJECT_SYNC_KEY)) ?? '{}') as Record<string, boolean>
+  } catch {
+    syncMap = {}
   }
 
-  for (const projPath of paths) {
-    try {
-      const res = await syncFn(projPath, folderId, files)
-      const changed = res.written.length + res.removed.length
-      if (changed > 0) {
-        const name = projPath.split(/[/\\]/).filter(Boolean).pop() || projPath
-        toast(
-          i18n.t('skills.localSkillsUpdated', {
-            project: name,
-            count: changed,
-          }),
-        )
+  // Sync both this folder and any descendant folders (so editing a skill in a parent "Company"
+  // folder also updates linked child project repos that inherit from it).
+  const folderRows = await driver.query<{ id: string; parent_id: string | null }>(
+    'SELECT id, parent_id FROM folders WHERE deleted_at IS NULL',
+  )
+  const affected = scopeFolderIds(
+    { kind: 'some', folders: [folderId], notes: [] },
+    folderRows.map((f) => ({ id: f.id, parentId: f.parent_id })),
+  )
+  const targetFolderIds = affected ? [...affected] : [folderId]
+
+  const store = new SkillStore(driver)
+  for (const targetId of targetFolderIds) {
+    const enabled =
+      targetId === folderId ? opts.force || Boolean(syncMap[targetId]) : Boolean(syncMap[targetId])
+    if (!enabled) continue
+    const entry = projectMap[targetId]
+    const paths = Array.isArray(entry) ? entry : []
+    if (!paths.length) continue
+
+    const catalog = await store.listCatalog({ projectFolderId: targetId })
+    // Folder + inherited parent folder skills (already prioritized & deduplicated by slug).
+    const folderSkills = catalog.filter((s) => s.folderId !== null)
+    const files: ProjectSkillFile[] = []
+    for (const s of folderSkills) {
+      const res = await store.readResource(s.uri, { projectFolderId: targetId })
+      if (res) files.push({ slug: s.slug, content: res.text })
+    }
+
+    for (const projPath of paths) {
+      try {
+        const res = await syncFn(projPath, targetId, files)
+        const changed = res.written.length + res.removed.length
+        if (changed > 0) {
+          const name = projPath.split(/[/\\]/).filter(Boolean).pop() || projPath
+          toast(
+            i18n.t('skills.localSkillsUpdated', {
+              project: name,
+              count: changed,
+            }),
+          )
+        }
+      } catch {
+        // Missing folder on disk is already surfaced by the red status chip in Connect project.
       }
-    } catch {
-      // Missing folder on disk is already surfaced by the red status chip in Connect project.
     }
   }
 }

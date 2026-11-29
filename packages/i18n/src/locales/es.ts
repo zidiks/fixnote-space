@@ -624,6 +624,8 @@ const es: LocaleResource = {
       'Exporta los skills activos a .agents/skills/ para que los IDEs los muestren de forma nativa en Customize / Skills. Excluido de git automáticamente.',
     localSkillsUpdated:
       'Se actualizaron {{count}} skill(s) locales en {{project}} (.agents/skills/)',
+    activeInProject: 'Skills activos en este proyecto ({{count}})',
+    activeInProjectEmpty: 'Aún no hay skills activos para esta carpeta.',
     propDescription: 'Descripción',
     propScope: 'Carpeta',
     propUsage: 'Uso (28d)',

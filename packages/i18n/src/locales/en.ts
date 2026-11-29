@@ -621,6 +621,8 @@ const en = {
     syncIdeSkillsHint:
       'Export active skills to .agents/skills/ so IDEs show them natively in Customize / Skills. Excluded from git automatically.',
     localSkillsUpdated: 'Updated {{count}} local skill(s) in {{project}} (.agents/skills/)',
+    activeInProject: 'Active skills in this project ({{count}})',
+    activeInProjectEmpty: 'No active skills for this folder yet.',
     propDescription: 'Description',
     propScope: 'Folder',
     propUsage: 'Usage (28d)',

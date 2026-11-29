@@ -318,3 +318,109 @@ describe('shared folder roles for skills', () => {
     expect(await repo.getNote(created.id)).toBeNull()
   })
 })
+
+describe('folder inheritance and skill priority', () => {
+  it('inherits parent company skills into child project folder with explicit priority on slug collision', async () => {
+    const company = await repo.createFolder('Company')
+    const project = await repo.createFolder('FixNote', company.id)
+    const otherProject = await repo.createFolder('OtherApp', company.id)
+
+    // 1. Personal skill (lowest priority)
+    await repo.createNote({
+      content: formatSkillMarkdown(
+        {
+          name: 'Personal Tip',
+          slug: 'personal-tip',
+          description: 'My own habit',
+          version: 1,
+          scope: 'global',
+        },
+        'Personal body',
+      ),
+    })
+
+    // 2. Company-wide skills in parent folder
+    await repo.createNote({
+      folderId: company.id,
+      content: formatSkillMarkdown(
+        {
+          name: 'Security Rules',
+          slug: 'security-rules',
+          description: 'Company security',
+          version: 1,
+          scope: 'folder',
+        },
+        'Company security body',
+      ),
+    })
+    await repo.createNote({
+      folderId: company.id,
+      content: formatSkillMarkdown(
+        {
+          name: 'Code Style (Company)',
+          slug: 'code-style',
+          description: 'Default company style',
+          version: 1,
+          scope: 'folder',
+        },
+        'Company style body',
+      ),
+    })
+
+    // 3. Project-specific override for `code-style` + project-only skill
+    await repo.createNote({
+      folderId: project.id,
+      content: formatSkillMarkdown(
+        {
+          name: 'Code Style (FixNote)',
+          slug: 'code-style',
+          description: 'FixNote override',
+          version: 2,
+          scope: 'folder',
+        },
+        'FixNote style body',
+      ),
+    })
+    await repo.createNote({
+      folderId: project.id,
+      content: formatSkillMarkdown(
+        {
+          name: 'FixNote Checklist',
+          slug: 'fixnote-checklist',
+          description: 'Project commands',
+          version: 1,
+          scope: 'folder',
+        },
+        'Run pnpm test',
+      ),
+    })
+
+    // 4. Unrelated sibling project skill (must NOT leak into FixNote)
+    await repo.createNote({
+      folderId: otherProject.id,
+      content: formatSkillMarkdown(
+        {
+          name: 'OtherApp Only',
+          slug: 'other-app-only',
+          description: 'Sibling project',
+          version: 1,
+          scope: 'folder',
+        },
+        'Other body',
+      ),
+    })
+
+    const catalog = await store.listCatalog({ projectFolderId: project.id })
+    const slugs = catalog.map((s) => s.slug)
+    expect(slugs).toContain('fixnote-checklist')
+    expect(slugs).toContain('security-rules')
+    expect(slugs).toContain('personal-tip')
+    expect(slugs).not.toContain('other-app-only')
+
+    // On slug collision (`code-style`), project folder overrides parent company folder
+    const codeStyle = catalog.find((s) => s.slug === 'code-style')
+    expect(codeStyle?.name).toBe('Code Style (FixNote)')
+    expect(codeStyle?.folderId).toBe(project.id)
+    expect(catalog.filter((s) => s.slug === 'code-style')).toHaveLength(1)
+  })
+})

@@ -11,6 +11,7 @@ import {
   parseImportedSkill,
   parseSkill,
   repairSkill,
+  type SkillManifest,
   type SkillMeta,
   type SkillProposal,
   SkillStore,
@@ -431,6 +432,8 @@ export function FolderProjectDialog({
   const [copied, setCopied] = useState(false)
   const [syncEnabled, setSyncEnabled] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [effectiveSkills, setEffectiveSkills] = useState<SkillManifest[]>([])
+  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
 
   const pathLabel = useMemo(() => {
     if (!folder) return ''
@@ -443,6 +446,10 @@ export function FolderProjectDialog({
     setStatuses({})
     setCopied(false)
     void getFolderProjectSync(driver, folder.id).then(setSyncEnabled)
+    void new SkillStore(driver)
+      .listCatalog({ projectFolderId: folder.id })
+      .then(setEffectiveSkills)
+      .catch(() => setEffectiveSkills([]))
     void kvStore(driver)
       .get(FOLDER_PROJECTS_KEY)
       .then((raw) => {
@@ -615,6 +622,45 @@ export function FolderProjectDialog({
                   )}
                 />
               </button>
+            </div>
+          ) : null}
+
+          {folder ? (
+            <div className="rounded-lg border bg-muted/15">
+              <div className="flex items-center justify-between border-b border-border/60 px-3 py-2 text-xs font-medium text-muted-foreground">
+                <span>{t('skills.activeInProject', { count: effectiveSkills.length })}</span>
+              </div>
+              {effectiveSkills.length === 0 ? (
+                <p className="px-3 py-2.5 text-xs text-muted-foreground">
+                  {t('skills.activeInProjectEmpty')}
+                </p>
+              ) : (
+                <ul className="max-h-36 divide-y divide-border/50 overflow-y-auto">
+                  {effectiveSkills.map((sk) => {
+                    const isLocal = sk.folderId === folder.id
+                    const sourceLabel =
+                      sk.folderId === null
+                        ? t('skills.scopeGlobal')
+                        : (folderById.get(sk.folderId)?.name ?? folder.name)
+                    return (
+                      <li
+                        key={sk.noteId}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs"
+                      >
+                        <span className="min-w-0 truncate text-foreground">{sk.name}</span>
+                        <span
+                          className={cn(
+                            'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium',
+                            isLocal ? 'bg-brand/15 text-brand' : 'bg-muted text-muted-foreground',
+                          )}
+                        >
+                          {sourceLabel}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </div>
           ) : null}
 

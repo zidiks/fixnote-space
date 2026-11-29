@@ -623,6 +623,8 @@ const ru: LocaleResource = {
       'Выгружает активные скиллы в .agents/skills/, чтобы IDE показывали их нативно в Customize / Skills. Исключается из git автоматически.',
     localSkillsUpdated:
       'Обновлены локальные скиллы ({{count}}) в проекте {{project}} (.agents/skills/)',
+    activeInProject: 'Активные скиллы в этом проекте ({{count}})',
+    activeInProjectEmpty: 'В этой папке пока нет активных скиллов.',
     propDescription: 'Описание',
     propScope: 'Папка',
     propUsage: 'За 28 дней',

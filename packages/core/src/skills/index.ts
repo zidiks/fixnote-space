@@ -459,6 +459,7 @@ export class SkillStore {
       : null
     const allowedNotes = opts.scope && opts.scope.kind === 'some' ? new Set(opts.scope.notes) : null
 
+    const folderMap = new Map(folders.map((f) => [f.id, f.parent_id]))
     const projectSubtree = opts.projectFolderId
       ? scopeFolderIds(
           { kind: 'some', folders: [opts.projectFolderId], notes: [] },
@@ -466,8 +467,29 @@ export class SkillStore {
         )
       : null
 
-    const out: SkillManifest[] = []
-    const seenSlugs = new Set<string>()
+    // Ancestor folders above `projectFolderId` (e.g. Company -> Project): child inherits parent skills,
+    // with explicit priority: project folder (0) > project subfolder (1) > parent (2) > grandparent (3) > personal (1000).
+    const ancestorDepth = new Map<string, number>()
+    if (opts.projectFolderId) {
+      let cur = folderMap.get(opts.projectFolderId) ?? null
+      let depth = 1
+      while (cur && !ancestorDepth.has(cur)) {
+        ancestorDepth.set(cur, depth++)
+        cur = folderMap.get(cur) ?? null
+      }
+    }
+
+    const priorityOf = (folderId: string | null): number | null => {
+      if (!opts.projectFolderId || !projectSubtree) return 0
+      if (folderId === null) return 1000
+      if (folderId === opts.projectFolderId) return 0
+      if (projectSubtree.has(folderId)) return 1
+      const anc = ancestorDepth.get(folderId)
+      if (anc !== undefined) return 1 + anc
+      return null
+    }
+
+    const candidates: { row: (typeof rows)[number]; parsed: ParsedSkill; priority: number }[] = []
 
     for (const row of rows) {
       if (allowedFolders && allowedNotes) {
@@ -478,15 +500,20 @@ export class SkillStore {
       if (!parsed) continue
       // Draft skills stay private in Fixnote and are never exposed to external MCP agents.
       if (parsed.meta.status === 'draft') continue
-      // Folder placement is the source of truth for scope: no folder = global, in a folder = scoped to that folder.
+      const priority = priorityOf(row.folder_id)
+      if (priority === null) continue
+      candidates.push({ row, parsed, priority })
+    }
+
+    // Stable sort: more specific scope wins on slug collisions, preserving edited_at DESC within a layer.
+    candidates.sort((a, b) => a.priority - b.priority)
+
+    const out: SkillManifest[] = []
+    const seenSlugs = new Set<string>()
+
+    for (const { row, parsed } of candidates) {
+      // Folder placement is the source of truth for scope: no folder = personal/global, in a folder = folder.
       const effectiveScope: SkillScope = row.folder_id ? 'folder' : 'global'
-      if (
-        projectSubtree &&
-        effectiveScope === 'folder' &&
-        (!row.folder_id || !projectSubtree.has(row.folder_id))
-      ) {
-        continue
-      }
       if (seenSlugs.has(parsed.meta.slug)) continue
       seenSlugs.add(parsed.meta.slug)
 

@@ -172,7 +172,7 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
 
       {owner ? (
         <form
-          className="flex flex-wrap gap-2"
+          className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault()
             if (email.includes('@') && !busy) void invite(email.trim(), role)
@@ -184,10 +184,10 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
             onChange={(e) => setEmail(e.currentTarget.value)}
             placeholder={t('people.emailPlaceholder')}
             aria-label={t('people.emailPlaceholder')}
-            className="min-w-0 flex-1 basis-48"
+            className="h-9 min-w-0 flex-1 basis-48"
           />
           <Select value={role} onValueChange={(v) => setRole(v as FolderRole)}>
-            <SelectTrigger className="w-auto" aria-label={t('people.role')}>
+            <SelectTrigger className="h-9 w-auto" aria-label={t('people.role')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -207,6 +207,7 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
           </Select>
           <Button
             type="submit"
+            className="h-9"
             loading={busy === 'invite'}
             disabled={busy !== null || !email.includes('@')}
           >
