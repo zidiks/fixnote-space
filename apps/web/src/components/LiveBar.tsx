@@ -78,8 +78,17 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void) {
 /** How many faces the stack shows before "+N". */
 const MAX_FACES = 4
 
-/** Under the note header of a shared note: that it is shared, and who is in it now (you too). */
-export function LiveBar({ live }: { live: LiveEditing }) {
+/** Under the note header of a shared note/skill: that it is shared, and who is in it now. */
+export function LiveBar({
+  live,
+  isSkill = false,
+  embedded = false,
+}: {
+  live: LiveEditing
+  isSkill?: boolean
+  /** Inside a combined Shared + Skill card: omit outer margin/border. */
+  embedded?: boolean
+}) {
   const { t } = useTranslation()
   const [, refresh] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
@@ -129,14 +138,20 @@ export function LiveBar({ live }: { live: LiveEditing }) {
         : t('people.roleEdit')
 
   return (
-    <div className="mt-3 flex min-h-11 items-center gap-2 rounded-md border border-sidebar-border bg-card py-2 pr-2.5 pl-3.5 text-sm">
+    <div
+      className={
+        embedded
+          ? 'flex min-h-10 items-center gap-2 py-2 pr-3 pl-3.5 text-sm'
+          : 'mt-3 flex min-h-11 items-center gap-2 rounded-md border border-sidebar-border bg-card py-2 pr-2.5 pl-3.5 text-sm'
+      }
+    >
       {offline ? (
         <CloudOff className="size-4 shrink-0 text-muted-foreground" />
       ) : (
         <Users className="size-4 shrink-0 text-brand" />
       )}
       <span className="min-w-0 flex-1 truncate" title={offline ? offlineHint : undefined}>
-        {t('people.shared')}
+        {isSkill ? t('people.sharedSkill') : t('people.shared')}
         {live.readOnly ? (
           <span className="text-muted-foreground"> · {t('people.readOnly')}</span>
         ) : null}

@@ -144,16 +144,19 @@ export function linkUrlOf(markdown: string): string | null {
   return next ? standaloneUrl(next) : null
 }
 
+const urlPrefixSql = (expr: string) =>
+  `(${expr} LIKE 'http://%' OR ${expr} LIKE 'https://%' OR ${expr} LIKE '<http://%' OR ${expr} LIKE '<https://%' OR ${expr} LIKE '[http://%' OR ${expr} LIKE '[https://%' OR ${expr} LIKE '[](http://%' OR ${expr} LIKE '[](https://%')`
+
+const SECOND_LINE_SQL = `ltrim(substr(ltrim(n.content), instr(ltrim(n.content), char(10))), char(10) || char(13) || ' ')`
+
 /**
  * The same test in SQL (on `n.content`), for listing links: the first line is a URL, or the line
- * after a heading is. Coarser than `linkUrlOf` (it does not check that the URL is alone on its
- * line); the app shows what `linkUrlOf` accepts.
+ * after a heading is (bare, angle-bracketed `<url>`, or Markdown `[url](url)` / `[](url)`).
  */
 export const LINK_SQL = `(
-  ltrim(n.content) LIKE 'http://%' OR ltrim(n.content) LIKE 'https://%' OR (
-    ltrim(n.content) LIKE '#%' AND (
-      ltrim(substr(ltrim(n.content), instr(ltrim(n.content), char(10))), char(10) || char(13) || ' ') LIKE 'http://%'
-      OR ltrim(substr(ltrim(n.content), instr(ltrim(n.content), char(10))), char(10) || char(13) || ' ') LIKE 'https://%')))`
+  ${urlPrefixSql('ltrim(n.content)')} OR (
+    ltrim(n.content) LIKE '#%' AND instr(ltrim(n.content), char(10)) > 0 AND ${urlPrefixSql(SECOND_LINE_SQL)}
+  ))`
 
 export interface SavedLink {
   id: string

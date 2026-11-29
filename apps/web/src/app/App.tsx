@@ -164,7 +164,13 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
         ) : (
           <>
             <NoteColumn key={key} list={list} activeId={openId ?? undefined} onFirst={onFirst} />
-            {whole(openId ? <OpenNote id={openId} /> : <NoNoteOpen onNew={onNewNote} />)}
+            {whole(
+              openId ? (
+                <OpenNote id={openId} />
+              ) : (
+                <NoNoteOpen onNew={onNewNote} listKind={list.kind} />
+              ),
+            )}
           </>
         )}
       </div>

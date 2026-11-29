@@ -3,7 +3,9 @@ import type {
   AppleNotesFolder,
   AppleNotesSource,
   FetchedPage,
+  LinkedProjectResult,
   Platform,
+  ProjectLinkStatus,
   WindowChrome,
 } from '@fixnote/core'
 import { createTransformersEmbedder } from '@fixnote/platform-web/embed'
@@ -119,6 +121,9 @@ export function createTauriPlatform(): Platform {
       }))
         ? 'saved'
         : 'cancelled',
+    checkProjectLink: (path) => invoke<ProjectLinkStatus>('check_project_link', { path }),
+    linkProjectFolder: (snippet) =>
+      invoke<LinkedProjectResult | null>('link_project_folder', { snippet }),
     blobs: appDataBlobStore,
   }
 }

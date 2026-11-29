@@ -549,17 +549,41 @@ function Resizer({ target }: { target: RefObject<HTMLElement | null> }) {
   )
 }
 
-/** The third column with no note open: where a note will appear, and a way to start one. */
-export function NoNoteOpen({ onNew }: { onNew: () => void }) {
+/** The third column with no note open: where a note/link/skill will appear, and a way to start one. */
+export function NoNoteOpen({
+  onNew,
+  listKind,
+}: {
+  onNew: () => void
+  listKind?: ListRoute['kind']
+}) {
   const { t } = useTranslation()
+  const [newSkillOpen, setNewSkillOpen] = useState(false)
+  const [newLinkOpen, setNewLinkOpen] = useState(false)
+  const isSkill = listKind === 'skills'
+  const isLink = listKind === 'links'
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-6 pb-16 text-center">
-      <p className="font-medium">{t('layout.pickNote')}</p>
-      <p className="max-w-xs text-sm text-muted-foreground">{t('layout.pickNoteBody')}</p>
-      <Button variant="outline" className="mt-1 rounded-full" onClick={onNew}>
-        <SquarePen />
-        {t('sidebar.newNote')}
+      <p className="font-medium">
+        {isSkill ? t('skills.nav') : isLink ? t('links.nav') : t('layout.pickNote')}
+      </p>
+      <p className="max-w-xs text-sm text-muted-foreground">
+        {isSkill ? t('skills.empty') : isLink ? t('links.empty') : t('layout.pickNoteBody')}
+      </p>
+      <Button
+        variant="outline"
+        className="mt-1 rounded-full"
+        onClick={() => {
+          if (isSkill) setNewSkillOpen(true)
+          else if (isLink) setNewLinkOpen(true)
+          else onNew()
+        }}
+      >
+        {isSkill ? <Blocks /> : isLink ? <Link2 /> : <SquarePen />}
+        {isSkill ? t('skills.newSkill') : isLink ? t('links.newLink') : t('sidebar.newNote')}
       </Button>
+      <NewSkillDialog open={newSkillOpen} onClose={() => setNewSkillOpen(false)} />
+      <NewLinkDialog open={newLinkOpen} onClose={() => setNewLinkOpen(false)} />
     </div>
   )
 }

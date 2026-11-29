@@ -18,7 +18,11 @@ export function matches(
   if (filter.scope === 'inbox' && note.folderId !== null) return false
   if (filter.type && note.type !== filter.type) return false
   if (filter.pinned !== undefined && (note.pinnedAt !== null) !== filter.pinned) return false
-  if (filter.links && !note.url) return false
+  if (filter.links && (!note.url || Boolean(note.skill))) return false
+  if (filter.skills && !note.skill) return false
+  if (filter.kind === 'skills' && !note.skill) return false
+  if (filter.kind === 'links' && (!note.url || Boolean(note.skill))) return false
+  if (filter.kind === 'notes' && (Boolean(note.url) || Boolean(note.skill))) return false
   if (filter.updatedSince !== undefined && note.updatedAt < filter.updatedSince) return false
   if (filter.folderId) {
     let id = note.folderId

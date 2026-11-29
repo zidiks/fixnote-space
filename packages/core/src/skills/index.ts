@@ -3,6 +3,7 @@ import { transliterate } from '../notes/translit'
 import type { SqlDriver } from '../platform'
 
 export type SkillScope = 'global' | 'folder'
+export type SkillStatus = 'active' | 'draft'
 
 export interface SkillMeta {
   name: string
@@ -10,11 +11,23 @@ export interface SkillMeta {
   description: string
   version: number
   scope: SkillScope
+  status: SkillStatus
 }
 
 export interface ParsedSkill {
   meta: SkillMeta
   body: string
+}
+
+export type SkillIssueCode =
+  | 'broken_frontmatter'
+  | 'missing_name'
+  | 'missing_description'
+  | 'empty_body'
+
+export interface SkillIssue {
+  code: SkillIssueCode
+  severity: 'error' | 'warning'
 }
 
 export interface SkillRevision {
@@ -121,8 +134,9 @@ export function parseSkill(markdown: string): ParsedSkill | null {
   const v = Number.parseInt(parsed.fields.version ?? '1', 10)
   const version = Number.isFinite(v) && v >= 1 ? v : 1
   const scope: SkillScope = parsed.fields.scope === 'folder' ? 'folder' : 'global'
+  const status: SkillStatus = parsed.fields.status === 'draft' ? 'draft' : 'active'
   return {
-    meta: { name, slug, description, version, scope },
+    meta: { name, slug, description, version, scope, status },
     body: parsed.body,
   }
 }
@@ -140,7 +154,8 @@ export function parseImportedSkill(markdown: string, fallbackName = 'Imported sk
     const v = Number.parseInt(parsed.fields.version ?? '1', 10)
     const version = Number.isFinite(v) && v >= 1 ? v : 1
     const scope: SkillScope = parsed.fields.scope === 'folder' ? 'folder' : 'global'
-    return { meta: { name, slug, description, version, scope }, body: parsed.body }
+    const status: SkillStatus = parsed.fields.status === 'draft' ? 'draft' : 'active'
+    return { meta: { name, slug, description, version, scope, status }, body: parsed.body }
   }
   const heading = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim()
   const name = heading || fallbackName
@@ -151,13 +166,17 @@ export function parseImportedSkill(markdown: string, fallbackName = 'Imported sk
       description: '',
       version: 1,
       scope: 'global',
+      status: 'active',
     },
     body: markdown.trim(),
   }
 }
 
 /** Formats a Skill as standard `SKILL.md` with YAML frontmatter. */
-export function formatSkillMarkdown(meta: SkillMeta, body: string): string {
+export function formatSkillMarkdown(
+  meta: Omit<SkillMeta, 'status'> & { status?: SkillStatus },
+  body: string,
+): string {
   const slug = slugifySkill(meta.slug || meta.name)
   const lines = [
     '---',
@@ -166,11 +185,83 @@ export function formatSkillMarkdown(meta: SkillMeta, body: string): string {
     `description: ${quoteYaml(meta.description)}`,
     `version: ${Math.max(1, Math.floor(meta.version || 1))}`,
     `scope: ${meta.scope === 'folder' ? 'folder' : 'global'}`,
+    ...(meta.status === 'draft' ? ['status: draft'] : []),
     'fixnote: skill',
     '---',
   ]
   const cleanBody = body.replace(/^\n+/, '').trimEnd()
   return cleanBody ? `${lines.join('\n')}\n\n${cleanBody}\n` : `${lines.join('\n')}\n`
+}
+
+/**
+ * Validates a Skill's Markdown for structural or metadata issues (e.g. broken frontmatter after
+ * manual edits, missing name/description, or empty instructions).
+ */
+export function lintSkill(markdown: string): SkillIssue[] {
+  const issues: SkillIssue[] = []
+  const parsed = parseSkill(markdown)
+  if (!parsed) {
+    issues.push({ code: 'broken_frontmatter', severity: 'error' })
+    return issues
+  }
+  if (!parsed.meta.name.trim() || parsed.meta.name === 'Untitled skill') {
+    issues.push({ code: 'missing_name', severity: 'error' })
+  }
+  if (!parsed.meta.description.trim()) {
+    issues.push({ code: 'missing_description', severity: 'warning' })
+  }
+  if (!parsed.body.trim()) {
+    issues.push({ code: 'empty_body', severity: 'warning' })
+  }
+  return issues
+}
+
+/**
+ * Repairs a broken or incomplete Skill note while preserving the user's instruction text:
+ * rebuilds canonical YAML frontmatter, derives name from the first `# Heading` if missing,
+ * and cleans up stray frontmatter artifacts if an editor mangled `---`.
+ */
+export function repairSkill(
+  markdown: string,
+  opts: { folderId?: string | null; fallbackName?: string } = {},
+): string {
+  const existing = parseSkill(markdown)
+  let meta: SkillMeta
+  let body: string
+  if (existing) {
+    meta = { ...existing.meta }
+    body = existing.body
+  } else {
+    const cleaned = markdown
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/^---+\s*\n(?:[\s\S]*?\n)?---+\s*\n?/, '')
+      .replace(/^#{1,3}\s*fixnote:\s*skill[\s\S]*?(?=\n#\s|\n\n|$)/i, '')
+      .trim()
+    const imported = parseImportedSkill(cleaned, opts.fallbackName || 'Skill')
+    meta = imported.meta
+    body = imported.body
+  }
+  if (!meta.name.trim() || meta.name === 'Untitled skill') {
+    const h1 = body.match(/^#\s+(.+)$/m)?.[1]?.trim()
+    const firstNonEmpty = body
+      .split('\n')
+      .map((l) => l.replace(/^#+\s*/, '').trim())
+      .find(Boolean)
+    meta.name = h1 || firstNonEmpty?.slice(0, 60) || opts.fallbackName || 'Skill'
+    meta.slug = slugifySkill(meta.name)
+  }
+  if (!meta.description.trim()) {
+    const firstPara = body
+      .replace(/^#[^\n]*\n+/, '')
+      .split(/\n\n+/)
+      .map((p) => p.replace(/\s+/g, ' ').trim())
+      .find((p) => p && !p.startsWith('#'))
+    if (firstPara) meta.description = firstPara.slice(0, 140)
+  }
+  meta.scope = opts.folderId ? 'folder' : 'global'
+  if (!body.trim()) body = `# ${meta.name}\n\n`
+  return formatSkillMarkdown(meta, body)
 }
 
 export function skillUri(slug: string, file = 'SKILL.md'): string {
@@ -375,9 +466,13 @@ export class SkillStore {
       }
       const parsed = parseSkill(row.content)
       if (!parsed) continue
+      // Draft skills stay private in Fixnote and are never exposed to external MCP agents.
+      if (parsed.meta.status === 'draft') continue
+      // Folder placement is the source of truth for scope: no folder = global, in a folder = scoped to that folder.
+      const effectiveScope: SkillScope = row.folder_id ? 'folder' : 'global'
       if (
         projectSubtree &&
-        parsed.meta.scope === 'folder' &&
+        effectiveScope === 'folder' &&
         (!row.folder_id || !projectSubtree.has(row.folder_id))
       ) {
         continue
@@ -393,7 +488,7 @@ export class SkillStore {
         slug: parsed.meta.slug,
         description: parsed.meta.description,
         version: parsed.meta.version,
-        scope: parsed.meta.scope,
+        scope: effectiveScope,
         folderId: row.folder_id,
         noteId: row.id,
         files: [

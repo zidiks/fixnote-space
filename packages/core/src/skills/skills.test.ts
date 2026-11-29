@@ -7,9 +7,11 @@ import type { SqlDriver } from '../platform'
 import { createMemoryDriver } from '../testing/memory-driver'
 import {
   formatSkillMarkdown,
+  lintSkill,
   parseImportedSkill,
   parseSkill,
   parseSkillUri,
+  repairSkill,
   SkillStore,
   sha256Hex,
   skillUri,
@@ -53,6 +55,7 @@ describe('skill markdown parsing', () => {
       description: 'Review PRs for security and clarity',
       version: 2,
       scope: 'global',
+      status: 'active',
     })
     expect(parsed?.body).toContain('Always check edge cases.')
   })
@@ -93,6 +96,10 @@ describe('folder kinds & counts', () => {
       folderId: folder.id,
     })
     await repo.createNote({
+      content: '# Tweet\n\n[https://x.com/test/status/123](https://x.com/test/status/123)\n\nBody',
+      folderId: folder.id,
+    })
+    await repo.createNote({
       content: formatSkillMarkdown(
         {
           name: 'Release Checklist',
@@ -108,18 +115,29 @@ describe('folder kinds & counts', () => {
 
     const counts = await repo.counts()
     expect(counts.skills).toBe(1)
-    expect(counts.links).toBe(1)
+    expect(counts.links).toBe(2)
 
     const kinds = await repo.folderKinds(folder.id)
-    expect(kinds).toEqual({ notes: 1, links: 1, skills: 1 })
+    expect(kinds).toEqual({ notes: 1, links: 2, skills: 1 })
 
     const onlyNotes = await repo.listNotes({ filter: { folderId: folder.id, kind: 'notes' } })
     const onlyLinks = await repo.listNotes({ filter: { folderId: folder.id, kind: 'links' } })
     const onlySkills = await repo.listNotes({ filter: { folderId: folder.id, kind: 'skills' } })
     expect(onlyNotes.items).toHaveLength(1)
-    expect(onlyLinks.items).toHaveLength(1)
+    expect(onlyLinks.items).toHaveLength(2)
     expect(onlySkills.items).toHaveLength(1)
     expect(onlySkills.items[0]?.skill?.slug).toBe('release-checklist')
+  })
+
+  it('lints and repairs broken skill frontmatter while keeping instructions', () => {
+    const broken = '## fixnote: skill\n\n# My Checklist\n\nAlways run tests before commit.'
+    expect(lintSkill(broken).map((i) => i.code)).toContain('broken_frontmatter')
+    const fixed = repairSkill(broken, { folderId: 'f1' })
+    const parsed = parseSkill(fixed)
+    expect(parsed?.meta.name).toBe('My Checklist')
+    expect(parsed?.meta.scope).toBe('folder')
+    expect(parsed?.body).toContain('Always run tests before commit.')
+    expect(lintSkill(fixed)).toEqual([])
   })
 })
 
@@ -148,6 +166,22 @@ describe('SEP-2640 store & agent isolation', () => {
     const res = await store.readResource('skill://sql-tuning/SKILL.md')
     expect(res?.text).toBe(content)
     expect(res?.mimeType).toBe('text/markdown')
+
+    // Draft skills stay hidden from MCP catalog
+    await repo.createNote({
+      content: formatSkillMarkdown(
+        {
+          name: 'WIP Draft',
+          slug: 'wip-draft',
+          description: 'Not ready yet',
+          version: 1,
+          scope: 'global',
+          status: 'draft',
+        },
+        'Draft body',
+      ),
+    })
+    expect((await store.listCatalog()).map((s) => s.slug)).toEqual(['sql-tuning'])
   })
 
   it('isolates skills from regular note tools and routes edits to Outbox', async () => {

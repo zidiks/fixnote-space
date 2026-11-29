@@ -1,13 +1,18 @@
 import {
   type Attachments,
+  type Folder as FolderType,
+  folderPath,
+  folderTree,
   formatSkillMarkdown,
+  lintSkill,
   type Note,
   type NotesRepo,
+  type ProjectLinkStatus,
   parseImportedSkill,
   parseSkill,
+  repairSkill,
   type SkillMeta,
   type SkillProposal,
-  type SkillScope,
   SkillStore,
   skillUri,
   slugifySkill,
@@ -27,23 +32,30 @@ import {
 } from '@fixnote/ui'
 import { unzipSync } from 'fflate'
 import {
+  AlertTriangle,
   Blocks,
   Check,
   Copy,
   Download,
   Folder,
+  FolderOpen,
   Globe,
   History,
   Inbox,
+  Pencil,
+  Plug,
+  Plus,
   RotateCcw,
+  Wrench,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { storeFile } from '../lib/attachments'
 import { useDb } from '../lib/db'
 import { errorMessage } from '../lib/errors'
+import { kvStore } from '../lib/kv'
 import { platform } from '../lib/platform'
 import {
   useFolders,
@@ -52,6 +64,8 @@ import {
   useSkillRevisions,
 } from '../lib/queries'
 import { formatRelative } from '../lib/time'
+
+const FOLDER_PROJECTS_KEY = 'folder.projects'
 
 /** Exports a Skill note as a standard `SKILL.md` file. */
 export async function exportSkillMarkdown(note: { content: string; skill?: SkillMeta }) {
@@ -80,7 +94,7 @@ export async function tryImportSkillFile(
     const baseName = file.name.replace(/\.skill\.md$/i, '').replace(/\.md$/i, '') || 'Skill'
     const parsed = parseSkill(raw) ?? parseImportedSkill(raw, baseName)
     const content = formatSkillMarkdown(
-      { ...parsed.meta, scope: folderId ? 'folder' : parsed.meta.scope },
+      { ...parsed.meta, scope: folderId ? 'folder' : 'global' },
       parsed.body,
     )
     return repo.createNote({ content, folderId })
@@ -113,7 +127,7 @@ export async function tryImportSkillFile(
       ? `${parsed.body.trimEnd()}\n\n## References\n\n${refLinks.join('\n\n')}`
       : parsed.body
     const content = formatSkillMarkdown(
-      { ...parsed.meta, scope: folderId ? 'folder' : parsed.meta.scope },
+      { ...parsed.meta, scope: folderId ? 'folder' : 'global' },
       body,
     )
     return repo.createNote({ content, folderId })
@@ -138,7 +152,6 @@ export function NewSkillDialog({
   const folders = useFolders().data ?? []
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [scope, setScope] = useState<SkillScope>(defaultFolderId ? 'folder' : 'global')
   const [folderId, setFolderId] = useState<string>(defaultFolderId ?? '')
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -147,10 +160,14 @@ export function NewSkillDialog({
     if (!open) return
     setName('')
     setDescription('')
-    setScope(defaultFolderId ? 'folder' : 'global')
     setFolderId(defaultFolderId ?? '')
     requestAnimationFrame(() => inputRef.current?.focus())
   }, [open, defaultFolderId])
+
+  const writableFolders = useMemo(
+    () => folderTree(folders.filter((f) => f.access !== 'view')),
+    [folders],
+  )
 
   const submit = async () => {
     const cleanName = name.trim()
@@ -158,15 +175,16 @@ export function NewSkillDialog({
     setBusy(true)
     try {
       const slug = slugifySkill(cleanName)
+      const targetFolder = folderId || null
       const meta: SkillMeta = {
         name: cleanName,
         slug,
         description: description.trim(),
         version: 1,
-        scope,
+        scope: targetFolder ? 'folder' : 'global',
+        status: 'active',
       }
       const content = formatSkillMarkdown(meta, `# ${cleanName}\n\n`)
-      const targetFolder = scope === 'folder' && folderId ? folderId : defaultFolderId
       const created = await repo.createNote({ content, folderId: targetFolder })
       await new SkillStore(driver).recordRevision(created.id, 1, content, 'Initial version')
       await invalidate()
@@ -209,50 +227,20 @@ export function NewSkillDialog({
             placeholder={t('skills.descriptionPlaceholder')}
             aria-label={t('skills.descriptionPlaceholder')}
           />
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setScope('global')}
-              className={cn(
-                'flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition-colors',
-                scope === 'global'
-                  ? 'border-brand bg-brand/10 text-brand'
-                  : 'text-muted-foreground hover:bg-accent',
-              )}
-            >
-              <Globe className="size-3.5" />
-              {t('skills.scopeGlobal')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setScope('folder')}
-              className={cn(
-                'flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition-colors',
-                scope === 'folder'
-                  ? 'border-brand bg-brand/10 text-brand'
-                  : 'text-muted-foreground hover:bg-accent',
-              )}
-            >
-              <Folder className="size-3.5" />
-              {t('skills.scopeFolder')}
-            </button>
-          </div>
-          {scope === 'folder' ? (
-            <select
-              value={folderId}
-              onChange={(e) => setFolderId(e.target.value)}
-              className="h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:border-ring"
-            >
-              <option value="">{t('common.noFolder')}</option>
-              {folders
-                .filter((f) => f.access !== 'view')
-                .map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-            </select>
-          ) : null}
+          <select
+            value={folderId}
+            onChange={(e) => setFolderId(e.target.value)}
+            aria-label={t('note.moveTo')}
+            className="h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:border-ring"
+          >
+            <option value="">{t('skills.noFolderGlobal')}</option>
+            {writableFolders.map(({ folder: f, depth }) => (
+              <option key={f.id} value={f.id}>
+                {'  '.repeat(depth)}
+                {f.name}
+              </option>
+            ))}
+          </select>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
               {t('window.close')}
@@ -286,7 +274,12 @@ export function SkillOutboxDialog({ open, onClose }: { open: boolean; onClose: (
           const existing = await repo.getNote(p.noteId)
           const nextVersion = (existing?.skill?.version ?? parsed.meta.version) + 1
           const nextContent = formatSkillMarkdown(
-            { ...parsed.meta, slug: p.slug, version: nextVersion },
+            {
+              ...parsed.meta,
+              slug: p.slug,
+              version: nextVersion,
+              scope: existing?.folderId ? 'folder' : 'global',
+            },
             parsed.body,
           )
           if (existing) {
@@ -295,7 +288,7 @@ export function SkillOutboxDialog({ open, onClose }: { open: boolean; onClose: (
           }
         } else {
           const nextContent = formatSkillMarkdown(
-            { ...parsed.meta, slug: p.slug, version: 1 },
+            { ...parsed.meta, slug: p.slug, version: 1, scope: 'global' },
             parsed.body,
           )
           const created = await repo.createNote({ content: nextContent })
@@ -379,117 +372,525 @@ export function SkillOutboxDialog({ open, onClose }: { open: boolean; onClose: (
 }
 
 /**
+ * Connect a Fixnote folder to one or more IDE projects: copies a ready-to-paste `CLAUDE.md` /
+ * `AGENTS.md` / `.cursorrules` snippet referencing the folder path (syncs across devices/team)
+ * and keeps optional local project names/paths in device `kv`.
+ */
+export function FolderProjectDialog({
+  folder,
+  onClose,
+}: {
+  folder: FolderType | null
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const { driver } = useDb()
+  const folders = useFolders().data ?? []
+  const [projects, setProjects] = useState<string[]>([])
+  const [statuses, setStatuses] = useState<Record<string, ProjectLinkStatus>>({})
+  const [draft, setDraft] = useState('')
+  const [picking, setPicking] = useState(false)
+
+  const pathLabel = useMemo(() => {
+    if (!folder) return ''
+    const parts = folderPath(folders, folder.id)
+    return parts.length ? parts.join(' / ') : folder.name
+  }, [folder, folders])
+
+  useEffect(() => {
+    if (!folder) return
+    setDraft('')
+    setStatuses({})
+    void kvStore(driver)
+      .get(FOLDER_PROJECTS_KEY)
+      .then((raw) => {
+        if (!raw) {
+          setProjects([])
+          return
+        }
+        try {
+          const map = JSON.parse(raw) as Record<string, string[]>
+          const entry = map[folder.id]
+          setProjects(Array.isArray(entry) ? entry : [])
+        } catch {
+          setProjects([])
+        }
+      })
+  }, [driver, folder])
+
+  // Silently check linked local project paths on desktop (exists on disk + snippet present).
+  useEffect(() => {
+    const check = platform.checkProjectLink
+    if (!folder || !check || !projects.length) return
+    let alive = true
+    void Promise.all(
+      projects.map(async (proj) => {
+        const res = await check(proj).catch(() => null)
+        return res ? ([proj, res] as const) : null
+      }),
+    ).then((entries) => {
+      if (!alive) return
+      const next: Record<string, ProjectLinkStatus> = {}
+      for (const e of entries) if (e) next[e[0]] = e[1]
+      setStatuses(next)
+    })
+    return () => {
+      alive = false
+    }
+  }, [folder, projects])
+
+  const saveProjects = async (next: string[]) => {
+    if (!folder) return
+    setProjects(next)
+    const kv = kvStore(driver)
+    let map: Record<string, string[]> = {}
+    try {
+      map = JSON.parse((await kv.get(FOLDER_PROJECTS_KEY)) ?? '{}') as Record<string, string[]>
+    } catch {
+      map = {}
+    }
+    if (next.length) map[folder.id] = next
+    else delete map[folder.id]
+    await kv.set(FOLDER_PROJECTS_KEY, JSON.stringify(map))
+  }
+
+  const addProject = () => {
+    const clean = draft.trim()
+    if (!clean || projects.includes(clean)) return
+    setDraft('')
+    void saveProjects([...projects, clean])
+  }
+
+  const snippet = `## Fixnote Skills\nBefore starting a task, call Fixnote MCP \`list_skills(folder: "${pathLabel}")\` and load any relevant skill with \`get_skill\`.`
+
+  const pickProjectFolder = async () => {
+    const link = platform.linkProjectFolder
+    if (!link) return
+    setPicking(true)
+    try {
+      const res = await link(snippet)
+      if (!res) return
+      const next = projects.includes(res.path) ? projects : [...projects, res.path]
+      await saveProjects(next)
+      setStatuses((prev) => ({
+        ...prev,
+        [res.path]: { exists: true, configured: true, file: res.file },
+      }))
+      toast(t('skills.projectConnected', { file: res.file }))
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setPicking(false)
+    }
+  }
+
+  return (
+    <Dialog open={folder !== null} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-w-lg p-5" data-back-layer>
+        <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+          <Plug className="size-4 text-brand" />
+          {t('skills.connectProject')} · {folder?.name}
+        </DialogTitle>
+        <DialogDescription className="mt-1 text-sm text-muted-foreground">
+          {t('skills.connectProjectHint')}
+        </DialogDescription>
+
+        <div className="mt-4 space-y-4">
+          {platform.linkProjectFolder ? (
+            <Button
+              variant="brand"
+              size="sm"
+              className="w-full justify-center gap-2"
+              loading={picking}
+              onClick={() => void pickProjectFolder()}
+            >
+              <FolderOpen className="size-4" />
+              {t('skills.pickProjectFolder')}
+            </Button>
+          ) : null}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">
+                {t('skills.projectSnippet')}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1.5 px-2.5 text-xs"
+                onClick={() => {
+                  void navigator.clipboard.writeText(snippet)
+                  toast(t('skills.snippetCopied'))
+                }}
+              >
+                <Copy className="size-3.5" />
+                {t('skills.copySnippet')}
+              </Button>
+            </div>
+            <pre
+              data-selectable
+              className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap"
+            >
+              {snippet}
+            </pre>
+          </div>
+
+          <div className="space-y-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              {t('skills.linkedProjects')}
+            </span>
+            <form
+              className="flex gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault()
+                addProject()
+              }}
+            >
+              <Input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={t('skills.projectPlaceholder')}
+                aria-label={t('skills.projectPlaceholder')}
+              />
+              <Button type="submit" size="sm" variant="outline" disabled={!draft.trim()}>
+                <Plus className="size-4" />
+                {t('skills.addProject')}
+              </Button>
+            </form>
+            {projects.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {projects.map((proj) => {
+                  const st = statuses[proj]
+                  const statusTitle = !st
+                    ? undefined
+                    : !st.exists
+                      ? t('skills.projectStatusMissing')
+                      : st.configured
+                        ? t('skills.projectStatusOk', { file: st.file ?? 'CLAUDE.md' })
+                        : t('skills.projectStatusNoSnippet')
+                  return (
+                    <span
+                      key={proj}
+                      title={statusTitle}
+                      className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-0.5 text-xs"
+                    >
+                      {st ? (
+                        <span
+                          role="img"
+                          aria-label={statusTitle}
+                          className={cn(
+                            'size-1.5 shrink-0 rounded-full',
+                            !st.exists
+                              ? 'bg-destructive'
+                              : st.configured
+                                ? 'bg-success'
+                                : 'bg-brand',
+                          )}
+                        />
+                      ) : null}
+                      <span className="max-w-64 truncate font-mono">{proj}</span>
+                      <button
+                        type="button"
+                        onClick={() => void saveProjects(projects.filter((x) => x !== proj))}
+                        className="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                        aria-label={t('common.delete')}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  )
+                })}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
  * Distinct header bar shown above the editor whenever the open note is an Agent Skill (`SKILL.md`).
- * Displays the SKILL badge, version, copyable `skill://` URI, scope toggle, revision history, and
- * `SKILL.md` export.
+ * Displays the SKILL badge, version, real folder-based scope, copyable `skill://` URI, inline
+ * metadata editor, linter with 1-click auto-fix, revision history, and `SKILL.md` export.
  */
 export function SkillHeader({
   note,
-  onRestore,
+  folderName,
+  embedded = false,
+  onConnectProject,
+  onUpdateContent,
 }: {
   note: Note
-  onRestore: (content: string) => Promise<void>
+  folderName?: string | null
+  /** Inside a combined Shared Skill + SkillHeader card: omit outer margin/border. */
+  embedded?: boolean
+  onConnectProject?: () => void
+  onUpdateContent: (content: string) => Promise<void>
 }) {
   const { t, i18n } = useTranslation()
   const { data: revisions = [] } = useSkillRevisions(note.skill ? note.id : null)
   const [restoring, setRestoring] = useState<string | null>(null)
+  const [fixing, setFixing] = useState(false)
+  const [editingMeta, setEditingMeta] = useState(false)
+  const [metaName, setMetaName] = useState('')
+  const [metaDesc, setMetaDesc] = useState('')
+  const [savingMeta, setSavingMeta] = useState(false)
+  const [togglingStatus, setTogglingStatus] = useState(false)
+
+  const issues = useMemo(() => lintSkill(note.content), [note.content])
+
   if (!note.skill) return null
-  const uri = skillUri(note.skill.slug)
+  const skill = note.skill
+  const isDraft = skill.status === 'draft'
+  const uri = skillUri(skill.slug)
+
+  const toggleStatus = async () => {
+    if (note.readOnly || togglingStatus) return
+    setTogglingStatus(true)
+    try {
+      const parsed = parseSkill(note.content)
+      const body = parsed?.body ?? note.content
+      const next = formatSkillMarkdown(
+        {
+          ...skill,
+          scope: note.folderId ? 'folder' : 'global',
+          status: isDraft ? 'active' : 'draft',
+        },
+        body,
+      )
+      await onUpdateContent(next)
+    } finally {
+      setTogglingStatus(false)
+    }
+  }
+
+  const openMetaEditor = () => {
+    setMetaName(skill.name)
+    setMetaDesc(skill.description)
+    setEditingMeta((prev) => !prev)
+  }
+
+  const saveMeta = async () => {
+    const cleanName = metaName.trim()
+    if (!cleanName) return
+    setSavingMeta(true)
+    try {
+      const parsed = parseSkill(note.content)
+      const body = parsed?.body ?? note.content
+      const next = formatSkillMarkdown(
+        {
+          ...skill,
+          name: cleanName,
+          slug: slugifySkill(cleanName),
+          description: metaDesc.trim(),
+          scope: note.folderId ? 'folder' : 'global',
+        },
+        body,
+      )
+      await onUpdateContent(next)
+      setEditingMeta(false)
+    } finally {
+      setSavingMeta(false)
+    }
+  }
+
+  const handleAutoFix = async () => {
+    setFixing(true)
+    try {
+      const repaired = repairSkill(note.content, {
+        folderId: note.folderId,
+        fallbackName: note.title || 'Skill',
+      })
+      await onUpdateContent(repaired)
+      toast(t('skills.fixed'))
+    } finally {
+      setFixing(false)
+    }
+  }
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border bg-card/80 px-3.5 py-2.5 text-xs">
-      <span className="inline-flex items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
-        <Blocks className="size-3" />
-        SKILL
-      </span>
-      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-        v{note.skill.version}
-      </span>
-      <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-        {note.skill.scope === 'global' ? (
-          <>
+    <div
+      className={cn(
+        'text-xs',
+        embedded ? '' : 'mt-3 overflow-hidden rounded-xl border border-sidebar-border bg-card/80',
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
+        <span className="inline-flex items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
+          <Blocks className="size-3" />
+          SKILL
+        </span>
+        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+          v{skill.version}
+        </span>
+        <button
+          type="button"
+          disabled={note.readOnly || togglingStatus}
+          onClick={() => void toggleStatus()}
+          title={isDraft ? t('skills.statusDraftHint') : t('skills.statusActiveHint')}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
+            isDraft
+              ? 'border-border bg-muted/60 text-muted-foreground hover:bg-accent hover:text-foreground'
+              : 'border-success/30 bg-success/10 text-success hover:bg-success/15',
+            note.readOnly && 'cursor-default opacity-80',
+          )}
+        >
+          <span
+            className={cn(
+              'size-1.5 rounded-full',
+              isDraft ? 'bg-muted-foreground/60' : 'bg-success',
+            )}
+          />
+          {isDraft ? t('skills.statusDraft') : t('skills.statusActive')}
+        </button>
+        {note.folderId && folderName ? (
+          <button
+            type="button"
+            onClick={onConnectProject}
+            className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+            title={t('skills.connectProject')}
+          >
+            <Folder className="size-3" />
+            <span className="max-w-32 truncate">{folderName}</span>
+            {onConnectProject ? <Plug className="size-2.5 opacity-70" /> : null}
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
             <Globe className="size-3" />
             {t('skills.scopeGlobal')}
-          </>
-        ) : (
-          <>
-            <Folder className="size-3" />
-            {t('skills.scopeFolder')}
-          </>
+          </span>
         )}
-      </span>
-      <button
-        type="button"
-        onClick={() => {
-          void navigator.clipboard.writeText(uri)
-          toast(t('skills.uriCopied'))
-        }}
-        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-        title={uri}
-      >
-        <span className="max-w-44 truncate">{uri}</span>
-        <Copy className="size-3 shrink-0" />
-      </button>
-      <div className="ml-auto flex items-center gap-1">
-        {revisions.length > 0 ? (
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
-                <History className="size-3.5" />
-                {t('skills.history')}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-72 p-2">
-              <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                {t('skills.history')}
-              </p>
-              <div className="max-h-60 space-y-1 overflow-y-auto">
-                {revisions.map((rev) => (
-                  <div
-                    key={rev.id}
-                    className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-accent"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="font-mono font-medium">v{rev.version}</div>
-                      <div className="truncate text-[11px] text-muted-foreground">
-                        {rev.summary || formatRelative(rev.createdAt, i18n.resolvedLanguage)}
-                      </div>
-                    </div>
-                    {!note.readOnly ? (
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        loading={restoring === rev.id}
-                        onClick={async () => {
-                          setRestoring(rev.id)
-                          try {
-                            await onRestore(rev.content)
-                            toast(t('skills.restored', { version: rev.version }))
-                          } finally {
-                            setRestoring(null)
-                          }
-                        }}
-                        aria-label={t('skills.restore')}
-                      >
-                        <RotateCcw className="size-3.5" />
-                      </Button>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-xs"
-          onClick={() => void exportSkillMarkdown(note)}
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard.writeText(uri)
+            toast(t('skills.uriCopied'))
+          }}
+          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          title={uri}
         >
-          <Download className="size-3.5" />
-          SKILL.md
-        </Button>
+          <span className="max-w-44 truncate">{uri}</span>
+          <Copy className="size-3 shrink-0" />
+        </button>
+        <div className="ml-auto flex items-center gap-1">
+          {!note.readOnly ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="size-7"
+              onClick={openMetaEditor}
+              aria-label={t('skills.editMeta')}
+              title={t('skills.editMeta')}
+            >
+              <Pencil className="size-3.5" />
+            </Button>
+          ) : null}
+          {revisions.length > 0 ? (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs">
+                  <History className="size-3.5" />
+                  {t('skills.history')}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 p-2">
+                <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                  {t('skills.history')}
+                </p>
+                <div className="max-h-60 space-y-1 overflow-y-auto">
+                  {revisions.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-accent"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-mono font-medium">v{rev.version}</div>
+                        <div className="truncate text-[11px] text-muted-foreground">
+                          {rev.summary || formatRelative(rev.createdAt, i18n.resolvedLanguage)}
+                        </div>
+                      </div>
+                      {!note.readOnly ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          loading={restoring === rev.id}
+                          onClick={async () => {
+                            setRestoring(rev.id)
+                            try {
+                              await onUpdateContent(rev.content)
+                              toast(t('skills.restored', { version: rev.version }))
+                            } finally {
+                              setRestoring(null)
+                            }
+                          }}
+                          aria-label={t('skills.restore')}
+                        >
+                          <RotateCcw className="size-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={() => void exportSkillMarkdown(note)}
+          >
+            <Download className="size-3.5" />
+            SKILL.md
+          </Button>
+        </div>
       </div>
+
+      {editingMeta && !note.readOnly ? (
+        <form
+          className="flex flex-wrap items-center gap-2 border-t border-border/60 bg-muted/20 px-3.5 py-2.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void saveMeta()
+          }}
+        >
+          <Input
+            value={metaName}
+            onChange={(e) => setMetaName(e.target.value)}
+            placeholder={t('skills.namePlaceholder')}
+            className="h-8 min-w-44 flex-1 text-xs"
+          />
+          <Input
+            value={metaDesc}
+            onChange={(e) => setMetaDesc(e.target.value)}
+            placeholder={t('skills.descriptionPlaceholder')}
+            className="h-8 min-w-52 flex-[2] text-xs"
+          />
+          <Button type="submit" size="sm" className="h-8 text-xs" loading={savingMeta}>
+            {t('links.add')}
+          </Button>
+        </form>
+      ) : null}
+
+      {issues.length > 0 && !note.readOnly ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 bg-brand/5 px-3.5 py-2">
+          <AlertTriangle className="size-3.5 shrink-0 text-brand" />
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {issues.map((iss) => t(`skills.lint.${iss.code}`)).join(' · ')}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 gap-1 px-2.5 text-xs"
+            loading={fixing}
+            onClick={() => void handleAutoFix()}
+          >
+            <Wrench className="size-3" />
+            {t('skills.autoFix')}
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }

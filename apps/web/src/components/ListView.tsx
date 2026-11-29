@@ -177,7 +177,12 @@ export function ListView({ route }: { route: ListRoute }) {
         </div>
       </header>
       {route.kind === 'folder' ? (
-        <FolderKindChips folderId={route.id} active={route.kindFilter ?? 'all'} className="mt-4" />
+        <FolderKindChips
+          folderId={route.id}
+          active={route.kindFilter ?? 'all'}
+          variant="overview"
+          className="mt-4"
+        />
       ) : null}
       <NoteGrid
         filter={filter}

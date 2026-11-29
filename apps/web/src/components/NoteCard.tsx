@@ -277,9 +277,16 @@ function useMarks(note: NoteSummary, inFolder: string | undefined) {
       ) : null}
       <CommentBadge sharedId={note.sharedId} />
       {note.skill ? (
-        <span className="inline-flex shrink-0 items-center rounded bg-brand/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-brand">
-          v{note.skill.version}
-        </span>
+        <>
+          <span className="inline-flex shrink-0 items-center rounded bg-brand/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-brand">
+            v{note.skill.version}
+          </span>
+          {note.skill.status === 'draft' ? (
+            <span className="inline-flex shrink-0 items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+              {t('skills.statusDraft')}
+            </span>
+          ) : null}
+        </>
       ) : null}
       {note.url ? (
         <span className="flex min-w-0 items-center gap-1" title={note.url}>

@@ -343,6 +343,22 @@ export interface Platform {
   openExternal(url: string): Promise<void>
   /** Lets the user save a file. Desktop: native "Save as" dialog. Web: a download. */
   saveFile(name: string, data: Uint8Array, mime: string): Promise<'saved' | 'cancelled'>
+  /** Desktop only: checks whether a linked project path exists on disk and has the skills snippet. */
+  readonly checkProjectLink?: (path: string) => Promise<ProjectLinkStatus>
+  /** Desktop only: opens a folder picker and writes the skills snippet into CLAUDE.md / AGENTS.md / .cursorrules. */
+  readonly linkProjectFolder?: (snippet: string) => Promise<LinkedProjectResult | null>
+}
+
+export interface ProjectLinkStatus {
+  exists: boolean
+  configured: boolean
+  file?: string | null
+}
+
+export interface LinkedProjectResult {
+  path: string
+  file: string
+  added: boolean
 }
 
 /** Thrown by adapters for features scheduled in a later milestone. */

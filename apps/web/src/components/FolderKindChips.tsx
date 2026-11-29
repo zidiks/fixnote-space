@@ -1,28 +1,29 @@
 import type { NoteKindFilter } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { chipVariants, cn } from '@fixnote/ui'
-import { useRef } from 'react'
 import { useUi } from '../app/store'
 import { useFolderKinds } from '../lib/queries'
-import { SLIDING_INDICATOR, SlidingIndicator } from './SlidingIndicator'
 
 /**
  * Folder type filter chips (`All · Notes · Links · Skills`), rendered in both 2-column
  * `NoteColumn` and Assistant `ListView` ONLY when the folder contains 2+ distinct kinds.
+ * Matches the Home `All / No folder` chip styling.
  */
 export function FolderKindChips({
   folderId,
   active = 'all',
+  variant = 'column',
   className,
 }: {
   folderId: string
   active?: NoteKindFilter
+  /** `column`: matches NoteColumn Home chips; `overview`: matches Home Overview pill tabs. */
+  variant?: 'column' | 'overview'
   className?: string
 }) {
   const { t } = useTranslation()
   const navigate = useUi((s) => s.navigate)
   const { data: kinds } = useFolderKinds(folderId)
-  const ref = useRef<HTMLDivElement>(null)
 
   if (!kinds) return null
   const present = [kinds.notes > 0, kinds.links > 0, kinds.skills > 0].filter(Boolean).length
@@ -42,12 +43,7 @@ export function FolderKindChips({
   ]
 
   return (
-    <div ref={ref} className={cn('relative flex gap-1 overflow-x-auto pb-0.5', className)}>
-      <SlidingIndicator
-        container={ref}
-        activeKey={active}
-        className="rounded-full border border-border"
-      />
+    <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {items.map((it) => {
         const on = active === it.id
         return (
@@ -55,7 +51,6 @@ export function FolderKindChips({
             key={it.id}
             type="button"
             aria-pressed={on}
-            data-active={on ? 'true' : undefined}
             onClick={() =>
               navigate(
                 it.id === 'all'
@@ -64,15 +59,22 @@ export function FolderKindChips({
                 { replace: true },
               )
             }
-            className={cn(
-              chipVariants({ selected: on }),
-              'relative z-[1]',
-              on && SLIDING_INDICATOR && 'border-transparent',
-            )}
+            className={
+              variant === 'overview'
+                ? cn(
+                    'h-8 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
+                    on
+                      ? 'border-foreground/15 bg-card shadow-xs'
+                      : 'border-transparent text-muted-foreground hover:text-foreground',
+                  )
+                : chipVariants({ selected: on })
+            }
           >
             {it.label}
             {it.count !== undefined ? (
-              <span className="ml-1.5 tabular-nums opacity-60">{it.count}</span>
+              <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+                {it.count}
+              </span>
             ) : null}
           </button>
         )

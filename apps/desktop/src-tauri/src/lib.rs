@@ -144,6 +144,8 @@ pub fn run() {
             keys::key_save,
             keys::key_clear,
             files::save_file,
+            files::check_project_link,
+            files::link_project_folder,
             links::fetch_page,
             blobs::blob_put,
             blobs::blob_get,

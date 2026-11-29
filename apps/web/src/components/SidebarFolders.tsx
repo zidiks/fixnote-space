@@ -23,6 +23,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   Pencil,
+  Plug,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -39,6 +40,7 @@ import { draggedNoteIds, isNoteDrag, moveNotes } from '../lib/note-drag'
 import { useFolderMutations, useFolders, useInvalidateNotes } from '../lib/queries'
 import { endSelection } from '../lib/selection'
 import { FolderShareDialog } from './FolderShareDialog'
+import { FolderProjectDialog } from './SkillDialogs'
 import { VirtualList } from './VirtualList'
 
 /** Holding dragged notes over a folded folder this long unfolds it. */
@@ -126,6 +128,7 @@ export function SidebarFolders() {
   const collapsed = useMemo(() => new Set(collapsedList), [collapsedList])
   const [confirm, setConfirm] = useState<Folder | null>(null)
   const [sharing, setSharing] = useState<Folder | null>(null)
+  const [connecting, setConnecting] = useState<Folder | null>(null)
   // Sharing needs the account (keys and server).
   const canShare = useAccount((s) => s.phase === 'ready')
   const invalidate = useInvalidateNotes()
@@ -370,6 +373,10 @@ export function SidebarFolders() {
                       {t('people.shareFolder')}
                     </DropdownMenuItem>
                   ) : null}
+                  <DropdownMenuItem onSelect={() => setConnecting(f)}>
+                    <Plug />
+                    {t('skills.connectProject')}
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   {f.access === 'view' && !f.shared ? null : (
                     <DropdownMenuItem destructive onSelect={() => setConfirm(f)}>
@@ -405,6 +412,10 @@ export function SidebarFolders() {
                 {t('people.shareFolder')}
               </ContextMenuItem>
             ) : null}
+            <ContextMenuItem onSelect={() => setConnecting(f)}>
+              <Plug />
+              {t('skills.connectProject')}
+            </ContextMenuItem>
             <ContextMenuSeparator />
             {f.access === 'view' && !f.shared ? null : (
               <ContextMenuItem destructive onSelect={() => setConfirm(f)}>
@@ -502,6 +513,7 @@ export function SidebarFolders() {
         }}
       />
       <FolderShareDialog folder={sharing} onOpenChange={(open) => !open && setSharing(null)} />
+      <FolderProjectDialog folder={connecting} onClose={() => setConnecting(null)} />
     </div>
   )
 }

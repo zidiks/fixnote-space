@@ -1,4 +1,10 @@
-import { folderTree, type Note, ReadOnlyError } from '@fixnote/core'
+import {
+  folderTree,
+  formatSkillMarkdown,
+  type Note,
+  parseSkill,
+  ReadOnlyError,
+} from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import {
   Button,
@@ -17,6 +23,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   Check,
   ChevronRight,
+  ExternalLink,
   Folder,
   FolderInput,
   FolderPlus,
@@ -39,6 +46,7 @@ import { suggestForNewNote } from '../lib/assistant/tidy'
 import { useCommentAlerts } from '../lib/comments/store'
 import { useDb, useRepo } from '../lib/db'
 import { registerDropSink } from '../lib/drop'
+import { platform } from '../lib/platform'
 import {
   keys,
   useDeleteWithUndo,
@@ -59,7 +67,7 @@ import { NoteEditor, type NoteEditorHandle, type SaveState } from './editor/Note
 import { LiveBar, useSharedLive } from './LiveBar'
 import { NewFolderDialog } from './NewFolderDialog'
 import { ShareDialog } from './ShareDialog'
-import { SkillHeader } from './SkillDialogs'
+import { FolderProjectDialog, SkillHeader } from './SkillDialogs'
 
 export function NoteView({ id }: { id: string }) {
   const { t, i18n } = useTranslation()
@@ -75,6 +83,7 @@ export function NoteView({ id }: { id: string }) {
   const move = useMoveNote()
   const { create: createFolder } = useFolderMutations()
   const [newFolder, setNewFolder] = useState(false)
+  const [connectProject, setConnectProject] = useState(false)
   const deleteWithUndo = useDeleteWithUndo()
   const setPinned = useSetPinned()
   const [saveState, setSaveState] = useState<SaveState>('idle')
@@ -169,40 +178,61 @@ export function NoteView({ id }: { id: string }) {
               : t('note.edited', { time: formatRelative(n.updatedAt, i18n.resolvedLanguage) })}
           </span>
 
+          {/* Link notes get a direct Open in browser action in the top bar. */}
+          {n.url ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => void platform.openExternal(n.url as string)}
+                  aria-label={t('links.openInBrowser')}
+                >
+                  <ExternalLink />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('links.openInBrowser')}</TooltipContent>
+            </Tooltip>
+          ) : null}
+
           {/* View only: nothing that would change the note. */}
           {n.readOnly ? null : (
             <>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => editor.current?.attachFiles()}
-                    aria-label={t('menu.insertFile')}
-                  >
-                    <Paperclip />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t('menu.insertFile')}</TooltipContent>
-              </Tooltip>
+              {!n.url ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => editor.current?.attachFiles()}
+                      aria-label={t('menu.insertFile')}
+                    >
+                      <Paperclip />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t('menu.insertFile')}</TooltipContent>
+                </Tooltip>
+              ) : null}
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => void toggleVoice('note')}
-                    aria-label={t('voice.dictate')}
-                    aria-pressed={voice === 'recording'}
-                    className={cn(voice === 'recording' && 'text-destructive')}
-                  >
-                    <Mic />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {voiceKeys ? t('voice.dictateHint', { keys: voiceKeys }) : t('voice.dictate')}
-                </TooltipContent>
-              </Tooltip>
+              {!n.url && !n.skill ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => void toggleVoice('note')}
+                      aria-label={t('voice.dictate')}
+                      aria-pressed={voice === 'recording'}
+                      className={cn(voice === 'recording' && 'text-destructive')}
+                    >
+                      <Mic />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {voiceKeys ? t('voice.dictateHint', { keys: voiceKeys }) : t('voice.dictate')}
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
 
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -355,98 +385,146 @@ export function NoteView({ id }: { id: string }) {
         }}
       />
 
+      <FolderProjectDialog
+        folder={connectProject ? (folder ?? null) : null}
+        onClose={() => setConnectProject(false)}
+      />
+
       {n.type === 'daily' && n.dailyDate ? <DailyBar note={n} /> : null}
       <ConflictBanner note={n} />
-      {shared.live ? <LiveBar live={shared.live} /> : null}
-
-      <div className="mt-6">
-        {n.skill ? (
+      {shared.live && n.skill ? (
+        <div className="mt-3 overflow-hidden rounded-xl border border-sidebar-border bg-card/80 divide-y divide-border/60">
+          <LiveBar live={shared.live} isSkill embedded />
           <SkillHeader
             note={n}
-            onRestore={async (content) => {
-              const saved = await repo.updateContent(n.id, content, { base: n.content })
+            folderName={folder?.name}
+            embedded
+            onConnectProject={folder ? () => setConnectProject(true) : undefined}
+            onUpdateContent={async (content) => {
+              await shared.live?.persist(content)
+              const saved = (await repo.getNote(n.id)) ?? n
               savedNote(n, saved)
               setPrivacyRevision((r) => r + 1)
               await invalidate()
             }}
           />
-        ) : null}
+        </div>
+      ) : (
+        <>
+          {shared.live ? <LiveBar live={shared.live} /> : null}
+          {n.skill ? (
+            <SkillHeader
+              note={n}
+              folderName={folder?.name}
+              onConnectProject={folder ? () => setConnectProject(true) : undefined}
+              onUpdateContent={async (content) => {
+                const saved = await repo.updateContent(n.id, content, { base: n.content })
+                savedNote(n, saved)
+                setPrivacyRevision((r) => r + 1)
+                await invalidate()
+              }}
+            />
+          ) : null}
+        </>
+      )}
+
+      <div className="mt-6">
         {n.sharedId && !shared.live && !shared.failed ? (
           <p className="text-sm text-muted-foreground">{t('people.connecting')}</p>
         ) : (
-          <NoteEditor
-            // Opening a shared note's live document builds the editor anew (its content source changes).
-            key={`${n.id}:${shared.live ? 'live' : 'solo'}:${privacyRevision}`}
-            ref={editor}
-            note={n}
-            live={shared.live ?? undefined}
-            onStateChange={setSaveState}
-            onCommentCount={setCommentCount}
-            onProtected={() => {
-              if (!shared.live) setPrivacyRevision((revision) => revision + 1)
-              else void invalidate()
-            }}
-            onRepeat={async (task, rule) => {
-              // The days after this one that exist already follow the new rule too.
-              const changed = await repo.applyRecurrence(n.dailyDate as string, task, rule)
-              for (const c of changed) qc.setQueryData(keys.note(c.id), c)
-              if (changed.length) void invalidate()
-            }}
-            onSave={async (markdown, base, protect) => {
-              // View only: what shows here are the others' edits; sync writes them to the note.
-              if (n.readOnly) return n
-              let saved: Note
-              let conflictCopy = false
-              try {
-                if (shared.live) {
-                  // A shared note: its document goes to the others (the Markdown is this device's
-                  // copy), saved with it in one step.
-                  await shared.live.persist(markdown)
-                  saved = (await repo.getNote(n.id)) ?? n
-                } else
-                  saved = await repo.updateContent(n.id, markdown, {
-                    base,
-                    ...(protect ? { protect } : {}),
-                    onConflictCopy: () => {
-                      conflictCopy = true
-                    },
-                  })
-              } catch (err) {
-                // Made view only while open (the last save of the editor being closed).
-                if (err instanceof ReadOnlyError && !protect) return n
-                throw err
-              }
-              savedNote(n, saved)
-              if (conflictCopy) void invalidate()
-              return saved
-            }}
-            onLeave={(markdown) => {
-              // A shared note belongs to its people: never thrown away or tidied from here.
-              if (n.sharedId) return
-              // A note left blank is not worth keeping: nothing to remember, nothing to tidy later.
-              if (n.type === 'text' && !markdown.trim()) {
-                void repo.deleteNote(n.id).then(invalidate)
-                return
-              }
-              // A fresh note without a folder: offer a folder and a title for it.
-              const fresh = Date.now() - n.createdAt < 2 * 3600_000
-              if (
-                n.type === 'text' &&
-                fresh &&
-                n.folderId === null &&
-                markdown.trim().length >= 80
-              ) {
-                void suggestForNewNote(n, {
-                  tidy,
-                  audit,
-                  refresh: async () => {
-                    await Promise.all([invalidate(), qc.invalidateQueries({ queryKey: ['tidy'] })])
-                  },
-                  review: () => useUi.getState().navigate({ kind: 'tidy' }),
-                })
-              }
-            }}
-          />
+          (() => {
+            // For local (non-Yjs) skills, edit only the instruction body in Tiptap so YAML `---`
+            // frontmatter is never mangled into `<hr>` or setext headings on save.
+            const parsedSkill = n.skill && !shared.live ? parseSkill(n.content) : null
+            const editorNote = parsedSkill ? { ...n, content: parsedSkill.body } : n
+            return (
+              <NoteEditor
+                // Opening a shared note's live document builds the editor anew (its content source changes).
+                key={`${n.id}:${shared.live ? 'live' : 'solo'}:${privacyRevision}`}
+                ref={editor}
+                note={editorNote}
+                live={shared.live ?? undefined}
+                onStateChange={setSaveState}
+                onCommentCount={setCommentCount}
+                onProtected={() => {
+                  if (!shared.live) setPrivacyRevision((revision) => revision + 1)
+                  else void invalidate()
+                }}
+                onRepeat={async (task, rule) => {
+                  // The days after this one that exist already follow the new rule too.
+                  const changed = await repo.applyRecurrence(n.dailyDate as string, task, rule)
+                  for (const c of changed) qc.setQueryData(keys.note(c.id), c)
+                  if (changed.length) void invalidate()
+                }}
+                onSave={async (markdown, base, protect) => {
+                  // View only: what shows here are the others' edits; sync writes them to the note.
+                  if (n.readOnly) return n
+                  const fullMarkdown = parsedSkill
+                    ? formatSkillMarkdown(
+                        { ...parsedSkill.meta, scope: n.folderId ? 'folder' : 'global' },
+                        markdown,
+                      )
+                    : markdown
+                  const fullBase = parsedSkill ? n.content : base
+                  let saved: Note
+                  let conflictCopy = false
+                  try {
+                    if (shared.live) {
+                      // A shared note: its document goes to the others (the Markdown is this device's
+                      // copy), saved with it in one step.
+                      await shared.live.persist(fullMarkdown)
+                      saved = (await repo.getNote(n.id)) ?? n
+                    } else
+                      saved = await repo.updateContent(n.id, fullMarkdown, {
+                        base: fullBase,
+                        ...(protect ? { protect } : {}),
+                        onConflictCopy: () => {
+                          conflictCopy = true
+                        },
+                      })
+                  } catch (err) {
+                    // Made view only while open (the last save of the editor being closed).
+                    if (err instanceof ReadOnlyError && !protect) return n
+                    throw err
+                  }
+                  savedNote(n, saved)
+                  if (conflictCopy) void invalidate()
+                  return parsedSkill
+                    ? { ...saved, content: parseSkill(saved.content)?.body ?? markdown }
+                    : saved
+                }}
+                onLeave={(markdown) => {
+                  // A shared note or skill belongs to its people: never thrown away or tidied from here.
+                  if (n.sharedId || n.skill) return
+                  // A note left blank is not worth keeping: nothing to remember, nothing to tidy later.
+                  if (n.type === 'text' && !markdown.trim()) {
+                    void repo.deleteNote(n.id).then(invalidate)
+                    return
+                  }
+                  // A fresh note without a folder: offer a folder and a title for it.
+                  const fresh = Date.now() - n.createdAt < 2 * 3600_000
+                  if (
+                    n.type === 'text' &&
+                    fresh &&
+                    n.folderId === null &&
+                    markdown.trim().length >= 80
+                  ) {
+                    void suggestForNewNote(n, {
+                      tidy,
+                      audit,
+                      refresh: async () => {
+                        await Promise.all([
+                          invalidate(),
+                          qc.invalidateQueries({ queryKey: ['tidy'] }),
+                        ])
+                      },
+                      review: () => useUi.getState().navigate({ kind: 'tidy' }),
+                    })
+                  }
+                }}
+              />
+            )
+          })()
         )}
       </div>
     </div>
