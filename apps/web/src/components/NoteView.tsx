@@ -60,6 +60,7 @@ import {
   useSavedNote,
   useSetPinned,
 } from '../lib/queries'
+import { writeSkillMeta } from '../lib/shared/projector'
 import { useShortcutLabel } from '../lib/shortcuts'
 import { formatRelative } from '../lib/time'
 import { registerVoiceSink, toggleVoice, useVoice } from '../lib/voice/voice'
@@ -408,8 +409,13 @@ export function NoteView({ id }: { id: string }) {
           const cleanBody = nextParsed ? stripMangledFrontmatter(nextParsed.body) : null
           const prevBody = parsedSkill ? stripMangledFrontmatter(parsedSkill.body) : null
           // Sync editor doc when body changed or explicitly requested (Auto-fix / History restore).
+          const liveDoc = shared.live?.session.doc
           if (cleanBody !== null && (opts?.replaceBody || cleanBody !== prevBody)) {
-            editor.current?.replaceBody(cleanBody)
+            editor.current?.replaceBody(cleanBody, nextParsed?.meta)
+          } else if (liveDoc && nextParsed?.meta) {
+            liveDoc.transact(() => {
+              writeSkillMeta(liveDoc, nextParsed.meta)
+            }, 'skill')
           }
           let saved: Note
           if (shared.live) {
@@ -503,6 +509,15 @@ export function NoteView({ id }: { id: string }) {
                           if (shared.live) {
                             // A shared note: its document goes to the others (the Markdown is this device's
                             // copy), saved with it in one step.
+                            const liveDoc = shared.live.session.doc
+                            if (latestMeta) {
+                              liveDoc.transact(() => {
+                                writeSkillMeta(liveDoc, {
+                                  ...latestMeta,
+                                  scope: latestNote.folderId ? 'folder' : 'global',
+                                })
+                              }, 'skill')
+                            }
                             await shared.live.persist(fullMarkdown, { taken: Boolean(parsedSkill) })
                             saved = (await repo.getNote(n.id)) ?? n
                           } else

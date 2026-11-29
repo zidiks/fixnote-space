@@ -82,6 +82,7 @@ import {
   protectedFragmentSaved,
   stageProtectedFragment,
 } from '../../lib/privacy'
+import { writeSkillMeta } from '../../lib/shared/projector'
 import { type AiEditHandle, AiEditLayer, useAiEdit } from './AiEdit'
 
 export interface NoteEditorHandle {
@@ -97,7 +98,7 @@ export interface NoteEditorHandle {
    */
   insertDropped(markdown: string, at: { x: number; y: number } | null): void
   /** Replaces the editor document body (both solo and live Yjs) without triggering extra saves. */
-  replaceBody(markdown: string): void
+  replaceBody(markdown: string, skillMeta?: Note['skill']): void
 }
 
 import { AttachmentViewerDialog, type AttachmentViewerTarget } from './AttachmentViewerDialog'
@@ -996,7 +997,7 @@ export function NoteEditor({
       openAi: (target, action) => openAi.current(target, action),
       toggleComments: () => toggleCommentsRef.current(),
       attachFiles: () => anyFileInput.current?.click(),
-      replaceBody: (markdown) => {
+      replaceBody: (markdown, skillMeta) => {
         const e = editorRef.current
         if (!e || e.isDestroyed) return
         const parsed = e.markdown?.parse(markdown)
@@ -1007,6 +1008,7 @@ export function NoteEditor({
         try {
           if (lv) {
             lv.session.doc.transact(() => {
+              if (skillMeta) writeSkillMeta(lv.session.doc, skillMeta)
               updateYFragment(lv.session.doc, lv.session.doc.getXmlFragment(LIVE_FIELD), next, {
                 mapping: new Map(),
                 isOMark: new Map(),
@@ -1016,6 +1018,7 @@ export function NoteEditor({
             e.commands.setContent(parsed, { emitUpdate: false })
           }
           base.current = markdown
+          latest.current = markdown
         } finally {
           aiApplying.current = false
         }
@@ -1128,8 +1131,15 @@ export function NoteEditor({
             aiApplying.current = false
           }
           // Stored with the note's new text at once, so it is not taken in a second time as an
-          // edit made outside the editor.
-          void lv.persist(e.getMarkdown(), { taken: true })
+          // edit made outside the editor. Skills go through `onSave` so YAML frontmatter stays intact.
+          if (noteRef.current.skill) {
+            const md = e.getMarkdown()
+            base.current = md
+            latest.current = md
+            void callbacks.current.onSave(md, base.current)
+          } else {
+            void lv.persist(e.getMarkdown(), { taken: true })
+          }
           if (start !== undefined) revealRange(e.view, start)
           return true
         }
@@ -1163,6 +1173,12 @@ export function NoteEditor({
     const lv = liveRef.current
     if (lv) {
       base.current = note.content
+      // For skills, `note.content` and `latest.current` hold only the instruction body (without
+      // YAML frontmatter); never call raw `lv.persist(latest.current)` or it would strip `fixnote: skill`.
+      if (noteRef.current.skill) {
+        if (pending.current === null) latest.current = note.content
+        return
+      }
       if (
         !lv.readOnly &&
         pending.current === null &&
