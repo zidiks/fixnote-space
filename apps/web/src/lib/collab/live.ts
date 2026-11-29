@@ -41,14 +41,15 @@ export const LIVE_FIELD = 'default'
  * live room so edits show as they are typed. Null when signed out or when the note is not shared
  * with this account (any more).
  */
-export async function openShared(sharedId: string): Promise<LiveEditing | null> {
+export async function openShared(sharedId: string, isSkill = false): Promise<LiveEditing | null> {
   const ctx = sharedContext()
   if (!ctx) return null
   const stored = await ctx.shared.doc(sharedId)
   if (!stored) return null
   const doc = new Y.Doc()
   if (stored.state) Y.applyUpdate(doc, stored.state)
-  const readOnly = stored.role === 'view'
+  const readOnly =
+    stored.role === 'view' || (isSkill && stored.role === 'edit' && Boolean(stored.folderSharedId))
   const session = new CollabSession({
     key: noteKeyBytes(stored.noteKey),
     roomId: sharedId,

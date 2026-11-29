@@ -6,6 +6,7 @@ import type {
   LinkedProjectResult,
   Platform,
   ProjectLinkStatus,
+  SyncProjectSkillsResult,
   WindowChrome,
 } from '@fixnote/core'
 import { createTransformersEmbedder } from '@fixnote/platform-web/embed'
@@ -124,6 +125,8 @@ export function createTauriPlatform(): Platform {
     checkProjectLink: (path) => invoke<ProjectLinkStatus>('check_project_link', { path }),
     linkProjectFolder: (snippet) =>
       invoke<LinkedProjectResult | null>('link_project_folder', { snippet }),
+    syncProjectSkills: (path, skills) =>
+      invoke<SyncProjectSkillsResult>('sync_project_skills', { path, skills }),
     blobs: appDataBlobStore,
   }
 }

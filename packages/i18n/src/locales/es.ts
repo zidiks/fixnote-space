@@ -126,6 +126,9 @@ const es: LocaleResource = {
     role: 'Acceso',
     roleEdit: 'Puede editar',
     roleView: 'Puede ver',
+    roleAdmin: 'Administrador',
+    roleModerator: 'Moderador',
+    roleReader: 'Lector',
     owner: 'Propietario',
     you: 'tú',
     ai: 'Fixnote AI',
@@ -616,6 +619,11 @@ const es: LocaleResource = {
     projectChipMissing: 'no encontrada',
     pickProjectFolder: 'Elegir carpeta del proyecto y configurar',
     projectConnected: 'Conectado en {{file}}',
+    syncIdeSkills: 'Sincronizar en .agents/skills/',
+    syncIdeSkillsHint:
+      'Exporta los skills activos a .agents/skills/ para que los IDEs los muestren de forma nativa en Customize / Skills. Excluido de git automáticamente.',
+    localSkillsUpdated:
+      'Se actualizaron {{count}} skill(s) locales en {{project}} (.agents/skills/)',
     propDescription: 'Descripción',
     propScope: 'Carpeta',
     propUsage: 'Uso (28d)',

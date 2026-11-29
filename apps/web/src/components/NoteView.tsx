@@ -48,6 +48,7 @@ import { useCommentAlerts } from '../lib/comments/store'
 import { useDb, useRepo } from '../lib/db'
 import { registerDropSink } from '../lib/drop'
 import { platform } from '../lib/platform'
+import { syncLinkedProjectsForFolder } from '../lib/project-skills-sync'
 import {
   keys,
   useDeleteWithUndo,
@@ -74,7 +75,7 @@ export function NoteView({ id }: { id: string }) {
   const { t, i18n } = useTranslation()
   const voiceKeys = useShortcutLabel('voice')
   const repo = useRepo()
-  const { tidy, audit } = useDb()
+  const { driver, tidy, audit } = useDb()
   const qc = useQueryClient()
   const invalidate = useInvalidateNotes()
   const savedNote = useSavedNote()
@@ -97,10 +98,14 @@ export function NoteView({ id }: { id: string }) {
   // Deleting a shared note waits for the server (leaving or unsharing it first).
   const [deleting, setDeleting] = useState(false)
   // A shared note is always edited live with the people it is shared with.
-  const shared = useSharedLive(note.data?.sharedId ?? null, () => {
-    toast(t('people.lost'))
-    navigate({ kind: 'home' })
-  })
+  const shared = useSharedLive(
+    note.data?.sharedId ?? null,
+    () => {
+      toast(t('people.lost'))
+      navigate({ kind: 'home' })
+    },
+    Boolean(note.data?.skill),
+  )
   // Links live on the server: not in a build without one, and never in local-only mode.
   const hasServer = useAccount((s) => s.phase !== 'disabled')
   const localOnly = useLlm((s) => s.localOnly)
@@ -325,19 +330,19 @@ export function NoteView({ id }: { id: string }) {
                   <span className="flex-1">{t('common.noFolder')}</span>
                   <Check className={cn(n.folderId !== null && 'invisible')} />
                 </DropdownMenuItem>
-                {folderTree(folders.filter((f) => f.access !== 'view')).map(
-                  ({ folder: f, depth }) => (
-                    <DropdownMenuItem
-                      key={f.id}
-                      onSelect={() => move.mutate({ id: n.id, folderId: f.id })}
-                      style={{ paddingInlineStart: `${0.5 + depth}rem` }}
-                    >
-                      <Folder />
-                      <span className="flex-1">{f.name}</span>
-                      <Check className={cn(n.folderId !== f.id && 'invisible')} />
-                    </DropdownMenuItem>
-                  ),
-                )}
+                {folderTree(
+                  folders.filter((f) => f.access !== 'view' && (!n.skill || f.access !== 'edit')),
+                ).map(({ folder: f, depth }) => (
+                  <DropdownMenuItem
+                    key={f.id}
+                    onSelect={() => move.mutate({ id: n.id, folderId: f.id })}
+                    style={{ paddingInlineStart: `${0.5 + depth}rem` }}
+                  >
+                    <Folder />
+                    <span className="flex-1">{f.name}</span>
+                    <Check className={cn(n.folderId !== f.id && 'invisible')} />
+                  </DropdownMenuItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -415,6 +420,7 @@ export function NoteView({ id }: { id: string }) {
           }
           savedNote(n, saved)
           await invalidate()
+          if (saved.folderId) void syncLinkedProjectsForFolder(driver, saved.folderId)
         }
         return (
           <>
@@ -514,6 +520,9 @@ export function NoteView({ id }: { id: string }) {
                         }
                         savedNote(n, saved)
                         if (conflictCopy) void invalidate()
+                        if (parsedSkill && saved.folderId) {
+                          void syncLinkedProjectsForFolder(driver, saved.folderId)
+                        }
                         return parsedSkill
                           ? {
                               ...saved,

@@ -126,6 +126,9 @@ const ru: LocaleResource = {
     role: 'Права',
     roleEdit: 'Может редактировать',
     roleView: 'Может просматривать',
+    roleAdmin: 'Админ',
+    roleModerator: 'Модератор',
+    roleReader: 'Читатель',
     owner: 'Владелец',
     you: 'вы',
     ai: 'Fixnote AI',
@@ -615,6 +618,11 @@ const ru: LocaleResource = {
     projectChipMissing: 'не найдена',
     pickProjectFolder: 'Выбрать папку проекта и настроить автоматически',
     projectConnected: 'Подключено в {{file}}',
+    syncIdeSkills: 'Синхронизировать в .agents/skills/',
+    syncIdeSkillsHint:
+      'Выгружает активные скиллы в .agents/skills/, чтобы IDE показывали их нативно в Customize / Skills. Исключается из git автоматически.',
+    localSkillsUpdated:
+      'Обновлены локальные скиллы ({{count}}) в проекте {{project}} (.agents/skills/)',
     propDescription: 'Описание',
     propScope: 'Папка',
     propUsage: 'За 28 дней',

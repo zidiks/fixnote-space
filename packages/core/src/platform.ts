@@ -345,8 +345,13 @@ export interface Platform {
   saveFile(name: string, data: Uint8Array, mime: string): Promise<'saved' | 'cancelled'>
   /** Desktop only: checks whether a linked project path exists on disk and has the skills snippet. */
   readonly checkProjectLink?: (path: string) => Promise<ProjectLinkStatus>
-  /** Desktop only: opens a folder picker and writes the skills snippet into CLAUDE.md / AGENTS.md / .cursorrules. */
+  /** Desktop only: opens a folder picker and writes the skills snippet into AGENTS.md. */
   readonly linkProjectFolder?: (snippet: string) => Promise<LinkedProjectResult | null>
+  /** Desktop only: syncs active folder skills into `<project>/.agents/skills/<slug>/SKILL.md`. */
+  readonly syncProjectSkills?: (
+    path: string,
+    skills: ProjectSkillFile[],
+  ) => Promise<SyncProjectSkillsResult>
 }
 
 export interface ProjectLinkStatus {
@@ -359,6 +364,17 @@ export interface LinkedProjectResult {
   path: string
   file: string
   added: boolean
+}
+
+export interface ProjectSkillFile {
+  slug: string
+  content: string
+}
+
+export interface SyncProjectSkillsResult {
+  written: string[]
+  removed: string[]
+  excluded: boolean
 }
 
 /** Thrown by adapters for features scheduled in a later milestone. */

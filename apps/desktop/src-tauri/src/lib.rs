@@ -146,6 +146,7 @@ pub fn run() {
             files::save_file,
             files::check_project_link,
             files::link_project_folder,
+            files::sync_project_skills,
             links::fetch_page,
             blobs::blob_put,
             blobs::blob_get,

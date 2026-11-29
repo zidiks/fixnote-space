@@ -42,7 +42,8 @@ import {
  * Live editing (CollabSession) runs on the same document and key.
  */
 
-export type SharedRole = 'owner' | 'edit' | 'view'
+export type SharedRole = 'owner' | 'admin' | 'edit' | 'view'
+export type FolderRole = 'admin' | 'edit' | 'view'
 
 /** An invitation not answered in this many days can no longer be accepted. */
 export const INVITE_DAYS = 30
@@ -295,8 +296,9 @@ interface Access {
 }
 
 const MAX_SAVE_ATTEMPTS = 3
-const canEdit = (role: SharedRole) => role === 'owner' || role === 'edit'
-const RANK: Record<SharedRole, number> = { owner: 0, edit: 1, view: 2 }
+export const canEdit = (role: SharedRole) => role === 'owner' || role === 'admin' || role === 'edit'
+export const canEditSkills = (role: SharedRole) => role === 'owner' || role === 'admin'
+const RANK: Record<SharedRole, number> = { owner: 0, admin: 1, edit: 2, view: 3 }
 const stronger = (a: SharedRole, b: SharedRole) => (RANK[a] <= RANK[b] ? a : b)
 const merge = (a: Uint8Array | null, b: Uint8Array) => (a ? Y.mergeUpdates([a, b]) : b)
 
@@ -388,7 +390,7 @@ export class SharedNotes {
     const rows = await this.db.query<{ shared_id: string; note_key: string; content: string }>(
       `SELECT d.shared_id, d.note_key, n.content FROM shared_docs d
          JOIN notes n ON n.shared_id = d.shared_id AND n.deleted_at IS NULL
-        WHERE d.role IN ('owner', 'edit')`,
+        WHERE d.role IN ('owner', 'admin', 'edit')`,
     )
     let sent = 0
     for (const row of rows) {
@@ -558,12 +560,11 @@ export class SharedNotes {
         ? this.remote.folderMembers(doc.folderSharedId).catch(() => [] as SharedMember[])
         : Promise.resolve([] as SharedMember[]),
     ])
-    const rank: Record<SharedRole, number> = { owner: 0, edit: 1, view: 2 }
     const byId = new Map<string, SharedMember>()
     for (const m of [...noteMembers, ...folderMembers]) {
       if (!m.accepted) continue
       const existing = byId.get(m.userId)
-      if (!existing || rank[m.role] < rank[existing.role]) {
+      if (!existing || RANK[m.role] < RANK[existing.role]) {
         byId.set(m.userId, m)
       }
     }
@@ -714,7 +715,7 @@ export class SharedNotes {
     return sharedId
   }
 
-  async inviteToFolder(folderId: string, email: string, role: 'edit' | 'view'): Promise<void> {
+  async inviteToFolder(folderId: string, email: string, role: FolderRole): Promise<void> {
     const [row] = await this.db.query<FolderRow>(
       'SELECT * FROM shared_folders WHERE shared_id = ?',
       [folderId],
@@ -733,7 +734,7 @@ export class SharedNotes {
     return this.remote.folderMembers(folderId)
   }
 
-  setFolderRole(folderId: string, userId: string, role: 'edit' | 'view'): Promise<void> {
+  setFolderRole(folderId: string, userId: string, role: FolderRole): Promise<void> {
     return this.remote.setFolderRole(folderId, userId, role)
   }
 

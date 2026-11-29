@@ -1,4 +1,5 @@
 import {
+  type FolderRole,
   type Note,
   PersonNotFoundError,
   type SharedMember,
@@ -36,8 +37,10 @@ function actions(shared: SharedNotes, target: PeopleTarget) {
     return {
       share: () => shared.share(target.note.id),
       members: (id: string) => shared.members(id),
-      invite: (id: string, email: string, role: 'edit' | 'view') => shared.invite(id, email, role),
-      setRole: (id: string, user: string, role: 'edit' | 'view') => shared.setRole(id, user, role),
+      invite: (id: string, email: string, role: FolderRole) =>
+        shared.invite(id, email, role === 'view' ? 'view' : 'edit'),
+      setRole: (id: string, user: string, role: FolderRole) =>
+        shared.setRole(id, user, role === 'view' ? 'view' : 'edit'),
       remove: (id: string, user: string) => shared.removeMember(id, user),
       leave: (id: string) => shared.leave(id),
       unshare: (id: string) => shared.unshare(id),
@@ -45,10 +48,8 @@ function actions(shared: SharedNotes, target: PeopleTarget) {
   return {
     share: () => shared.shareFolder(target.folderId),
     members: (id: string) => shared.folderMembers(id),
-    invite: (id: string, email: string, role: 'edit' | 'view') =>
-      shared.inviteToFolder(id, email, role),
-    setRole: (id: string, user: string, role: 'edit' | 'view') =>
-      shared.setFolderRole(id, user, role),
+    invite: (id: string, email: string, role: FolderRole) => shared.inviteToFolder(id, email, role),
+    setRole: (id: string, user: string, role: FolderRole) => shared.setFolderRole(id, user, role),
     remove: (id: string, user: string) => shared.removeFolderMember(id, user),
     leave: (id: string) => shared.leaveFolder(id),
     unshare: (id: string) => shared.unshareFolder(id),
@@ -97,10 +98,17 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
     refetchOnMount: 'always',
   })
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<'edit' | 'view'>('edit')
+  const [role, setRole] = useState<FolderRole>('edit')
   // The action running now (its button shows a spinner; the others wait).
   const [busy, setBusy] = useState<string | null>(null)
   if (!ctx || !info.data) return null
+  const isFolder = target.kind === 'folder'
+  const roleLabel = (r: SharedRole) => {
+    if (r === 'owner') return t('people.owner')
+    if (r === 'admin') return t('people.roleAdmin')
+    if (r === 'view') return isFolder ? t('people.roleReader') : t('people.roleView')
+    return isFolder ? t('people.roleModerator') : t('people.roleEdit')
+  }
   const calls = actions(ctx.shared, target)
   const viaFolder = folders.find((f) => f.id === info.data?.viaFolder)
 
@@ -130,7 +138,7 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
     }
   }
 
-  const invite = (address: string, as: 'edit' | 'view', key = 'invite') => {
+  const invite = (address: string, as: FolderRole, key = 'invite') => {
     // Inviting someone new is part of Pro; asking again someone already invited is not.
     if (key === 'invite' && isFree()) {
       showProPrompt('share')
@@ -178,13 +186,23 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
             aria-label={t('people.emailPlaceholder')}
             className="min-w-0 flex-1 basis-48"
           />
-          <Select value={role} onValueChange={(v) => setRole(v as 'edit' | 'view')}>
+          <Select value={role} onValueChange={(v) => setRole(v as FolderRole)}>
             <SelectTrigger className="w-auto" aria-label={t('people.role')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="edit">{t('people.roleEdit')}</SelectItem>
-              <SelectItem value="view">{t('people.roleView')}</SelectItem>
+              {isFolder ? (
+                <>
+                  <SelectItem value="admin">{t('people.roleAdmin')}</SelectItem>
+                  <SelectItem value="edit">{t('people.roleModerator')}</SelectItem>
+                  <SelectItem value="view">{t('people.roleReader')}</SelectItem>
+                </>
+              ) : (
+                <>
+                  <SelectItem value="edit">{t('people.roleEdit')}</SelectItem>
+                  <SelectItem value="view">{t('people.roleView')}</SelectItem>
+                </>
+              )}
             </SelectContent>
           </Select>
           <Button
@@ -221,7 +239,7 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
                   disabled={busy !== null}
                   loading={busy === `again:${m.userId}`}
                   onClick={() =>
-                    void invite(m.email, m.role === 'view' ? 'view' : 'edit', `again:${m.userId}`)
+                    void invite(m.email, m.role === 'owner' ? 'edit' : m.role, `again:${m.userId}`)
                   }
                 >
                   {t('people.inviteAgain')}
@@ -236,7 +254,7 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
                     disabled={busy !== null}
                     onValueChange={(v) =>
                       void act(`role:${m.userId}`, () =>
-                        calls.setRole(sharedId, m.userId, v as 'edit' | 'view'),
+                        calls.setRole(sharedId, m.userId, v as FolderRole),
                       )
                     }
                   >
@@ -244,8 +262,18 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="edit">{t('people.roleEdit')}</SelectItem>
-                      <SelectItem value="view">{t('people.roleView')}</SelectItem>
+                      {isFolder ? (
+                        <>
+                          <SelectItem value="admin">{t('people.roleAdmin')}</SelectItem>
+                          <SelectItem value="edit">{t('people.roleModerator')}</SelectItem>
+                          <SelectItem value="view">{t('people.roleReader')}</SelectItem>
+                        </>
+                      ) : (
+                        <>
+                          <SelectItem value="edit">{t('people.roleEdit')}</SelectItem>
+                          <SelectItem value="view">{t('people.roleView')}</SelectItem>
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
                   <Button
@@ -262,9 +290,7 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
                   </Button>
                 </>
               ) : (
-                <span className="text-muted-foreground">
-                  {m.role === 'edit' ? t('people.roleEdit') : t('people.roleView')}
-                </span>
+                <span className="text-muted-foreground">{roleLabel(m.role)}</span>
               )}
             </li>
           ))}

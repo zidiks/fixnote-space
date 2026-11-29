@@ -83,9 +83,9 @@ export interface Folder {
   sort: number
   noteCount: number
   /** Shared with other people: this account's role in it (the owner's too). */
-  shared: 'owner' | 'edit' | 'view' | null
+  shared: 'owner' | 'admin' | 'edit' | 'view' | null
   /** The role of the shared folder it is in (itself or a parent), for its subfolders too. */
-  access: 'owner' | 'edit' | 'view' | null
+  access: 'owner' | 'admin' | 'edit' | 'view' | null
 }
 
 export interface Counts {

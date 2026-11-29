@@ -15,7 +15,7 @@ import { aiIn, initials, type LiveUser, onColor, othersIn } from '../lib/collab/
  * changes this account's role, the room is joined again with the new one (which also makes the
  * server check the channel access again); `onLost` when access is taken away.
  */
-export function useSharedLive(sharedId: string | null, onLost?: () => void) {
+export function useSharedLive(sharedId: string | null, onLost?: () => void, isSkill = false) {
   const { t } = useTranslation()
   const phase = useAccount((s) => s.phase)
   const localOnly = useLlm((s) => s.localOnly)
@@ -53,7 +53,7 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void) {
     let opened: LiveEditing | null = null
     setOpening(true)
     setFailed(false)
-    void openShared(sharedId)
+    void openShared(sharedId, isSkill)
       .then((l) => {
         if (!alive) {
           l?.session.destroy()
@@ -70,7 +70,7 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void) {
       opened?.session.destroy()
       setLive(null)
     }
-  }, [sharedId, phase, localOnly, generation])
+  }, [sharedId, phase, localOnly, generation, isSkill])
 
   return { live, opening, failed }
 }
@@ -133,9 +133,15 @@ export function LiveBar({
   const roleLabel = (u: LiveUser) =>
     u.role === 'owner'
       ? t('people.owner')
-      : u.role === 'view'
-        ? t('people.roleView')
-        : t('people.roleEdit')
+      : u.role === 'admin'
+        ? t('people.roleAdmin')
+        : u.role === 'view'
+          ? isSkill
+            ? t('people.roleReader')
+            : t('people.roleView')
+          : isSkill
+            ? t('people.roleModerator')
+            : t('people.roleEdit')
 
   return (
     <div

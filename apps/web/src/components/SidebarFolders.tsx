@@ -133,7 +133,7 @@ export function SidebarFolders() {
   const canShare = useAccount((s) => s.phase === 'ready')
   const invalidate = useInvalidateNotes()
   // Someone else's folder: deleting it means leaving it.
-  const leaving = confirm?.shared === 'edit' || confirm?.shared === 'view'
+  const leaving = Boolean(confirm?.shared && confirm.shared !== 'owner')
   const repo = useRepo()
 
   // Delete on the folder last clicked here.
@@ -380,8 +380,8 @@ export function SidebarFolders() {
                   <DropdownMenuSeparator />
                   {f.access === 'view' && !f.shared ? null : (
                     <DropdownMenuItem destructive onSelect={() => setConfirm(f)}>
-                      {f.shared === 'edit' || f.shared === 'view' ? <LogOut /> : <Trash2 />}
-                      {f.shared === 'edit' || f.shared === 'view'
+                      {f.shared && f.shared !== 'owner' ? <LogOut /> : <Trash2 />}
+                      {f.shared && f.shared !== 'owner'
                         ? t('people.leaveFolder')
                         : t('common.delete')}
                     </DropdownMenuItem>
@@ -419,10 +419,8 @@ export function SidebarFolders() {
             <ContextMenuSeparator />
             {f.access === 'view' && !f.shared ? null : (
               <ContextMenuItem destructive onSelect={() => setConfirm(f)}>
-                {f.shared === 'edit' || f.shared === 'view' ? <LogOut /> : <Trash2 />}
-                {f.shared === 'edit' || f.shared === 'view'
-                  ? t('people.leaveFolder')
-                  : t('common.delete')}
+                {f.shared && f.shared !== 'owner' ? <LogOut /> : <Trash2 />}
+                {f.shared && f.shared !== 'owner' ? t('people.leaveFolder') : t('common.delete')}
               </ContextMenuItem>
             )}
           </ContextMenuContent>

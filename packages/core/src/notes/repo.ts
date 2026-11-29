@@ -80,7 +80,8 @@ interface NoteRow extends SqlRow {
   body: string
   pinned_at: number | null
   shared_id: string | null
-  read_only: number | null
+  shared_role: string | null
+  shared_folder_id: string | null
   created_at: number
   updated_at: number
 }
@@ -108,7 +109,8 @@ const PREVIEW_CHARS = 4000
 const SUMMARY_COLUMNS = `
   n.id, n.folder_id, n.type, n.daily_date, n.title, n.pinned_at, n.shared_id, n.created_at,
   n.edited_at AS updated_at,
-  (SELECT d.role = 'view' FROM shared_docs d WHERE d.shared_id = n.shared_id) AS read_only`
+  (SELECT d.role FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_role,
+  (SELECT d.folder_shared_id FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_folder_id`
 
 function toSummary(row: NoteRow): NoteSummary {
   const body = row.body ?? ''
@@ -131,7 +133,9 @@ function toSummary(row: NoteRow): NoteSummary {
       : (body.match(/!\[[^\]]*\]\(((?:attachment:|https?:\/\/)[^)\s]+)/)?.[1] ?? null),
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
     sharedId: row.shared_id ?? null,
-    readOnly: Number(row.read_only) === 1,
+    readOnly:
+      row.shared_role === 'view' ||
+      (Boolean(parsedSkill) && row.shared_role === 'edit' && Boolean(row.shared_folder_id)),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   }
@@ -211,7 +215,11 @@ export class NotesRepo {
       updatedAt?: number
     } & SharingWrite,
   ): Promise<Note> {
-    if (!input.fromSharing) await this.assertWritableFolder(input.folderId ?? null)
+    if (!input.fromSharing) {
+      await this.assertWritableFolder(input.folderId ?? null, {
+        isSkill: Boolean(parseSkill(input.content)),
+      })
+    }
     const id = this.newId()
     const ts = this.now()
     const created = input.createdAt ?? input.updatedAt ?? ts
@@ -275,7 +283,9 @@ export class NotesRepo {
       fromAgent?: boolean
     } & SharingWrite = {},
   ): Promise<Note> {
-    if (!opts.fromSharing) await this.assertWritableNote(id)
+    if (!opts.fromSharing) {
+      await this.assertWritableNote(id, { isSkill: Boolean(parseSkill(content)) })
+    }
     let conflictCopy = false
     await this.db.transaction(async (tx) => {
       const [row] = await tx.query<{ content: string; folder_id: string | null }>(
@@ -313,7 +323,7 @@ export class NotesRepo {
       if (opts.protectedSharedState) {
         const { sharedId, state } = opts.protectedSharedState
         const result = await tx.execute(
-          "UPDATE shared_docs SET state = ?, projected = ?, dirty = 1 WHERE shared_id = ? AND role IN ('owner', 'edit')",
+          "UPDATE shared_docs SET state = ?, projected = ?, dirty = 1 WHERE shared_id = ? AND role IN ('owner', 'admin', 'edit')",
           [state, next, sharedId],
         )
         if (!result.rowsAffected) throw new ReadOnlyError()
@@ -342,8 +352,13 @@ export class NotesRepo {
   }
 
   async moveNote(id: string, folderId: string | null): Promise<void> {
-    await this.assertWritableNote(id)
-    await this.assertWritableFolder(folderId)
+    const [existing] = await this.db.query<{ content: string }>(
+      'SELECT content FROM notes WHERE id = ? AND deleted_at IS NULL',
+      [id],
+    )
+    const isSkill = Boolean(existing && parseSkill(existing.content))
+    await this.assertWritableNote(id, { isSkill })
+    await this.assertWritableFolder(folderId, { isSkill })
     await this.db.execute(
       `UPDATE notes SET folder_id = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
         WHERE id = ? AND deleted_at IS NULL AND folder_id IS NOT ?`,
@@ -378,27 +393,37 @@ export class NotesRepo {
     })
   }
 
-  /** Throws ReadOnlyError for a note shared with this account to view only. */
-  async assertWritableNote(id: string): Promise<void> {
-    const [row] = await this.db.query<{ ro: number }>(
-      `SELECT 1 AS ro FROM notes n JOIN shared_docs d ON d.shared_id = n.shared_id
-        WHERE n.id = ? AND d.role = 'view'`,
+  /** Throws ReadOnlyError for a note (or folder skill) this account may not modify. */
+  async assertWritableNote(id: string, opts: { isSkill?: boolean } = {}): Promise<void> {
+    const [row] = await this.db.query<{
+      role: string
+      folder_shared_id: string | null
+      content: string
+    }>(
+      `SELECT d.role, d.folder_shared_id, n.content
+         FROM notes n JOIN shared_docs d ON d.shared_id = n.shared_id
+        WHERE n.id = ?`,
       [id],
     )
-    if (row) throw new ReadOnlyError()
+    if (!row) return
+    if (row.role === 'view') throw new ReadOnlyError()
+    const isSkill = opts.isSkill || Boolean(parseSkill(row.content))
+    if (isSkill && row.role === 'edit' && row.folder_shared_id) throw new ReadOnlyError()
   }
 
-  /** Throws ReadOnlyError for a folder (or one inside it) shared with this account to view only. */
-  async assertWritableFolder(id: string | null): Promise<void> {
+  /** Throws ReadOnlyError for a folder (or one inside it) where this account may not write. */
+  async assertWritableFolder(id: string | null, opts: { isSkill?: boolean } = {}): Promise<void> {
     if (!id) return
-    const [row] = await this.db.query<{ ro: number }>(
+    const [row] = await this.db.query<{ role: string }>(
       `WITH RECURSIVE up(id, parent_id) AS (
           SELECT id, parent_id FROM folders WHERE id = ?
           UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
-        SELECT 1 AS ro FROM shared_folders s JOIN up ON s.folder_id = up.id WHERE s.role = 'view'`,
+        SELECT s.role FROM shared_folders s JOIN up ON s.folder_id = up.id LIMIT 1`,
       [id],
     )
-    if (row) throw new ReadOnlyError()
+    if (!row) return
+    if (row.role === 'view') throw new ReadOnlyError()
+    if (opts.isSkill && row.role === 'edit') throw new ReadOnlyError()
   }
 
   async restoreNote(id: string): Promise<void> {

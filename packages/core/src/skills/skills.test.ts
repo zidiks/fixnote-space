@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { NoteTools, OPEN_GATE } from '../agent/notes-tools'
 import { AuditLog } from '../ai/audit'
 import { prepareDatabase } from '../db/migrate'
-import { NotesRepo } from '../notes/repo'
+import { NotesRepo, ReadOnlyError } from '../notes/repo'
 import type { SqlDriver } from '../platform'
 import { createMemoryDriver } from '../testing/memory-driver'
 import {
@@ -231,5 +231,90 @@ describe('SEP-2640 store & agent isolation', () => {
     if (!proposal) throw new Error('Expected a pending proposal')
     await store.resolveProposal(proposal.id, 'accepted')
     expect(await store.pendingProposalCount()).toBe(0)
+  })
+})
+
+describe('shared folder roles for skills', () => {
+  it('blocks Moderators (edit) from creating, editing, moving, or deleting skills in a shared folder', async () => {
+    const folder = await repo.createFolder('Team')
+    await db.execute(
+      `INSERT INTO shared_folders (shared_id, folder_id, role, folder_key, owner_id, name)
+       VALUES ('sf-1', ?, 'edit', 'k', 'owner-1', 'Team')`,
+      [folder.id],
+    )
+
+    // Regular notes remain writable for Moderators
+    const regular = await repo.createNote({ content: '# Regular note', folderId: folder.id })
+    expect(regular.readOnly).toBe(false)
+
+    // Creating a skill in a Moderator folder is blocked
+    const skillContent = formatSkillMarkdown(
+      {
+        name: 'Deploy Checklist',
+        slug: 'deploy-checklist',
+        description: 'Deploy steps',
+        version: 1,
+        scope: 'global',
+      },
+      'Run tests first.',
+    )
+    await expect(repo.createNote({ content: skillContent, folderId: folder.id })).rejects.toThrow(
+      ReadOnlyError,
+    )
+
+    // A synced skill in that folder appears read-only and cannot be edited, moved, or deleted
+    const syncedSkill = await repo.createNote({
+      content: skillContent,
+      folderId: folder.id,
+      fromSharing: true,
+    })
+    await db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', ['sd-1', syncedSkill.id])
+    await db.execute(
+      `INSERT INTO shared_docs (shared_id, note_id, role, note_key, folder_shared_id)
+       VALUES ('sd-1', ?, 'edit', 'nk', 'sf-1')`,
+      [syncedSkill.id],
+    )
+
+    const loaded = await repo.getNote(syncedSkill.id)
+    expect(loaded?.readOnly).toBe(true)
+    await expect(repo.updateContent(syncedSkill.id, `${skillContent}\nMore`)).rejects.toThrow(
+      ReadOnlyError,
+    )
+    await expect(repo.moveNote(syncedSkill.id, null)).rejects.toThrow(ReadOnlyError)
+    await expect(repo.deleteNote(syncedSkill.id)).rejects.toThrow(ReadOnlyError)
+  })
+
+  it('allows Admins (admin) to create, edit, and delete skills in a shared folder', async () => {
+    const folder = await repo.createFolder('Team Admin')
+    await db.execute(
+      `INSERT INTO shared_folders (shared_id, folder_id, role, folder_key, owner_id, name)
+       VALUES ('sf-2', ?, 'admin', 'k', 'owner-1', 'Team Admin')`,
+      [folder.id],
+    )
+
+    const skillContent = formatSkillMarkdown(
+      {
+        name: 'Release Guide',
+        slug: 'release-guide',
+        description: 'How to release',
+        version: 1,
+        scope: 'global',
+      },
+      'Tag and push.',
+    )
+    const created = await repo.createNote({ content: skillContent, folderId: folder.id })
+    await db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', ['sd-2', created.id])
+    await db.execute(
+      `INSERT INTO shared_docs (shared_id, note_id, role, note_key, folder_shared_id)
+       VALUES ('sd-2', ?, 'admin', 'nk', 'sf-2')`,
+      [created.id],
+    )
+
+    const loaded = await repo.getNote(created.id)
+    expect(loaded?.readOnly).toBe(false)
+    const updated = await repo.updateContent(created.id, `${skillContent}\nVerify CI.`)
+    expect(updated.content).toContain('Verify CI.')
+    await repo.deleteNote(created.id)
+    expect(await repo.getNote(created.id)).toBeNull()
   })
 })

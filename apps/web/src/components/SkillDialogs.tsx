@@ -65,6 +65,12 @@ import { errorMessage } from '../lib/errors'
 import { kvStore } from '../lib/kv'
 import { platform } from '../lib/platform'
 import {
+  FOLDER_PROJECTS_KEY,
+  getFolderProjectSync,
+  setFolderProjectSync,
+  syncLinkedProjectsForFolder,
+} from '../lib/project-skills-sync'
+import {
   useFolders,
   useInvalidateNotes,
   useSkillProposals,
@@ -72,8 +78,6 @@ import {
   useSkillUsage,
 } from '../lib/queries'
 import { formatRelative } from '../lib/time'
-
-const FOLDER_PROJECTS_KEY = 'folder.projects'
 
 /** Exports a Skill note as a standard `SKILL.md` file. */
 export async function exportSkillMarkdown(note: { content: string; skill?: SkillMeta }) {
@@ -173,7 +177,7 @@ export function NewSkillDialog({
   }, [open, defaultFolderId])
 
   const writableFolders = useMemo(
-    () => folderTree(folders.filter((f) => f.access !== 'view')),
+    () => folderTree(folders.filter((f) => f.access !== 'view' && f.access !== 'edit')),
     [folders],
   )
   const selectedFolder = folders.find((f) => f.id === folderId) ?? null
@@ -425,6 +429,8 @@ export function FolderProjectDialog({
   const [statuses, setStatuses] = useState<Record<string, ProjectLinkStatus>>({})
   const [picking, setPicking] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [syncEnabled, setSyncEnabled] = useState(false)
+  const [syncing, setSyncing] = useState(false)
 
   const pathLabel = useMemo(() => {
     if (!folder) return ''
@@ -436,6 +442,7 @@ export function FolderProjectDialog({
     if (!folder) return
     setStatuses({})
     setCopied(false)
+    void getFolderProjectSync(driver, folder.id).then(setSyncEnabled)
     void kvStore(driver)
       .get(FOLDER_PROJECTS_KEY)
       .then((raw) => {
@@ -505,10 +512,28 @@ export function FolderProjectDialog({
         [res.path]: { exists: true, configured: true, file: res.file },
       }))
       toast(t('skills.projectConnected', { file: res.file }))
+      if (folder && syncEnabled) {
+        void syncLinkedProjectsForFolder(driver, folder.id, { force: true })
+      }
     } catch (err) {
       toast.error(errorMessage(err))
     } finally {
       setPicking(false)
+    }
+  }
+
+  const toggleProjectSync = async () => {
+    if (!folder || syncing) return
+    const next = !syncEnabled
+    setSyncEnabled(next)
+    await setFolderProjectSync(driver, folder.id, next)
+    if (next) {
+      setSyncing(true)
+      try {
+        await syncLinkedProjectsForFolder(driver, folder.id, { force: true })
+      } finally {
+        setSyncing(false)
+      }
     }
   }
 
@@ -561,6 +586,37 @@ export function FolderProjectDialog({
               {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
             </button>
           </div>
+
+          {platform.syncProjectSkills ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-foreground">
+                  {t('skills.syncIdeSkills')}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {t('skills.syncIdeSkillsHint')}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={syncEnabled}
+                disabled={syncing}
+                onClick={() => void toggleProjectSync()}
+                className={cn(
+                  'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150',
+                  syncEnabled ? 'bg-brand' : 'bg-muted-foreground/30',
+                )}
+              >
+                <span
+                  className={cn(
+                    'inline-block size-4 rounded-full bg-white shadow-xs transition-transform duration-150',
+                    syncEnabled ? 'translate-x-4.5' : 'translate-x-0.5',
+                  )}
+                />
+              </button>
+            </div>
+          ) : null}
 
           {projects.length > 0 ? (
             <div className="flex flex-wrap gap-1.5 pt-1">

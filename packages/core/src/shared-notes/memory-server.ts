@@ -44,7 +44,9 @@ interface FolderRow {
   layoutVersion?: number
 }
 
-const RANK: Record<SharedRole, number> = { owner: 0, edit: 1, view: 2 }
+const RANK: Record<SharedRole, number> = { owner: 0, admin: 1, edit: 2, view: 3 }
+const canWrite = (role: SharedRole | null) =>
+  role === 'owner' || role === 'admin' || role === 'edit'
 const stronger = (a: SharedRole | null, b: SharedRole | null) =>
   a && b ? (RANK[a] <= RANK[b] ? a : b) : (a ?? b)
 
@@ -211,7 +213,7 @@ export class MemorySharedServer {
         if (m) m.accepted = true
       },
       saveState: async (id, state, base): Promise<SaveResult> => {
-        must(active(id) === 'owner' || active(id) === 'edit', 'read only')
+        must(canWrite(active(id)), 'read only')
         const n = this.notes.get(id) as NoteRow
         must(!n.deleted, 'deleted')
         if (n.version !== base) return { ok: false, version: n.version, state: n.state }
@@ -304,7 +306,7 @@ export class MemorySharedServer {
       },
       saveFolderLayout: async (id, layout, base): Promise<SaveResult> => {
         const r = folderRole(id)
-        must(r === 'owner' || r === 'edit', 'read only')
+        must(canWrite(r), 'read only')
         const f = this.folders.get(id) as FolderRow
         const version = f.layoutVersion ?? 0
         if (version !== base) return { ok: false, version, state: f.layout ?? null }
@@ -353,7 +355,7 @@ export class MemorySharedServer {
         folderRole(id, false) ? list(this.folders.get(id)?.members ?? new Map()) : [],
       shareInFolder: async (folderId, origin, folderKey) => {
         const r = folderRole(folderId)
-        must(r === 'owner' || r === 'edit', 'read only')
+        must(canWrite(r), 'read only')
         const owner = this.folders.get(folderId)?.owner as string
         // One record per note of an owner (unique owner + origin, as in SQL).
         const found = [...this.notes].find(([, n]) => n.owner === owner && n.origin === origin)
@@ -422,7 +424,7 @@ export class MemorySharedServer {
       deleteFolderNote: async (id) => {
         const n = this.notes.get(id)
         const r = folderRole(n?.folder ?? null)
-        must(Boolean(n?.folder) && (r === 'owner' || r === 'edit'), 'read only')
+        must(Boolean(n?.folder) && canWrite(r), 'read only')
         if (n) {
           n.deleted = true
           n.state = null
@@ -433,7 +435,7 @@ export class MemorySharedServer {
       putFile: async (id, fileId, sealed) => {
         const n = this.notes.get(id)
         const r = active(id)
-        must(Boolean(n) && !n?.deleted && (r === 'owner' || r === 'edit'), 'read only')
+        must(Boolean(n) && !n?.deleted && canWrite(r), 'read only')
         must(this.isPro(n?.owner ?? ''), 'pro_required')
         let bin = ''
         for (const b of sealed) bin += String.fromCharCode(b)
@@ -453,7 +455,7 @@ export class MemorySharedServer {
       notifyComment: async (sharedId, threadId, mentions, isReply) => {
         const n = this.notes.get(sharedId)
         const r = active(sharedId)
-        must(Boolean(n) && !n?.deleted && (r === 'owner' || r === 'edit'), 'read only')
+        must(Boolean(n) && !n?.deleted && canWrite(r), 'read only')
         if (!n) return
         const recipients = new Set<string>()
         for (const [u, m] of n.members) if (m.accepted && u !== userId) recipients.add(u)
