@@ -218,17 +218,19 @@ export function lintSkill(markdown: string): SkillIssue[] {
 
 /**
  * Strips any accidental frontmatter block that a WYSIWYG editor mangled into a heading or
- * paragraph (e.g. `## name: ...\nslug: ...\nfixnote: skill`) from the top of a skill body.
+ * paragraph (e.g. `## name: ...\nslug: ...\nfixnote: skill`) anywhere in a skill body.
  */
 export function stripMangledFrontmatter(body: string): string {
   const normalized = body.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
   return normalized
     .replace(/^---+\s*\n(?:[\s\S]*?\n)?---+\s*\n+/, '')
     .replace(
-      /^(?:#{1,3}\s*)?(?:name|slug|description|version|scope|status|fixnote)\s*:[\s\S]*?fixnote\s*:\s*skill[^\n]*\n*/i,
-      '',
+      /(?:^|\n)(?:---+\s*\n+)?(?:#{1,3}\s*)?(?:name|slug|description|version|scope|status)\s*:[^\n]*(?:\n[a-z_]+\s*:[^\n]*){0,10}\nfixnote\s*:\s*skill[^\n]*(?:\n|$)/gi,
+      '\n',
     )
+    .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+/, '')
+    .trimEnd()
 }
 
 /**

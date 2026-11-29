@@ -16,6 +16,7 @@ import {
   sha256Hex,
   skillUri,
   slugifySkill,
+  stripMangledFrontmatter,
 } from './index'
 
 let db: SqlDriver
@@ -422,5 +423,23 @@ describe('folder inheritance and skill priority', () => {
     expect(codeStyle?.name).toBe('Code Style (FixNote)')
     expect(codeStyle?.folderId).toBe(project.id)
     expect(catalog.filter((s) => s.slug === 'code-style')).toHaveLength(1)
+  })
+
+  it('strips duplicated mangled frontmatter appended at the end of a skill body', () => {
+    const body = [
+      '# Fixnote Release Checklist',
+      '',
+      'Run tests.',
+      '',
+      '---',
+      '',
+      '## name: Fixnote Release Checklist',
+      'slug: fixnote-release-checklist',
+      'description: Checklist',
+      'version: 1',
+      'scope: folder',
+      'fixnote: skill',
+    ].join('\n')
+    expect(stripMangledFrontmatter(body)).toBe('# Fixnote Release Checklist\n\nRun tests.')
   })
 })
