@@ -25,6 +25,10 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Input,
   Popover,
   PopoverContent,
@@ -33,18 +37,21 @@ import {
 import { unzipSync } from 'fflate'
 import {
   AlertTriangle,
+  BarChart3,
   Blocks,
   Check,
+  ChevronDown,
   Copy,
   Download,
+  FileText,
   Folder,
   FolderOpen,
   Globe,
   History,
   Inbox,
+  Link2,
   Pencil,
   Plug,
-  Plus,
   RotateCcw,
   Wrench,
   X,
@@ -62,6 +69,7 @@ import {
   useInvalidateNotes,
   useSkillProposals,
   useSkillRevisions,
+  useSkillUsage,
 } from '../lib/queries'
 import { formatRelative } from '../lib/time'
 
@@ -168,6 +176,7 @@ export function NewSkillDialog({
     () => folderTree(folders.filter((f) => f.access !== 'view')),
     [folders],
   )
+  const selectedFolder = folders.find((f) => f.id === folderId) ?? null
 
   const submit = async () => {
     const cleanName = name.trim()
@@ -227,20 +236,46 @@ export function NewSkillDialog({
             placeholder={t('skills.descriptionPlaceholder')}
             aria-label={t('skills.descriptionPlaceholder')}
           />
-          <select
-            value={folderId}
-            onChange={(e) => setFolderId(e.target.value)}
-            aria-label={t('note.moveTo')}
-            className="h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:border-ring"
-          >
-            <option value="">{t('skills.noFolderGlobal')}</option>
-            {writableFolders.map(({ folder: f, depth }) => (
-              <option key={f.id} value={f.id}>
-                {'  '.repeat(depth)}
-                {f.name}
-              </option>
-            ))}
-          </select>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={t('note.moveTo')}
+                className="flex h-9 w-full items-center gap-2 rounded-md border bg-background px-3 text-left text-sm transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              >
+                {selectedFolder ? (
+                  <Folder className="size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <Globe className="size-4 shrink-0 text-muted-foreground" />
+                )}
+                <span className="min-w-0 flex-1 truncate">
+                  {selectedFolder ? selectedFolder.name : t('skills.scopeGlobal')}
+                </span>
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              className="max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto"
+            >
+              <DropdownMenuItem onSelect={() => setFolderId('')}>
+                <Globe />
+                <span className="flex-1">{t('skills.scopeGlobal')}</span>
+                <Check className={cn(folderId !== '' && 'invisible')} />
+              </DropdownMenuItem>
+              {writableFolders.map(({ folder: f, depth }) => (
+                <DropdownMenuItem
+                  key={f.id}
+                  onSelect={() => setFolderId(f.id)}
+                  style={{ paddingInlineStart: `${0.5 + depth}rem` }}
+                >
+                  <Folder />
+                  <span className="flex-1 truncate">{f.name}</span>
+                  <Check className={cn(folderId !== f.id && 'invisible')} />
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
               {t('window.close')}
@@ -372,9 +407,9 @@ export function SkillOutboxDialog({ open, onClose }: { open: boolean; onClose: (
 }
 
 /**
- * Connect a Fixnote folder to one or more IDE projects: copies a ready-to-paste `CLAUDE.md` /
- * `AGENTS.md` / `.cursorrules` snippet referencing the folder path (syncs across devices/team)
- * and keeps optional local project names/paths in device `kv`.
+ * Connect a Fixnote folder to local IDE projects: 1-click folder picker writes the universal
+ * `AGENTS.md` snippet, code-block style copy button, and live status chips showing which file
+ * wires the skills.
  */
 export function FolderProjectDialog({
   folder,
@@ -388,8 +423,8 @@ export function FolderProjectDialog({
   const folders = useFolders().data ?? []
   const [projects, setProjects] = useState<string[]>([])
   const [statuses, setStatuses] = useState<Record<string, ProjectLinkStatus>>({})
-  const [draft, setDraft] = useState('')
   const [picking, setPicking] = useState(false)
+  const [copied, setCopied] = useState(false)
 
   const pathLabel = useMemo(() => {
     if (!folder) return ''
@@ -399,8 +434,8 @@ export function FolderProjectDialog({
 
   useEffect(() => {
     if (!folder) return
-    setDraft('')
     setStatuses({})
+    setCopied(false)
     void kvStore(driver)
       .get(FOLDER_PROJECTS_KEY)
       .then((raw) => {
@@ -454,13 +489,6 @@ export function FolderProjectDialog({
     await kv.set(FOLDER_PROJECTS_KEY, JSON.stringify(map))
   }
 
-  const addProject = () => {
-    const clean = draft.trim()
-    if (!clean || projects.includes(clean)) return
-    setDraft('')
-    void saveProjects([...projects, clean])
-  }
-
   const snippet = `## Fixnote Skills\nBefore starting a task, call Fixnote MCP \`list_skills(folder: "${pathLabel}")\` and load any relevant skill with \`get_skill\`.`
 
   const pickProjectFolder = async () => {
@@ -484,18 +512,25 @@ export function FolderProjectDialog({
     }
   }
 
+  const copySnippet = () => {
+    void navigator.clipboard.writeText(snippet)
+    setCopied(true)
+    toast(t('skills.snippetCopied'))
+    setTimeout(() => setCopied(false), 1800)
+  }
+
   return (
     <Dialog open={folder !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-w-lg p-5" data-back-layer>
         <DialogTitle className="flex items-center gap-2 text-base font-semibold">
           <Plug className="size-4 text-brand" />
-          {t('skills.connectProject')} · {folder?.name}
+          {t('skills.connectProject')}
         </DialogTitle>
         <DialogDescription className="mt-1 text-sm text-muted-foreground">
           {t('skills.connectProjectHint')}
         </DialogDescription>
 
-        <div className="mt-4 space-y-4">
+        <div className="mt-4 space-y-3">
           {platform.linkProjectFolder ? (
             <Button
               variant="brand"
@@ -508,100 +543,78 @@ export function FolderProjectDialog({
               {t('skills.pickProjectFolder')}
             </Button>
           ) : null}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">
-                {t('skills.projectSnippet')}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 gap-1.5 px-2.5 text-xs"
-                onClick={() => {
-                  void navigator.clipboard.writeText(snippet)
-                  toast(t('skills.snippetCopied'))
-                }}
-              >
-                <Copy className="size-3.5" />
-                {t('skills.copySnippet')}
-              </Button>
-            </div>
+
+          <div className="relative">
             <pre
               data-selectable
-              className="overflow-x-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap"
+              className="overflow-x-auto rounded-lg border bg-muted/40 p-3 pr-10 font-mono text-xs leading-relaxed whitespace-pre-wrap"
             >
               {snippet}
             </pre>
+            <button
+              type="button"
+              onClick={copySnippet}
+              aria-label={t('skills.copySnippet')}
+              title={t('skills.copySnippet')}
+              className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-card hover:text-foreground"
+            >
+              {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+            </button>
           </div>
 
-          <div className="space-y-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              {t('skills.linkedProjects')}
-            </span>
-            <form
-              className="flex gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault()
-                addProject()
-              }}
-            >
-              <Input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={t('skills.projectPlaceholder')}
-                aria-label={t('skills.projectPlaceholder')}
-              />
-              <Button type="submit" size="sm" variant="outline" disabled={!draft.trim()}>
-                <Plus className="size-4" />
-                {t('skills.addProject')}
-              </Button>
-            </form>
-            {projects.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {projects.map((proj) => {
-                  const st = statuses[proj]
-                  const statusTitle = !st
-                    ? undefined
-                    : !st.exists
-                      ? t('skills.projectStatusMissing')
-                      : st.configured
-                        ? t('skills.projectStatusOk', { file: st.file ?? 'CLAUDE.md' })
-                        : t('skills.projectStatusNoSnippet')
-                  return (
-                    <span
-                      key={proj}
-                      title={statusTitle}
-                      className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-0.5 text-xs"
+          {projects.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {projects.map((proj) => {
+                const st = statuses[proj]
+                const statusTitle = !st
+                  ? undefined
+                  : !st.exists
+                    ? t('skills.projectStatusMissing')
+                    : st.configured
+                      ? t('skills.projectStatusOk', { file: st.file ?? 'AGENTS.md' })
+                      : t('skills.projectStatusNoSnippet')
+                const viaLabel = !st
+                  ? null
+                  : !st.exists
+                    ? t('skills.projectChipMissing')
+                    : st.configured
+                      ? (st.file ?? 'AGENTS.md')
+                      : t('skills.projectChipNoSnippet')
+                return (
+                  <span
+                    key={proj}
+                    title={statusTitle}
+                    className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs"
+                  >
+                    {st ? (
+                      <span
+                        role="img"
+                        aria-label={statusTitle}
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          !st.exists ? 'bg-destructive' : st.configured ? 'bg-success' : 'bg-brand',
+                        )}
+                      />
+                    ) : null}
+                    <span className="max-w-52 truncate font-mono">{proj}</span>
+                    {viaLabel ? (
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {viaLabel}
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void saveProjects(projects.filter((x) => x !== proj))}
+                      className="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                      aria-label={t('common.delete')}
                     >
-                      {st ? (
-                        <span
-                          role="img"
-                          aria-label={statusTitle}
-                          className={cn(
-                            'size-1.5 shrink-0 rounded-full',
-                            !st.exists
-                              ? 'bg-destructive'
-                              : st.configured
-                                ? 'bg-success'
-                                : 'bg-brand',
-                          )}
-                        />
-                      ) : null}
-                      <span className="max-w-64 truncate font-mono">{proj}</span>
-                      <button
-                        type="button"
-                        onClick={() => void saveProjects(projects.filter((x) => x !== proj))}
-                        className="rounded-full p-0.5 text-muted-foreground hover:text-foreground"
-                        aria-label={t('common.delete')}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </span>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>
@@ -609,9 +622,10 @@ export function FolderProjectDialog({
 }
 
 /**
- * Distinct header bar shown above the editor whenever the open note is an Agent Skill (`SKILL.md`).
- * Displays the SKILL badge, version, real folder-based scope, copyable `skill://` URI, inline
- * metadata editor, linter with 1-click auto-fix, revision history, and `SKILL.md` export.
+ * Distinct header & structured properties card shown above the editor whenever the open note is
+ * an Agent Skill (`SKILL.md`). Displays SKILL badge, version, iOS-style Active/Draft switch,
+ * structured properties (Description, Scope/Folder, 28d usage, URI), linter with 1-click Auto-fix,
+ * revision history, and `SKILL.md` export.
  */
 export function SkillHeader({
   note,
@@ -625,10 +639,11 @@ export function SkillHeader({
   /** Inside a combined Shared Skill + SkillHeader card: omit outer margin/border. */
   embedded?: boolean
   onConnectProject?: () => void
-  onUpdateContent: (content: string) => Promise<void>
+  onUpdateContent: (content: string, opts?: { replaceBody?: boolean }) => Promise<void>
 }) {
   const { t, i18n } = useTranslation()
   const { data: revisions = [] } = useSkillRevisions(note.skill ? note.id : null)
+  const { data: usage } = useSkillUsage(note.skill?.slug ?? null)
   const [restoring, setRestoring] = useState<string | null>(null)
   const [fixing, setFixing] = useState(false)
   const [editingMeta, setEditingMeta] = useState(false)
@@ -701,7 +716,7 @@ export function SkillHeader({
         folderId: note.folderId,
         fallbackName: note.title || 'Skill',
       })
-      await onUpdateContent(repaired)
+      await onUpdateContent(repaired, { replaceBody: true })
       toast(t('skills.fixed'))
     } finally {
       setFixing(false)
@@ -715,7 +730,8 @@ export function SkillHeader({
         embedded ? '' : 'mt-3 overflow-hidden rounded-xl border border-sidebar-border bg-card/80',
       )}
     >
-      <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
+      {/* Top toolbar row: SKILL badge, version, Active switch, History & Export */}
+      <div className="flex flex-wrap items-center gap-2.5 px-3.5 py-2.5">
         <span className="inline-flex items-center gap-1 rounded-md bg-brand/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-brand">
           <Blocks className="size-3" />
           SKILL
@@ -723,56 +739,40 @@ export function SkillHeader({
         <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
           v{skill.version}
         </span>
+
+        {/* Switch toggle for Active / Draft */}
         <button
           type="button"
+          role="switch"
+          aria-checked={!isDraft}
           disabled={note.readOnly || togglingStatus}
           onClick={() => void toggleStatus()}
           title={isDraft ? t('skills.statusDraftHint') : t('skills.statusActiveHint')}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
-            isDraft
-              ? 'border-border bg-muted/60 text-muted-foreground hover:bg-accent hover:text-foreground'
-              : 'border-success/30 bg-success/10 text-success hover:bg-success/15',
-            note.readOnly && 'cursor-default opacity-80',
+            'inline-flex items-center gap-2 rounded-md px-1 py-0.5 text-xs transition-colors',
+            note.readOnly ? 'cursor-default opacity-75' : 'cursor-pointer hover:text-foreground',
           )}
         >
           <span
-            className={cn(
-              'size-1.5 rounded-full',
-              isDraft ? 'bg-muted-foreground/60' : 'bg-success',
-            )}
-          />
-          {isDraft ? t('skills.statusDraft') : t('skills.statusActive')}
-        </button>
-        {note.folderId && folderName ? (
-          <button
-            type="button"
-            onClick={onConnectProject}
-            className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-            title={t('skills.connectProject')}
+            className={cn('font-medium', isDraft ? 'text-muted-foreground' : 'text-foreground')}
           >
-            <Folder className="size-3" />
-            <span className="max-w-32 truncate">{folderName}</span>
-            {onConnectProject ? <Plug className="size-2.5 opacity-70" /> : null}
-          </button>
-        ) : (
-          <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-            <Globe className="size-3" />
-            {t('skills.scopeGlobal')}
+            {isDraft ? t('skills.statusDraft') : t('skills.statusActive')}
           </span>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard.writeText(uri)
-            toast(t('skills.uriCopied'))
-          }}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-          title={uri}
-        >
-          <span className="max-w-44 truncate">{uri}</span>
-          <Copy className="size-3 shrink-0" />
+          <span
+            className={cn(
+              'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors duration-150',
+              isDraft ? 'bg-muted-foreground/30' : 'bg-brand',
+            )}
+          >
+            <span
+              className={cn(
+                'inline-block size-3 rounded-full bg-white shadow-xs transition-transform duration-150',
+                isDraft ? 'translate-x-0.5' : 'translate-x-3.5',
+              )}
+            />
+          </span>
         </button>
+
         <div className="ml-auto flex items-center gap-1">
           {!note.readOnly ? (
             <Button
@@ -818,7 +818,7 @@ export function SkillHeader({
                           onClick={async () => {
                             setRestoring(rev.id)
                             try {
-                              await onUpdateContent(rev.content)
+                              await onUpdateContent(rev.content, { replaceBody: true })
                               toast(t('skills.restored', { version: rev.version }))
                             } finally {
                               setRestoring(null)
@@ -847,7 +847,86 @@ export function SkillHeader({
         </div>
       </div>
 
-      {editingMeta && !note.readOnly ? (
+      {/* Structured Skill properties (Notion-style technical metadata table) */}
+      {!editingMeta ? (
+        <div className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 border-t border-border/60 bg-muted/15 px-3.5 py-2.5 text-xs">
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <FileText className="size-3 shrink-0" />
+            {t('skills.propDescription')}
+          </span>
+          {note.readOnly ? (
+            <span className="min-w-0 truncate text-foreground">
+              {skill.description || t('skills.propEmpty')}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={openMetaEditor}
+              className="min-w-0 truncate text-left text-foreground hover:underline"
+            >
+              {skill.description || (
+                <span className="text-muted-foreground">{t('skills.addDescription')}</span>
+              )}
+            </button>
+          )}
+
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            {note.folderId ? (
+              <Folder className="size-3 shrink-0" />
+            ) : (
+              <Globe className="size-3 shrink-0" />
+            )}
+            {t('skills.propScope')}
+          </span>
+          <div className="flex min-w-0 items-center gap-2">
+            {note.folderId && folderName ? (
+              <button
+                type="button"
+                onClick={onConnectProject}
+                className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground transition-colors hover:bg-accent"
+                title={t('skills.connectProject')}
+              >
+                <span className="max-w-44 truncate">{folderName}</span>
+                {onConnectProject ? <Plug className="size-2.5 text-brand" /> : null}
+              </button>
+            ) : (
+              <span className="text-foreground">{t('skills.scopeGlobal')}</span>
+            )}
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <BarChart3 className="size-3 shrink-0" />
+            {t('skills.propUsage')}
+          </span>
+          <span
+            className="text-muted-foreground tabular-nums"
+            title={
+              usage?.lastUsedAt
+                ? formatRelative(usage.lastUsedAt, i18n.resolvedLanguage)
+                : undefined
+            }
+          >
+            {t('skills.usageCount', { count: usage?.count ?? 0 })}
+          </span>
+
+          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+            <Link2 className="size-3 shrink-0" />
+            URI
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(uri)
+              toast(t('skills.uriCopied'))
+            }}
+            className="inline-flex w-fit max-w-full items-center gap-1.5 rounded font-mono text-[11px] text-muted-foreground hover:text-foreground"
+            title={uri}
+          >
+            <span className="truncate">{uri}</span>
+            <Copy className="size-3 shrink-0" />
+          </button>
+        </div>
+      ) : (
         <form
           className="flex flex-wrap items-center gap-2 border-t border-border/60 bg-muted/20 px-3.5 py-2.5"
           onSubmit={(e) => {
@@ -871,7 +950,7 @@ export function SkillHeader({
             {t('links.add')}
           </Button>
         </form>
-      ) : null}
+      )}
 
       {issues.length > 0 && !note.readOnly ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border/60 bg-brand/5 px-3.5 py-2">

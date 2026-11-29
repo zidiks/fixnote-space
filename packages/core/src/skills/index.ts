@@ -217,6 +217,21 @@ export function lintSkill(markdown: string): SkillIssue[] {
 }
 
 /**
+ * Strips any accidental frontmatter block that a WYSIWYG editor mangled into a heading or
+ * paragraph (e.g. `## name: ...\nslug: ...\nfixnote: skill`) from the top of a skill body.
+ */
+export function stripMangledFrontmatter(body: string): string {
+  const normalized = body.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+  return normalized
+    .replace(/^---+\s*\n(?:[\s\S]*?\n)?---+\s*\n+/, '')
+    .replace(
+      /^(?:#{1,3}\s*)?(?:name|slug|description|version|scope|status|fixnote)\s*:[\s\S]*?fixnote\s*:\s*skill[^\n]*\n*/i,
+      '',
+    )
+    .replace(/^\n+/, '')
+}
+
+/**
  * Repairs a broken or incomplete Skill note while preserving the user's instruction text:
  * rebuilds canonical YAML frontmatter, derives name from the first `# Heading` if missing,
  * and cleans up stray frontmatter artifacts if an editor mangled `---`.
@@ -230,14 +245,9 @@ export function repairSkill(
   let body: string
   if (existing) {
     meta = { ...existing.meta }
-    body = existing.body
+    body = stripMangledFrontmatter(existing.body)
   } else {
-    const cleaned = markdown
-      .replace(/^\uFEFF/, '')
-      .replace(/\r\n/g, '\n')
-      .replace(/^---+\s*\n(?:[\s\S]*?\n)?---+\s*\n?/, '')
-      .replace(/^#{1,3}\s*fixnote:\s*skill[\s\S]*?(?=\n#\s|\n\n|$)/i, '')
-      .trim()
+    const cleaned = stripMangledFrontmatter(markdown).trim()
     const imported = parseImportedSkill(cleaned, opts.fallbackName || 'Skill')
     meta = imported.meta
     body = imported.body
@@ -532,6 +542,30 @@ export class SkillStore {
       mimeType: 'text/markdown',
       text: row.content,
       sha256: await sha256Hex(row.content),
+    }
+  }
+
+  /** Records one MCP read/use of a skill for 28-day usage analytics. */
+  async recordUsage(slug: string, client = ''): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO skill_usage (id, slug, client, used_at) VALUES (?, ?, ?, ?)`,
+      [crypto.randomUUID(), slugifySkill(slug), client.slice(0, 120), this.now()],
+    )
+  }
+
+  /** Returns 28-day (or custom window) usage count and last used timestamp for one skill. */
+  async usageForSlug(
+    slug: string,
+    days = 28,
+  ): Promise<{ count: number; lastUsedAt: number | null }> {
+    const since = this.now() - days * 86_400_000
+    const [row] = await this.db.query<{ cnt: number; last_at: number | null }>(
+      `SELECT count(*) AS cnt, max(used_at) AS last_at FROM skill_usage WHERE slug = ? AND used_at >= ?`,
+      [slugifySkill(slug), since],
+    )
+    return {
+      count: Number(row?.cnt ?? 0),
+      lastUsedAt: row?.last_at === null || row?.last_at === undefined ? null : Number(row.last_at),
     }
   }
 }

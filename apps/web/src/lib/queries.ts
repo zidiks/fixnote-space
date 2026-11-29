@@ -118,6 +118,16 @@ export function usePendingSkillProposalCount() {
   })
 }
 
+/** 28-day MCP usage stats for a skill (reads via get_skill / resources/read). */
+export function useSkillUsage(slug: string | null) {
+  const { driver } = useDb()
+  return useQuery({
+    queryKey: [...keys.notes, 'skill-usage', slug],
+    queryFn: () => new SkillStore(driver).usageForSlug(slug as string, 28),
+    enabled: Boolean(slug),
+  })
+}
+
 /** Version history snapshots for a Skill note. */
 export function useSkillRevisions(noteId: string | null) {
   const { driver } = useDb()

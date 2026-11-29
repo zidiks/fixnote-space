@@ -48,6 +48,7 @@ export async function forgetLocalNotes(db: SqlDriver, blobs: BlobStore): Promise
       'note_comments',
       'skill_revisions',
       'skill_proposals',
+      'skill_usage',
     ])
       await tx.execute(`DELETE FROM ${table}`)
     await tx.execute(

@@ -331,6 +331,16 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX skill_proposals_status ON skill_proposals(status, created_at DESC);
   `,
+  // 23: Local 28-day usage analytics for Agent Skills (reads via MCP).
+  `
+  CREATE TABLE skill_usage (
+    id      TEXT PRIMARY KEY,
+    slug    TEXT NOT NULL,
+    client  TEXT NOT NULL DEFAULT '',
+    used_at INTEGER NOT NULL
+  );
+  CREATE INDEX skill_usage_slug_at ON skill_usage(slug, used_at DESC);
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

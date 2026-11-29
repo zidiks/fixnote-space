@@ -96,6 +96,8 @@ export interface NoteEditorHandle {
    * under the pointer, or at the end when the drop was not over the text.
    */
   insertDropped(markdown: string, at: { x: number; y: number } | null): void
+  /** Replaces the editor document body (both solo and live Yjs) without triggering extra saves. */
+  replaceBody(markdown: string): void
 }
 
 import { AttachmentViewerDialog, type AttachmentViewerTarget } from './AttachmentViewerDialog'
@@ -994,6 +996,30 @@ export function NoteEditor({
       openAi: (target, action) => openAi.current(target, action),
       toggleComments: () => toggleCommentsRef.current(),
       attachFiles: () => anyFileInput.current?.click(),
+      replaceBody: (markdown) => {
+        const e = editorRef.current
+        if (!e || e.isDestroyed) return
+        const parsed = e.markdown?.parse(markdown)
+        if (!parsed) return
+        const next = e.schema.nodeFromJSON(parsed)
+        const lv = liveRef.current
+        aiApplying.current = true
+        try {
+          if (lv) {
+            lv.session.doc.transact(() => {
+              updateYFragment(lv.session.doc, lv.session.doc.getXmlFragment(LIVE_FIELD), next, {
+                mapping: new Map(),
+                isOMark: new Map(),
+              })
+            }, 'skill')
+          } else {
+            e.commands.setContent(parsed, { emitUpdate: false })
+          }
+          base.current = markdown
+        } finally {
+          aiApplying.current = false
+        }
+      },
       insertDropped: (markdown, at) => {
         setDropLineY(null)
         const e = editorRef.current

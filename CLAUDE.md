@@ -339,3 +339,6 @@ pnpm --filter @fixnote/web build
 pnpm --filter @fixnote/landing build
 (cd apps/desktop/src-tauri && cargo clippy --all-targets -- -D warnings)
 ```
+
+## Fixnote Skills
+Before starting a task, call Fixnote MCP `list_skills(folder: "FixNote")` and load any relevant skill with `get_skill`.

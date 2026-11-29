@@ -21,9 +21,9 @@ pub struct LinkedProjectResult {
 }
 
 const RULE_FILES: &[&str] = &[
-    "CLAUDE.md",
     "AGENTS.md",
     ".cursorrules",
+    "CLAUDE.md",
     ".cursor/rules/fixnote.mdc",
     ".github/copilot-instructions.md",
 ];
@@ -61,8 +61,7 @@ pub fn check_project_link(path: String) -> ProjectLinkStatus {
 }
 
 /// Opens a native folder picker for a local project directory, then idempotently appends the
-/// Fixnote Skills snippet to the first existing agent rules file (`CLAUDE.md`, `AGENTS.md`,
-/// `.cursorrules`) or creates `AGENTS.md` if none exists.
+/// Fixnote Skills snippet to universal `AGENTS.md` (creating it if needed).
 #[tauri::command]
 pub async fn link_project_folder(
     app: tauri::AppHandle,
@@ -74,28 +73,18 @@ pub async fn link_project_folder(
     let dir = picked.into_path().map_err(|e| e.to_string())?;
     let path_str = dir.to_string_lossy().into_owned();
 
-    // If any rules file already mentions Fixnote skills, keep it untouched.
-    for rel in RULE_FILES {
-        let candidate = dir.join(rel);
-        if let Ok(text) = std::fs::read_to_string(&candidate) {
-            let lower = text.to_lowercase();
-            if lower.contains("list_skills") || lower.contains("fixnote skills") {
-                return Ok(Some(LinkedProjectResult {
-                    path: path_str,
-                    file: (*rel).to_string(),
-                    added: false,
-                }));
-            }
-        }
-    }
-
-    // Otherwise append to the first existing rules file, or create AGENTS.md.
-    let target_rel = ["CLAUDE.md", "AGENTS.md", ".cursorrules"]
-        .into_iter()
-        .find(|rel| dir.join(rel).is_file())
-        .unwrap_or("AGENTS.md");
+    let target_rel = "AGENTS.md";
     let target_path = dir.join(target_rel);
     let existing = std::fs::read_to_string(&target_path).unwrap_or_default();
+    let lower = existing.to_lowercase();
+    if lower.contains("list_skills") || lower.contains("fixnote skills") {
+        return Ok(Some(LinkedProjectResult {
+            path: path_str,
+            file: target_rel.to_string(),
+            added: false,
+        }));
+    }
+
     let trimmed = existing.trim_end();
     let next = if trimmed.is_empty() {
         format!("{}\n", snippet.trim())

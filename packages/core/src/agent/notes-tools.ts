@@ -662,7 +662,13 @@ export class NoteTools {
   ): Promise<{ uri: string; mimeType: string; text: string; sha256: string } | null> {
     await this.need('read')
     const reach = await this.reach()
-    return new SkillStore(this.db).readResource(uri, { scope: reach.scope })
+    const store = new SkillStore(this.db)
+    const res = await store.readResource(uri, { scope: reach.scope })
+    if (res) {
+      const slug = res.uri.replace(/^skill:\/\//, '').split('/')[0]
+      if (slug) await store.recordUsage(slug, this.opts.provider()).catch(() => undefined)
+    }
+    return res
   }
 
   /** Fallback tool `list_skills` for MCP clients without native SEP-2640 support. */
