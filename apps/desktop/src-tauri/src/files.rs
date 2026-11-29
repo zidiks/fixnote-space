@@ -2,7 +2,7 @@
 
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use tauri::ipc::{InvokeBody, Request};
 use tauri_plugin_dialog::DialogExt;
@@ -74,8 +74,16 @@ pub fn check_project_link(path: String) -> ProjectLinkStatus {
     }
 }
 
+#[derive(Serialize, Deserialize, Default)]
+struct ManagedSkillsManifest {
+    #[serde(default)]
+    folders: BTreeMap<String, Vec<String>>,
+}
+
 /// Opens a native folder picker for a local project directory, then idempotently appends the
 /// Fixnote Skills snippet to universal `AGENTS.md` (creating it if needed).
+/// Supports linking multiple Fixnote folders (e.g. Company Standards + Project folder) into the
+/// same `AGENTS.md` without duplicating the `## Fixnote Skills` heading.
 #[tauri::command]
 pub async fn link_project_folder(
     app: tauri::AppHandle,
@@ -90,8 +98,15 @@ pub async fn link_project_folder(
     let target_rel = "AGENTS.md";
     let target_path = dir.join(target_rel);
     let existing = std::fs::read_to_string(&target_path).unwrap_or_default();
-    let lower = existing.to_lowercase();
-    if lower.contains("list_skills") || lower.contains("fixnote skills") {
+    let snippet_trimmed = snippet.trim();
+    // Extract the instruction body line (without the `## Fixnote Skills` heading) for per-folder dedup.
+    let body_line = snippet_trimmed
+        .lines()
+        .find(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .map(str::trim)
+        .unwrap_or(snippet_trimmed);
+
+    if existing.contains(snippet_trimmed) || existing.contains(body_line) {
         return Ok(Some(LinkedProjectResult {
             path: path_str,
             file: target_rel.to_string(),
@@ -100,10 +115,14 @@ pub async fn link_project_folder(
     }
 
     let trimmed = existing.trim_end();
+    let has_heading = trimmed.to_lowercase().contains("## fixnote skills");
     let next = if trimmed.is_empty() {
-        format!("{}\n", snippet.trim())
+        format!("{}\n", snippet_trimmed)
+    } else if has_heading {
+        // Already linked to another Fixnote folder: append just the new folder's instruction line.
+        format!("{}\n{}\n", trimmed, body_line)
     } else {
-        format!("{}\n\n{}\n", trimmed, snippet.trim())
+        format!("{}\n\n{}\n", trimmed, snippet_trimmed)
     };
     std::fs::write(&target_path, next).map_err(|e| e.to_string())?;
 
@@ -116,11 +135,13 @@ pub async fn link_project_folder(
 
 /// Syncs active Fixnote skills of a folder into `<project>/.agents/skills/<slug>/SKILL.md` so
 /// IDEs (Antigravity, Cursor, Codex, etc.) show them natively in their Customize / Skills UI.
-/// Only touches slugs recorded in `.fixnote-managed.json` (never deletes user-authored skills),
-/// and adds `.agents/skills/` to `.git/info/exclude` when inside a git repo.
+/// Tracks managed slugs per `folder_id` in `.fixnote-managed.json` so multiple Fixnote folders
+/// (e.g. Company Standards + Project folder) can safely sync into the same project without
+/// clobbering each other or deleting user-authored skills.
 #[tauri::command]
 pub fn sync_project_skills(
     path: String,
+    folder_id: String,
     skills: Vec<ProjectSkillFile>,
 ) -> Result<SyncProjectSkillsResult, String> {
     let dir = Path::new(path.trim());
@@ -130,12 +151,39 @@ pub fn sync_project_skills(
     let skills_root = dir.join(".agents").join("skills");
     std::fs::create_dir_all(&skills_root).map_err(|e| e.to_string())?;
 
+    let folder_key = if folder_id.trim().is_empty() {
+        "default".to_string()
+    } else {
+        folder_id.trim().to_string()
+    };
+
     let manifest_path = skills_root.join(".fixnote-managed.json");
-    let prev_managed: HashSet<String> = std::fs::read_to_string(&manifest_path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+    let mut manifest: ManagedSkillsManifest = match std::fs::read_to_string(&manifest_path) {
+        Ok(raw) => serde_json::from_str::<ManagedSkillsManifest>(&raw).unwrap_or_else(|_| {
+            // Backwards-compatible migration from flat `["slug1", "slug2"]` array.
+            let legacy = serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default();
+            let mut folders = BTreeMap::new();
+            if !legacy.is_empty() {
+                folders.insert(folder_key.clone(), legacy);
+            }
+            ManagedSkillsManifest { folders }
+        }),
+        Err(_) => ManagedSkillsManifest::default(),
+    };
+
+    let prev_managed: HashSet<String> = manifest
+        .folders
+        .get(&folder_key)
+        .cloned()
         .unwrap_or_default()
         .into_iter()
+        .collect();
+
+    let other_folders_slugs: HashSet<String> = manifest
+        .folders
+        .iter()
+        .filter(|(k, _)| *k != &folder_key)
+        .flat_map(|(_, slugs)| slugs.iter().cloned())
         .collect();
 
     let mut next_managed: Vec<String> = Vec::new();
@@ -167,7 +215,7 @@ pub fn sync_project_skills(
 
     let mut removed: Vec<String> = Vec::new();
     for old_slug in prev_managed {
-        if !next_set.contains(&old_slug) {
+        if !next_set.contains(&old_slug) && !other_folders_slugs.contains(&old_slug) {
             let old_dir = skills_root.join(&old_slug);
             if old_dir.is_dir() {
                 let _ = std::fs::remove_dir_all(&old_dir);
@@ -176,8 +224,15 @@ pub fn sync_project_skills(
         }
     }
 
-    if !written.is_empty() || !removed.is_empty() || !manifest_path.is_file() {
-        let json = serde_json::to_string_pretty(&next_managed).map_err(|e| e.to_string())?;
+    let prev_vec = manifest.folders.get(&folder_key).cloned().unwrap_or_default();
+    if next_managed.is_empty() {
+        manifest.folders.remove(&folder_key);
+    } else {
+        manifest.folders.insert(folder_key, next_managed.clone());
+    }
+
+    if !written.is_empty() || !removed.is_empty() || prev_vec != next_managed || !manifest_path.is_file() {
+        let json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
         std::fs::write(&manifest_path, json).map_err(|e| e.to_string())?;
     }
 

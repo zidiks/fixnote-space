@@ -572,7 +572,7 @@ const es: LocaleResource = {
     newSkillHint: 'Instrucciones SKILL.md reutilizables para agentes de IA.',
     namePlaceholder: 'Nombre del skill',
     descriptionPlaceholder: 'Cuándo deben usar este skill los agentes',
-    scopeGlobal: 'Global',
+    scopeGlobal: 'Personal',
     scopeFolder: 'Carpeta',
     create: 'Crear skill',
     empty:

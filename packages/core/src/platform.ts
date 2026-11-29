@@ -350,6 +350,7 @@ export interface Platform {
   /** Desktop only: syncs active folder skills into `<project>/.agents/skills/<slug>/SKILL.md`. */
   readonly syncProjectSkills?: (
     path: string,
+    folderId: string,
     skills: ProjectSkillFile[],
   ) => Promise<SyncProjectSkillsResult>
 }

@@ -73,7 +73,7 @@ export async function syncLinkedProjectsForFolder(
 
   for (const projPath of paths) {
     try {
-      const res = await syncFn(projPath, files)
+      const res = await syncFn(projPath, folderId, files)
       const changed = res.written.length + res.removed.length
       if (changed > 0) {
         const name = projPath.split(/[/\\]/).filter(Boolean).pop() || projPath

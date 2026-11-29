@@ -571,7 +571,7 @@ const ru: LocaleResource = {
     newSkillHint: 'Инструкции SKILL.md для AI-агентов.',
     namePlaceholder: 'Название скилла',
     descriptionPlaceholder: 'Когда агентам применять этот скилл',
-    scopeGlobal: 'Глобальный',
+    scopeGlobal: 'Персональный',
     scopeFolder: 'Папка',
     create: 'Создать скилл',
     empty:

@@ -570,7 +570,7 @@ const en = {
     newSkillHint: 'Reusable SKILL.md instructions for AI agents.',
     namePlaceholder: 'Skill name',
     descriptionPlaceholder: 'When agents should use this skill',
-    scopeGlobal: 'Global',
+    scopeGlobal: 'Personal',
     scopeFolder: 'Folder',
     create: 'Create skill',
     empty:
