@@ -224,14 +224,22 @@ pub fn sync_project_skills(
         }
     }
 
-    let prev_vec = manifest.folders.get(&folder_key).cloned().unwrap_or_default();
+    let prev_vec = manifest
+        .folders
+        .get(&folder_key)
+        .cloned()
+        .unwrap_or_default();
     if next_managed.is_empty() {
         manifest.folders.remove(&folder_key);
     } else {
         manifest.folders.insert(folder_key, next_managed.clone());
     }
 
-    if !written.is_empty() || !removed.is_empty() || prev_vec != next_managed || !manifest_path.is_file() {
+    if !written.is_empty()
+        || !removed.is_empty()
+        || prev_vec != next_managed
+        || !manifest_path.is_file()
+    {
         let json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
         std::fs::write(&manifest_path, json).map_err(|e| e.to_string())?;
     }
