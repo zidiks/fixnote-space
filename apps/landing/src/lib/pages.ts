@@ -59,7 +59,14 @@ export async function getComparisons(lang: Lang): Promise<{ rival: Rival; entry:
  */
 export const linkPath = (lang: Lang, path: string): string => {
   const clean = path.startsWith('/') ? path : `/${path}`
-  return lang === 'ru' && !RU_PAGES.has(clean) ? clean : localePath(lang, clean)
+  if (lang !== 'ru') return localePath(lang, clean)
+
+  // An anchor or query is not part of the page identity: '/#pricing' is the Russian home page with
+  // that anchor, not a missing page. Looking it up whole sent the header links to English.
+  const cut = clean.search(/[?#]/)
+  const pathname = cut === -1 ? clean : clean.slice(0, cut)
+  if (!RU_PAGES.has(pathname)) return clean
+  return `${localePath('ru', pathname)}${cut === -1 ? '' : clean.slice(cut)}`
 }
 
 /**

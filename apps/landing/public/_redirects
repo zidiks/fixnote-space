@@ -1,26 +1,26 @@
-# The public site is English and Spanish; retired Russian URLs lead to English.
+# Russian is a full locale now: never add /ru, /ru/ or /ru/* catch-alls here — Cloudflare
+# applies these rules before serving the built pages, so such a rule would send every Russian
+# page to English. Old Russian blog addresses below point at their new Russian equivalents.
 /sitemap.xml /sitemap-index.xml 301
-/ru/blog/assistent-kotoryj-menyaet-zametki/ /blog/ai-assistant-for-notes/ 301
-/ru/blog/claude-i-cursor-chitayut-zametki/ /blog/mcp-server-for-notes/ 301
-/ru/blog/diktovka-bez-interneta/ /blog/offline-speech-to-text-dictation/ 301
-/ru/blog/fixnote-bez-interneta/ /blog/offline-notes-app/ 301
-/ru/blog/fraza-vosstanovleniya/ /blog/recovery-phrase/ 301
-/ru/blog/goryachie-klavishi/ /blog/fixnote-keyboard-shortcuts/ 301
-/ru/blog/itogi-vstrechi-na-kompyutere/ /blog/call-transcription-and-summary/ 301
-/ru/blog/kak-vesti-zametki-chtoby-nahodit/ /blog/how-to-take-notes-you-can-find/ 301
-/ru/blog/kakuyu-model-vybrat-dlya-assistenta/ /blog/which-ai-model-for-fixnote-assistant/ 301
-/ru/blog/luchshie-prilozheniya-dlya-zametok-s-ii/ /blog/best-ai-note-taking-apps/ 301
-/ru/blog/navesti-poryadok/ /blog/tidy-up-notes-with-ai/ 301
-/ru/blog/obshchie-zametki-i-papki/ /blog/shared-notes-and-folders/ 301
-/ru/blog/pereezd-iz-notion-bear-obsidian/ /blog/move-notes-from-notion-obsidian-bear/ 301
-/ru/blog/poisk-po-zametkam-na-treh-yazykah/ /blog/searching-notes-in-three-languages/ 301
-/ru/blog/skvoznoe-shifrovanie-zametok/ /blog/end-to-end-encrypted-notes/ 301
-/ru/blog/ssylka-na-zametku/ /blog/share-a-note-by-link/ 301
-/ru/blog/tekst-s-kartinok/ /blog/search-text-in-images/ 301
-/ru/blog/zametka-dnya-i-povtoryayushchiesya-zadachi/ /blog/daily-note-and-recurring-tasks/ 301
-/ru/blog/zametki-iz-telegram/ /blog/save-telegram-messages-to-notes/ 301
-/ru / 301
-/ru/ / 301
+/ru/blog/assistent-kotoryj-menyaet-zametki/ /ru/blog/ai-assistant-for-notes/ 301
+/ru/blog/claude-i-cursor-chitayut-zametki/ /ru/blog/mcp-server-for-notes/ 301
+/ru/blog/diktovka-bez-interneta/ /ru/blog/offline-speech-to-text-dictation/ 301
+/ru/blog/fixnote-bez-interneta/ /ru/blog/offline-notes-app/ 301
+/ru/blog/fraza-vosstanovleniya/ /ru/blog/recovery-phrase/ 301
+/ru/blog/goryachie-klavishi/ /ru/blog/fixnote-keyboard-shortcuts/ 301
+/ru/blog/itogi-vstrechi-na-kompyutere/ /ru/blog/call-transcription-and-summary/ 301
+/ru/blog/kak-vesti-zametki-chtoby-nahodit/ /ru/blog/how-to-take-notes-you-can-find/ 301
+/ru/blog/kakuyu-model-vybrat-dlya-assistenta/ /ru/blog/which-ai-model-for-fixnote-assistant/ 301
+/ru/blog/luchshie-prilozheniya-dlya-zametok-s-ii/ /ru/blog/best-ai-note-taking-apps/ 301
+/ru/blog/navesti-poryadok/ /ru/blog/tidy-up-notes-with-ai/ 301
+/ru/blog/obshchie-zametki-i-papki/ /ru/blog/shared-notes-and-folders/ 301
+/ru/blog/pereezd-iz-notion-bear-obsidian/ /ru/blog/move-notes-from-notion-obsidian-bear/ 301
+/ru/blog/poisk-po-zametkam-na-treh-yazykah/ /ru/blog/searching-notes-in-three-languages/ 301
+/ru/blog/skvoznoe-shifrovanie-zametok/ /ru/blog/end-to-end-encrypted-notes/ 301
+/ru/blog/ssylka-na-zametku/ /ru/blog/share-a-note-by-link/ 301
+/ru/blog/tekst-s-kartinok/ /ru/blog/search-text-in-images/ 301
+/ru/blog/zametka-dnya-i-povtoryayushchiesya-zadachi/ /ru/blog/daily-note-and-recurring-tasks/ 301
+/ru/blog/zametki-iz-telegram/ /ru/blog/save-telegram-messages-to-notes/ 301
 
 # Download links on the site stay on fixnote.space; the files are published with each release.
 /download/windows   https://github.com/zidiks/fixnote-space/releases/latest/download/FixNote-Windows-x64-setup.exe   302
@@ -32,4 +32,3 @@
 /en     /       301
 /en/*   /:splat 301
 
-/ru/* /:splat 301
