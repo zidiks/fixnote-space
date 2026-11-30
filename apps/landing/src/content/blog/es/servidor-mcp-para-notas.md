@@ -1,5 +1,6 @@
 ---
 title: 'Cómo conectar tus notas a Claude, ChatGPT, Cursor y Codex con MCP'
+metaTitle: 'Conectar tus notas a Claude, ChatGPT, Cursor y Codex'
 description: 'Cómo conectar tus notas de Fixnote a Claude Desktop, Claude Code, Cursor, Codex, ChatGPT y claude.ai mediante MCP local o remoto, elegir permisos y limitar carpetas.'
 date: 2026-10-03
 updated: 2026-11-29

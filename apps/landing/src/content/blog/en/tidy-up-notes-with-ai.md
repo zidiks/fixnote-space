@@ -1,5 +1,6 @@
 ---
 title: 'How to tidy up your notes with AI: folders and titles in Fixnote'
+metaTitle: 'Tidy up notes with AI: folders and titles in Fixnote'
 description: 'How Tidy up in Fixnote suggests folders, titles and duplicates to merge, what the model sees, and how to accept, reject or undo every single change.'
 date: 2026-09-30
 translationKey: tidy

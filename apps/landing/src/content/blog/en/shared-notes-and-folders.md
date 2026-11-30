@@ -1,5 +1,6 @@
 ---
 title: 'How to share notes and folders in Fixnote: roles and encryption'
+metaTitle: 'Share notes and folders: roles and encryption in Fixnote'
 description: 'How to invite someone to a Fixnote note or folder, how edit and view access differ, how live edits show up, and what the server knows without seeing the text.'
 date: 2026-10-04
 updated: 2026-10-11

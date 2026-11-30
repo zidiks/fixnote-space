@@ -1,5 +1,6 @@
 ---
 title: 'Frase de recuperación de 12 palabras: cómo guarda Fixnote tu clave'
+metaTitle: 'Frase de recuperación de 12 palabras: cómo guardar la clave'
 description: 'Por qué Fixnote te muestra 12 palabras, dónde volver a verlas, cómo añadir un dispositivo nuevo sin la frase y qué pasa con tus notas si la pierdes.'
 date: 2026-09-28
 translationKey: recovery-phrase

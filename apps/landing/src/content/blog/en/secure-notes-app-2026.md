@@ -1,6 +1,7 @@
 ---
 title: 'How notes leaked in 2026, and what a secure notes app should do about it'
-description: 'Six real 2026 incidents, from Notion’s AI vendor breach to Obsidian plugin malware, what each means for your notes, and what to check before you trust a private notes app.'
+metaTitle: 'Notes leaked in 2026: what a secure notes app must do'
+description: 'Six 2026 incidents, from Notion’s AI vendor breach to Obsidian plugin malware: what each means for your notes and what to check before trusting a notes app.'
 date: 2026-11-19
 translationKey: security-2026
 faq:

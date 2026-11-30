@@ -1,5 +1,6 @@
 ---
 title: "Cómo crear, actualizar y cerrar el enlace de una nota en Fixnote"
+metaTitle: 'Compartir una nota por enlace: crear, actualizar y cerrar'
 description: "Enlaces de solo lectura en Fixnote: cómo crearlos y actualizarlos, por qué la clave va después del # y el servidor no ve el texto, y cómo dejar de compartir."
 date: 2026-09-29
 updated: 2026-10-11

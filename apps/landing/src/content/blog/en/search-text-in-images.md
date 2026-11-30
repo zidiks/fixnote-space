@@ -1,5 +1,6 @@
 ---
 title: "Search the text in images and screenshots: OCR on device in Fixnote"
+metaTitle: 'Search text in images and PDFs: OCR on device | Fixnote'
 description: "Fixnote reads the text in screenshots, photos and receipts on your device, so search finds an image by the words in it. How it works and where it struggles."
 date: 2026-10-02
 translationKey: ocr

@@ -1,5 +1,6 @@
 ---
 title: 'How to transcribe a Zoom or Meet call on your computer'
+metaTitle: 'Transcribe a Zoom or Meet call on your computer | Fixnote'
 description: 'Record a Zoom, Meet or Telegram call and get a note with a summary, decisions and tasks. Transcription runs on your computer and no audio is kept.'
 date: 2026-10-09
 updated: 2026-10-11

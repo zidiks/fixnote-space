@@ -10,6 +10,8 @@ const blog = defineCollection({
   loader: glob({ pattern: '*/*.md', base: './src/content/blog' }),
   schema: z.object({
     title: z.string(),
+    /** The <title> when the headline is too long for a search result (55-60 chars). */
+    metaTitle: z.string().optional(),
     description: z.string(),
     date: z.coerce.date(),
     updated: z.coerce.date().optional(),

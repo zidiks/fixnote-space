@@ -68,7 +68,9 @@ const jsonLd = [
   ]),
   ...(post.data.faq.length ? [faqPage(post.data.faq)] : []),
 ]
-const title = post.data.title.includes('Fixnote') ? post.data.title : `${post.data.title} · Fixnote`
+const title =
+  post.data.metaTitle ??
+  (post.data.title.includes('Fixnote') ? post.data.title : `${post.data.title} · Fixnote`)
 ---
 
 <Base

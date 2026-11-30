@@ -1,6 +1,7 @@
 ---
 title: 'Cómo se filtraron notas en 2026 y qué debería hacer una app de notas segura'
-description: 'Seis casos reales de 2026, de la brecha en el proveedor de IA de Notion al malware en un plugin de Obsidian: qué significa cada uno para tus notas y qué revisar antes de confiar en una app de notas privada.'
+metaTitle: 'Cómo se filtraron notas en 2026: qué revisar en una app'
+description: 'Seis casos de 2026, de la brecha de IA en Notion al malware de un plugin de Obsidian: qué significa cada uno y qué revisar antes de confiar en una app de notas.'
 date: 2026-11-19
 translationKey: security-2026
 faq:

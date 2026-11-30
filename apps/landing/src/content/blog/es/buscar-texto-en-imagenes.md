@@ -1,5 +1,6 @@
 ---
 title: "Buscar el texto de imágenes y capturas con Fixnote: OCR local"
+metaTitle: 'Buscar texto en imágenes y capturas: OCR local en Fixnote'
 description: "Fixnote lee el texto de capturas, fotos y tiques en tu dispositivo, y la búsqueda encuentra la imagen por las palabras que tiene. Cómo funciona y qué lee peor."
 date: 2026-10-02
 translationKey: ocr

@@ -1,5 +1,6 @@
 ---
 title: 'Fixnote keyboard shortcuts for Windows and Mac, in any layout'
+metaTitle: 'Fixnote keyboard shortcuts for Windows and Mac, any layout'
 description: 'Every Fixnote keyboard shortcut for Windows and Mac, system-wide ones included: how to change them, and why they keep working in any keyboard layout.'
 date: 2026-09-24
 updated: 2026-10-13

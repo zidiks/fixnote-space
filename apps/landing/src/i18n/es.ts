@@ -6,7 +6,7 @@ export const es: Dict = {
     home: {
       title: 'Notas cifradas y memoria privada para IA con MCP | Fixnote',
       description:
-        'Notas con cifrado de extremo a extremo, búsqueda local, voz sin internet y MCP. Dale memoria privada a asistentes de IA compatibles con claves que solo tú tienes. Gratis y sin registro.',
+        'Notas cifradas de extremo a extremo con búsqueda local, voz sin internet y MCP. Memoria privada para asistentes de IA con claves solo tuyas. Gratis, sin cuenta.',
     },
     features: {
       title: 'Funciones: notas cifradas, búsqueda local y MCP | Fixnote',
@@ -16,11 +16,12 @@ export const es: Dict = {
     security: {
       title: 'Seguridad: notas cifradas de extremo a extremo | Fixnote',
       description:
-        'Cómo Fixnote cifra tus notas en el dispositivo (XChaCha20-Poly1305), qué permanece sin conocimiento en la sincronización y el relay MCP, qué llega al proveedor de IA y cómo trabajar sin conexión.',
+        'Cómo Fixnote cifra notas en el dispositivo (XChaCha20-Poly1305), qué queda en conocimiento cero al sincronizar y qué llega a tu proveedor de IA.',
     },
     privacy: {
       title: 'Política de privacidad y manejo de datos cifrados | Fixnote',
-      description: 'Qué datos tiene Fixnote, para qué los necesita y cómo borrarlos.',
+      description:
+        'Qué datos tiene Fixnote, para qué los necesita y cómo borrarlos. Qué queda en tu dispositivo, qué ve el servidor cifrado y cómo eliminar tu cuenta.',
     },
     terms: {
       title: 'Términos del servicio | Fixnote',

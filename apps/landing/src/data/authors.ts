@@ -10,6 +10,10 @@ export interface Author {
   name: Record<Lang, string>
   /** What they do at Fixnote, e.g. "Co-founder of Fixnote". */
   role: Record<Lang, string>
+  /** The page's <title>, when the byline alone is too thin for a search result. */
+  metaTitle?: Record<Lang, string>
+  /** The <meta name="description">, when `bio` is too long for a search result. */
+  metaDescription?: Record<Lang, string>
   /** Two or three sentences: who they are and why they write about notes and privacy. */
   bio?: Record<Lang, string>
   /** A square photo in public/authors/, e.g. "/authors/name.jpg". */
@@ -22,6 +26,14 @@ export const AUTHORS: Record<string, Author> = {
   vladimir: {
     name: { en: 'Vladimir', es: 'Vladimir' },
     role: { en: 'co-founder of Fixnote', es: 'cofundador de Fixnote' },
+    metaTitle: {
+      en: 'Vladimir Mironov, co-founder of Fixnote',
+      es: 'Vladimir Mironov, cofundador de Fixnote',
+    },
+    metaDescription: {
+      en: 'Co-founder of Fixnote. Writes about local-first notes, end-to-end encryption, and giving AI assistants scoped access without handing over your keys.',
+      es: 'Cofundador de Fixnote. Escribe sobre notas locales, cifrado de extremo a extremo y acceso controlado de la IA sin entregar tus claves.',
+    },
     bio: {
       en: 'Co-founder of Fixnote. Writes about local-first notes, end-to-end encryption, and giving AI assistants scoped access to personal knowledge without handing over your keys.',
       es: 'Cofundador de Fixnote. Escribe sobre notas locales primero, cifrado de extremo a extremo y cómo dar a los asistentes de IA acceso controlado al conocimiento personal sin entregar tus claves.',

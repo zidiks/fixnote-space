@@ -1,5 +1,6 @@
 ---
 title: 'How the Fixnote AI assistant searches, answers and edits notes'
+metaTitle: 'How the Fixnote AI assistant searches and edits notes'
 description: 'What the Fixnote assistant does with your notes: how it searches and cites sources, what it can change, when it asks first and how to undo its edits.'
 date: 2026-10-08
 updated: 2026-10-11

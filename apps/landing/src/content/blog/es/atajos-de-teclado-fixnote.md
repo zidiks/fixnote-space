@@ -1,6 +1,7 @@
 ---
 title: 'Atajos de teclado de Fixnote en Windows y Mac con cualquier teclado'
-description: 'Todos los atajos de teclado de Fixnote para Windows y Mac, también los que funcionan desde cualquier app: cómo cambiarlos y por qué sirven con cualquier distribución.'
+metaTitle: 'Atajos de teclado de Fixnote en Windows y Mac'
+description: 'Todos los atajos de teclado de Fixnote para Windows y Mac, también desde cualquier app: cómo cambiarlos y por qué sirven con cualquier distribución.'
 date: 2026-09-24
 updated: 2026-10-13
 translationKey: hotkeys

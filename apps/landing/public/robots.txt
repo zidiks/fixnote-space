@@ -1,4 +1,10 @@
 User-agent: *
 Allow: /
 
+# Stable download links 302 to the release files (.exe/.dmg/.json): nothing there to crawl.
+Disallow: /download/windows
+Disallow: /download/mac-arm
+Disallow: /download/mac-intel
+Disallow: /download/latest.json
+
 Sitemap: https://fixnote.space/sitemap-index.xml

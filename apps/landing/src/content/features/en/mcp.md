@@ -1,6 +1,6 @@
 ---
 title: 'MCP server for your notes: Claude, ChatGPT, Cursor and Codex'
-metaTitle: 'MCP server for notes: Claude, ChatGPT, Cursor, Codex | Fixnote'
+metaTitle: 'Notes MCP server for Claude, ChatGPT and Cursor | Fixnote'
 description: Connect Fixnote notes to Claude, ChatGPT, Cursor, Codex and other MCP clients. You decide what they may read and change, and every change shows in the AI log.
 eyebrow: MCP
 intro: Want Claude, ChatGPT or Cursor to know what you decided about a project without retelling it every time? The MCP server built into Fixnote lets these apps search and read your notes and, if you allow it, change them.

@@ -1,5 +1,6 @@
 ---
 title: 'Cómo compartir una nota o carpeta en Fixnote: permisos y cifrado'
+metaTitle: 'Compartir notas y carpetas en Fixnote: permisos y cifrado'
 description: 'Cómo invitar a alguien a una nota o carpeta de Fixnote, en qué se diferencian los permisos, cómo se edita a la vez y qué sabe el servidor sin ver el texto.'
 date: 2026-10-04
 updated: 2026-10-11

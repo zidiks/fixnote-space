@@ -1,5 +1,6 @@
 ---
 title: 'Fixnote AI, your own key or Ollama: which model for the assistant'
+metaTitle: 'Fixnote AI, your own key or Ollama: which model fits'
 description: 'How Fixnote AI, your own API key and Ollama differ: what each sends to the model, which work on Free or offline, and which one to start with.'
 date: 2026-09-26
 translationKey: ai-models

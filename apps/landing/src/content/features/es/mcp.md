@@ -1,6 +1,6 @@
 ---
 title: 'Servidor MCP para tus notas: Claude, ChatGPT, Cursor y Codex'
-metaTitle: 'Servidor MCP para notas: Claude, ChatGPT, Cursor y Codex | Fixnote'
+metaTitle: 'Servidor MCP de notas para Claude y ChatGPT | Fixnote'
 description: Conecta tus notas de Fixnote a Claude, ChatGPT, Cursor, Codex y otros clientes MCP. Tú decides qué pueden leer y cambiar, y cada cambio queda registrado.
 eyebrow: MCP
 intro: ¿Quieres que Claude, ChatGPT o Cursor sepan qué decidiste sobre un proyecto sin contárselo cada vez? El servidor MCP integrado en Fixnote deja que estas apps busquen y lean tus notas y, si lo permites, que las cambien.

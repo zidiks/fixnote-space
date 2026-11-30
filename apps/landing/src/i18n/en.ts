@@ -9,7 +9,7 @@ export const en = {
     home: {
       title: 'Encrypted Notes & Private AI Memory with MCP | Fixnote',
       description:
-        'End-to-end encrypted notes with local search, offline voice, and MCP. Give compatible AI assistants private memory under keys only you hold. Free to start, no account needed.',
+        'End-to-end encrypted notes with local search, offline voice and MCP. Private memory for AI assistants, under keys only you hold. Free, no account.',
     },
     features: {
       title: 'Encrypted AI Notes, Local Search & MCP Features | Fixnote',
@@ -19,11 +19,12 @@ export const en = {
     security: {
       title: 'End-to-End Encrypted Notes & Private AI Security | Fixnote',
       description:
-        'How Fixnote encrypts notes on your device (XChaCha20-Poly1305), what stays zero-knowledge in sync and MCP relay, what reaches your chosen AI provider, and how to stay fully offline.',
+        'How Fixnote encrypts notes on your device (XChaCha20-Poly1305), what stays zero-knowledge in sync and MCP relay, and what reaches your AI provider.',
     },
     privacy: {
       title: 'Privacy Policy & Zero-Knowledge Data Handling | Fixnote',
-      description: 'What data Fixnote has, why it needs it and how to delete it.',
+      description:
+        'What data Fixnote has, why it needs it and how to delete it. What stays on your device, what the encrypted server sees, and how to remove your account.',
     },
     terms: {
       title: 'Terms of Service | Fixnote',

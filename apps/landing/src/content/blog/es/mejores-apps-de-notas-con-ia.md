@@ -1,5 +1,6 @@
 ---
 title: "Las mejores apps de notas con IA en 2026: comparativa de octubre"
+metaTitle: 'Mejores apps de notas con IA en 2026: comparativa y precios'
 description: "Fixnote, Notion, Obsidian, Evernote, Notas de Apple y Joplin: qué hace su IA, cuánto cuesta, si cifran de extremo a extremo y dónde funciona cada una."
 date: 2026-10-09
 translationKey: best-ai-note-apps

@@ -1,5 +1,6 @@
 ---
 title: 'Dictado por voz sin internet: cómo funciona el dictado en Fixnote'
+metaTitle: 'Dictado por voz sin internet: cómo funciona en Fixnote'
 description: 'Cómo dictar notas en Fixnote, qué modelo de reconocimiento de voz conviene a tu ordenador y por qué la grabación de tu voz no sale de tu dispositivo.'
 date: 2026-10-07
 translationKey: voice-on-device

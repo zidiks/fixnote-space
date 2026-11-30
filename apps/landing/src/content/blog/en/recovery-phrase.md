@@ -1,5 +1,6 @@
 ---
 title: 'Your 12-word recovery phrase: how Fixnote keeps the key to your notes'
+metaTitle: '12-word recovery phrase: how Fixnote keeps your key'
 description: 'Why Fixnote shows you 12 words, where to see them again, how to add a new device without the phrase, and what happens to your notes if you lose it.'
 date: 2026-09-28
 translationKey: recovery-phrase

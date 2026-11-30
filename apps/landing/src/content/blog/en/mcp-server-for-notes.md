@@ -1,5 +1,6 @@
 ---
 title: 'How to connect your notes to Claude, ChatGPT, Cursor and Codex'
+metaTitle: 'Notes MCP: connect Claude, ChatGPT, Cursor and Codex'
 description: 'How to connect your Fixnote notes to Claude Desktop, Claude Code, Cursor, Codex, ChatGPT and claude.ai over Local or Remote MCP, set permissions and scope folders.'
 date: 2026-10-03
 updated: 2026-11-29
