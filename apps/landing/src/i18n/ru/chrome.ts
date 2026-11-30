@@ -83,7 +83,7 @@ export const chrome = {
     skip: 'К содержанию',
     language: 'Язык',
     windows: 'Fixnote для Windows',
-    tidy: 'Навести порядок',
+    tidy: 'Порядок',
     integrations: 'Интеграции',
     search: 'Поиск',
     privacy: 'Приватность',

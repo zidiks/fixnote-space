@@ -3,6 +3,7 @@ import { en } from '../en'
 import { chrome } from './chrome'
 import { landing } from './landing'
 import { mock } from './mock'
+import { pages } from './pages'
 import { tables } from './tables'
 
 /**
@@ -36,9 +37,10 @@ function overlay(base: Json, extra: Json): Json {
 export const ru = overlay(
   en as unknown as Json,
   {
-    ...chrome,
+    ...pages,
     ...landing,
     ...mock,
     ...tables,
+    ...chrome,
   } as unknown as Json,
 ) as unknown as Dict

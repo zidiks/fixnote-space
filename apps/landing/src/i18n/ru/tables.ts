@@ -5,6 +5,26 @@
  * language; only these words are translated.
  */
 export const tables = {
+  /** The three-step strip on the Windows page. */
+  steps: {
+    headline: 'Запуск за минуту.',
+    items: [
+      {
+        title: 'Скачайте',
+        text: 'Установщик для Windows или macOS. Или откройте веб-версию в браузере.',
+      },
+      {
+        title: 'Пишите',
+        text: 'Первая заметка не требует регистрации. Аккаунт нужен только для синхронизации и Pro.',
+      },
+      {
+        title: 'Находите',
+        text: 'Ctrl+K находит заметку по любому слову, а ассистент отвечает на вопросы о написанном.',
+      },
+    ],
+    all: 'Все установщики',
+  },
+
   download: {
     windows: {
       name: 'Windows',

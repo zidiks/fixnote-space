@@ -23,7 +23,7 @@ const localized404 = {
   name: 'localized-404',
   hooks: {
     'astro:build:done': ({ dir }) => {
-      for (const lang of ['es']) {
+      for (const lang of ['es', 'ru']) {
         const folder = fileURLToPath(new URL(`${lang}/404/`, dir))
         if (!existsSync(`${folder}index.html`)) continue
         renameSync(`${folder}index.html`, fileURLToPath(new URL(`${lang}/404.html`, dir)))
@@ -89,7 +89,7 @@ export default defineConfig({
       filter: (page) => !/\/404\/?$/.test(page) && !/\.css$/.test(page),
       i18n: {
         defaultLocale: 'en',
-        locales: { en: 'en', es: 'es' },
+        locales: { en: 'en', es: 'es', ru: 'ru' },
       },
     }),
     localized404,

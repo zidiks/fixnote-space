@@ -1,24 +1,34 @@
+import { RIVALS } from '../data/apps'
+import { FEATURE_SLUGS } from '../data/features'
+
 /**
  * What exists in Russian.
  *
- * Russian is a third language for the pages in this list and nothing else: the rest of the site has
- * no Russian copy, so links from a Russian page to /setup/, /security/, /privacy/ or to a feature
- * page that is not listed here point at the English original instead of a 404 (linkPath in
- * lib/pages.ts, featurePath and vsPath below).
+ * Russian is a third language for these pages, written one by one: the dict sections live in
+ * ../i18n/ru, the content pages in content/{features,vs,blog}/ru. A page left out of this list has no
+ * Russian copy, so links from a Russian page go to the English original instead of a 404 (linkPath in
+ * lib/pages.ts). Today every page of the site is translated, so the fallback never fires — it is the
+ * safety net for the next page added in English only.
  *
- * Adding a page is two steps: translate its content file (or its dict sections in ../i18n/ru) and
- * list its English path here.
+ * Blog posts are not listed: they carry a `translationKey`, which is what pairs the languages for
+ * hreflang, and their links come from postPath.
  */
-export const RU_FEATURE_SLUGS: readonly string[] = ['encryption', 'mcp']
-export const RU_RIVALS: readonly string[] = ['notion']
-export const RU_POSTS: readonly string[] = ['mcp-server-for-notes']
+export const RU_FEATURE_SLUGS: readonly string[] = [...FEATURE_SLUGS]
+export const RU_RIVALS: readonly string[] = [...RIVALS]
 
 /** English paths that also exist under /ru/. */
 export const RU_PAGES: ReadonlySet<string> = new Set([
   '/',
   '/download/',
+  '/features/',
+  '/security/',
+  '/setup/',
+  '/privacy/',
+  '/terms/',
+  '/release-notes/',
+  '/windows/',
   '/blog/',
+  '/authors/vladimir/',
   ...RU_FEATURE_SLUGS.map((slug) => `/features/${slug}/`),
   ...RU_RIVALS.map((rival) => `/vs/${rival}/`),
-  ...RU_POSTS.map((slug) => `/blog/${slug}/`),
 ])
