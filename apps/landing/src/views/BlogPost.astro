@@ -5,7 +5,7 @@ import Chevron from '../components/Chevron.astro'
 import QA from '../components/QA.astro'
 import TryCard from '../components/TryCard.astro'
 import { authorOf } from '../data/authors'
-import { LANG_NAMES, LANGS, localePath, t } from '../i18n'
+import { LANG_NAMES, localePath, PAGE_LANGS, t } from '../i18n'
 import Base from '../layouts/Base.astro'
 import {
   coverOf,
@@ -17,6 +17,7 @@ import {
   readingMinutes,
   translations,
 } from '../lib/blog'
+import { linkPath } from '../lib/pages'
 import {
   APP_ID,
   authorPath,
@@ -36,10 +37,12 @@ const d = t(lang)
 const p = d.blogPage
 const { Content } = await render(post)
 const alternates = await translations(post)
-const more = (await getPosts(lang)).filter((p) => p.id !== post.id).slice(0, 4)
-const others = LANGS.filter((l) => l !== lang && alternates[l])
+const own = (await getPosts(lang)).filter((p) => p.id !== post.id)
+// A language with a single article shows the English list instead of losing the block entirely.
+const more = (own.length ? own : lang === 'en' ? [] : await getPosts('en')).slice(0, 4)
+const others = PAGE_LANGS.filter((l) => l !== lang && alternates[l])
 const site = Astro.site ?? new URL('https://fixnote.space')
-const url = new URL(localePath(lang, `/blog/${slug}/`), site).href
+const url = new URL(linkPath(lang, `/blog/${slug}/`), site).href
 const by = authorOf(post.data.author)
 const cover = coverOf(post)
 const image = cover
@@ -62,8 +65,8 @@ const jsonLd = [
     about: { '@id': APP_ID },
   },
   breadcrumbs([
-    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
-    { name: d.nav.blog, url: new URL(localePath(lang, '/blog/'), site).href },
+    { name: 'Fixnote', url: new URL(linkPath(lang, '/'), site).href },
+    { name: d.nav.blog, url: new URL(linkPath(lang, '/blog/'), site).href },
     { name: post.data.title, url },
   ]),
   ...(post.data.faq.length ? [faqPage(post.data.faq)] : []),
@@ -88,7 +91,7 @@ const title =
   <div class="bg-white">
     <article class="mx-auto w-[87.5%] max-w-[692px] pt-16 pb-24 small:w-full small:pt-20">
       <p class="typo-caption font-semibold text-muted">
-        <a href={localePath(lang, '/blog/')} class="hover:underline">{p.eyebrow}</a>
+        <a href={linkPath(lang, '/blog/')} class="hover:underline">{p.eyebrow}</a>
       </p>
       <h1 class="typo-headline mt-2 text-ink">{post.data.title}</h1>
       <p class="typo-intro mt-6 text-ink">{post.data.description}</p>

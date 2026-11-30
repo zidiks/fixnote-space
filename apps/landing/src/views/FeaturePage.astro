@@ -8,7 +8,7 @@ import TryCard from '../components/TryCard.astro'
 import { FEATURES } from '../data/features'
 import { type Lang, localePath, t } from '../i18n'
 import Base from '../layouts/Base.astro'
-import { type Feature, featurePath, getFeatures } from '../lib/pages'
+import { type Feature, featurePath, featuresFor, getFeatures, linkPath } from '../lib/pages'
 import { breadcrumbs, faqPage } from '../lib/schema'
 
 /**
@@ -26,7 +26,7 @@ const u = d.featurePage
 const f = entry.data
 const info = FEATURES[slug]
 const { Content } = await render(entry)
-const all = await getFeatures(lang)
+const all = await featuresFor(lang)
 const related = [
   ...all.filter((x) => x.slug !== slug && FEATURES[x.slug].group === info.group),
   ...all.filter((x) => x.slug !== slug && FEATURES[x.slug].group !== info.group),
@@ -36,8 +36,8 @@ const url = new URL(featurePath(lang, slug), site).href
 const jsonLd = [
   faqPage(f.faq),
   breadcrumbs([
-    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
-    { name: d.nav.features, url: new URL(localePath(lang, '/features/'), site).href },
+    { name: 'Fixnote', url: new URL(linkPath(lang, '/'), site).href },
+    { name: d.nav.features, url: new URL(linkPath(lang, '/features/'), site).href },
     { name: f.card.title, url },
   ]),
 ]
@@ -74,7 +74,7 @@ const jsonLd = [
       <h2 class="typo-card-headline text-ink">{u.privacy}</h2>
       <p class="typo-body mt-3 text-ink">
         {f.privacy}{' '}
-        <a class="link" href={localePath(lang, '/privacy/')}>{u.privacyLink}</a>.
+        <a class="link" href={linkPath(lang, '/privacy/')}>{u.privacyLink}</a>.
       </p>
     </section>
     <section class="mt-14">
@@ -95,7 +95,7 @@ const jsonLd = [
           ))
         }
         <li>
-          <a class="link typo-body" href={localePath(lang, '/features/')}>{u.all}</a>
+          <a class="link typo-body" href={linkPath(lang, '/features/')}>{u.all}</a>
         </li>
       </ul>
     </nav>

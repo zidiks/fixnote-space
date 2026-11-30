@@ -44,7 +44,7 @@ const jsonLd = [app(lang, d.meta.home.description, image), faqPage(d.landing.faq
     },
   }}
 >
-  <link slot="head" rel="stylesheet" href={`/recall-${lang}.css`} />
+  <link slot="head" rel="stylesheet" href={lang === 'ru' ? '/recall-en.css' : `/recall-${lang}.css`} />
   <Intro lang={lang} />
   <Tidy lang={lang} />
   <Integrations lang={lang} />

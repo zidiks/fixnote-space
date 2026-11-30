@@ -5,7 +5,7 @@ import { APPS, RIVALS } from '../data/apps'
 import { SOCIAL } from '../data/social'
 import { APP_URL, CONTACT_EMAIL, type Lang, localePath, t } from '../i18n'
 import { topicHref } from '../lib/blog'
-import { vsPath } from '../lib/pages'
+import { linkPath, vsPath } from '../lib/pages'
 
 interface Props {
   lang: Lang
@@ -14,7 +14,7 @@ interface Props {
 }
 const { lang, home: isHome = false } = Astro.props
 const d = t(lang)
-const home = localePath(lang, '/')
+const home = linkPath(lang, '/')
 const guide = await topicHref(lang, 'best-ai-note-apps', '/blog/')
 
 /** Listing badges shown on non-home pages (LaunchNest, future directories). */
@@ -33,10 +33,10 @@ const columns = [
     title: d.footer.explore,
     links: [
       { label: d.nav.overview, href: home },
-      { label: d.nav.features, href: localePath(lang, '/features/') },
-      { label: 'MCP', href: localePath(lang, '/features/mcp/') },
-      { label: d.nav.security, href: localePath(lang, '/security/') },
-      { label: d.nav.blog, href: localePath(lang, '/blog/') },
+      { label: d.nav.features, href: linkPath(lang, '/features/') },
+      { label: 'MCP', href: linkPath(lang, '/features/mcp/') },
+      { label: d.nav.security, href: linkPath(lang, '/security/') },
+      { label: d.nav.blog, href: linkPath(lang, '/blog/') },
       { label: d.nav.pricing, href: `${home}#pricing` },
     ],
   },
@@ -50,20 +50,20 @@ const columns = [
   {
     title: d.footer.download,
     links: [
-      { label: 'Windows', href: localePath(lang, '/windows/') },
-      { label: 'macOS', note: 'Apple Silicon', href: localePath(lang, '/download/#mac') },
-      { label: 'macOS', note: 'Intel', href: localePath(lang, '/download/#mac') },
+      { label: 'Windows', href: linkPath(lang, '/windows/') },
+      { label: 'macOS', note: 'Apple Silicon', href: linkPath(lang, '/download/#mac') },
+      { label: 'macOS', note: 'Intel', href: linkPath(lang, '/download/#mac') },
       { label: d.download.web.name, href: APP_URL },
-      { label: d.nav.setup, href: localePath(lang, '/setup/') },
-      { label: d.nav.releaseNotes, href: localePath(lang, '/release-notes/') },
+      { label: d.nav.setup, href: linkPath(lang, '/setup/') },
+      { label: d.nav.releaseNotes, href: linkPath(lang, '/release-notes/') },
     ],
   },
   {
     title: d.footer.support,
     links: [
-      { label: d.footer.privacy, href: localePath(lang, '/privacy/') },
-      { label: d.footer.terms, href: localePath(lang, '/terms/') },
-      { label: d.consent.settings, href: localePath(lang, '/privacy/#cookies'), cookies: true },
+      { label: d.footer.privacy, href: linkPath(lang, '/privacy/') },
+      { label: d.footer.terms, href: linkPath(lang, '/terms/') },
+      { label: d.consent.settings, href: linkPath(lang, '/privacy/#cookies'), cookies: true },
       { label: d.landing.footer.contact, href: `mailto:${CONTACT_EMAIL}` },
       ...SOCIAL.map((account) => ({ label: account.name, href: account.href, social: true })),
     ],

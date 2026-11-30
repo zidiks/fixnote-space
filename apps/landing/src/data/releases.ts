@@ -1,10 +1,11 @@
-import type { Lang } from '../i18n'
+import type { Lang, SiteLang } from '../i18n'
 
 /** One released version: its date and what changed for people, newest first. Empty notes mean only the site changed. */
 export interface Release {
   version: string
   date: string
-  notes: Record<Lang, readonly string[]>
+  /** Written in the site languages; a language without notes of its own reads the English ones. */
+  notes: Record<SiteLang, readonly string[]> & { ru?: readonly string[] }
 }
 
 export const RELEASES: readonly Release[] = [

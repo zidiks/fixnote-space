@@ -1,7 +1,7 @@
 ---
 import word from '../assets/landing/header-word.svg?raw'
 import { type Alternates, type Lang, localePath, t } from '../i18n'
-import { featurePath } from '../lib/pages'
+import { featurePath, linkPath } from '../lib/pages'
 import LangMenu from './LangMenu.astro'
 
 /**
@@ -19,19 +19,19 @@ interface Props {
 }
 const { lang, path, alternates, overlay = false } = Astro.props
 const d = t(lang)
-const home = { label: d.nav.home, href: localePath(lang, '/'), page: '/' }
+const home = { label: d.nav.home, href: linkPath(lang, '/'), page: '/' }
 const left = [
-  { label: d.nav.features, href: localePath(lang, '/features/'), page: '/features/' },
+  { label: d.nav.features, href: linkPath(lang, '/features/'), page: '/features/' },
   { label: d.nav.tidy, href: featurePath(lang, 'tidy-up') },
   { label: d.nav.integrations, href: featurePath(lang, 'mcp') },
   { label: d.nav.search, href: featurePath(lang, 'search') },
-  { label: d.nav.privacy, href: localePath(lang, '/security/'), page: '/security/' },
+  { label: d.nav.privacy, href: linkPath(lang, '/security/'), page: '/security/' },
 ]
 const right = [
-  { label: d.nav.pricing, href: localePath(lang, '/#pricing') },
-  { label: d.nav.faq, href: localePath(lang, '/#faq') },
-  { label: d.nav.help, href: localePath(lang, '/setup/'), page: '/setup/' },
-  { label: d.nav.blog, href: localePath(lang, '/blog/'), page: '/blog/' },
+  { label: d.nav.pricing, href: linkPath(lang, '/#pricing') },
+  { label: d.nav.faq, href: linkPath(lang, '/#faq') },
+  { label: d.nav.help, href: linkPath(lang, '/setup/'), page: '/setup/' },
+  { label: d.nav.blog, href: linkPath(lang, '/blog/'), page: '/blog/' },
 ]
 const current = (page?: string) =>
   page !== undefined && (path === page || (page === '/blog/' && path.startsWith('/blog/')))
@@ -81,7 +81,7 @@ const current = (page?: string) =>
           ))
         }
       </ul>
-      <a href={localePath(lang, '/download/')} class="btn-pill btn-pill-orange hdr-download">{d.nav.download}</a>
+      <a href={linkPath(lang, '/download/')} class="btn-pill btn-pill-orange hdr-download">{d.nav.download}</a>
       <div class="hdr-lang hidden nav:block">
         <LangMenu lang={lang} alternates={alternates} large />
       </div>

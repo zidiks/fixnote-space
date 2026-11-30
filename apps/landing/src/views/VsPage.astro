@@ -10,7 +10,7 @@ import { APPS, type Rival } from '../data/apps'
 import { APP_URL, type Lang, localePath, t } from '../i18n'
 import Base from '../layouts/Base.astro'
 import { topicHref } from '../lib/blog'
-import { fill, getComparisons, type Vs, vsPath } from '../lib/pages'
+import { comparisonsFor, fill, getComparisons, linkPath, type Vs, vsPath } from '../lib/pages'
 import { breadcrumbs, faqPage } from '../lib/schema'
 
 /**
@@ -29,14 +29,14 @@ const c = d.compare
 const v = entry.data
 const name = APPS[rival].name
 const { Content } = await render(entry)
-const others = (await getComparisons(lang)).filter((x) => x.rival !== rival)
+const others = await comparisonsFor(lang, rival)
 const guide = await topicHref(lang, 'best-ai-note-apps', '/blog/')
 const price = (paid: string | null) => (paid ? fill(c.perMonth, { price: paid }) : c.free)
 const site = Astro.site ?? new URL('https://fixnote.space')
 const jsonLd = [
   faqPage(v.faq),
   breadcrumbs([
-    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
+    { name: 'Fixnote', url: new URL(linkPath(lang, '/'), site).href },
     { name: v.title, url: new URL(vsPath(lang, rival), site).href },
   ]),
 ]
@@ -70,7 +70,7 @@ const jsonLd = [
       </div>
     </div>
     <div class="mt-10 flex flex-wrap items-center gap-x-7 gap-y-4">
-      <a href={localePath(lang, '/download/')} class="btn btn-primary btn-lg">{d.cta.download}</a>
+      <a href={linkPath(lang, '/download/')} class="btn btn-primary btn-lg">{d.cta.download}</a>
       <More href={APP_URL}>{d.cta.open}</More>
     </div>
     <section class="mt-16">
@@ -119,7 +119,7 @@ const jsonLd = [
       <h2 class="typo-card-headline text-ink">{u.verdict}</h2>
       <p class="typo-body mt-3 text-ink">{v.verdict}</p>
       <div class="mt-6 flex flex-wrap items-center gap-x-7 gap-y-4">
-        <a href={localePath(lang, '/download/')} class="btn btn-primary btn-lg">{d.cta.download}</a>
+        <a href={linkPath(lang, '/download/')} class="btn btn-primary btn-lg">{d.cta.download}</a>
         <More href={APP_URL}>{d.cta.open}</More>
       </div>
     </section>
@@ -140,7 +140,7 @@ const jsonLd = [
           ))
         }
         <li><a class="link typo-body" href={guide}>{c.more}</a></li>
-        <li><a class="link typo-body" href={localePath(lang, '/features/')}>{u.matrix}</a></li>
+        <li><a class="link typo-body" href={linkPath(lang, '/features/')}>{u.matrix}</a></li>
       </ul>
     </nav>
   </Article>

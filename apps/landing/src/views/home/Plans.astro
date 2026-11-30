@@ -2,6 +2,7 @@
 import { Image } from 'astro:assets'
 import glow from '../../assets/landing/pro-glow.png'
 import { type Lang, localePath, t } from '../../i18n'
+import { linkPath } from '../../lib/pages'
 
 /**
  * Pricing: Free and Pro side by side, as the design draws them. The switch shows the monthly or
@@ -13,7 +14,7 @@ interface Props {
 }
 const { lang } = Astro.props
 const c = t(lang).landing.plans
-const download = localePath(lang, '/download/')
+const download = linkPath(lang, '/download/')
 ---
 
 <section id="pricing" class="lp plans" aria-labelledby="plans-title">

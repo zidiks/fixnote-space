@@ -29,9 +29,9 @@ const p = d.releasePage
                 {formatDate(new Date(`${r.date}T12:00:00Z`), lang)}
               </time>
             </h2>
-            {r.notes[lang].length ? (
+            {(r.notes[lang] ?? r.notes.en).length ? (
               <ul class="typo-body mt-4 list-disc space-y-2 pl-5 text-ink">
-                {r.notes[lang].map((n) => (
+                {(r.notes[lang] ?? r.notes.en).map((n) => (
                   <li>{n}</li>
                 ))}
               </ul>

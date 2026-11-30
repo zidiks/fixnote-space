@@ -2,6 +2,7 @@ import { type CollectionEntry, getCollection } from 'astro:content'
 import { RIVALS, type Rival } from '../data/apps'
 import { FEATURE_SLUGS, type FeatureSlug } from '../data/features'
 import { isLang, LANGS, type Lang, localePath } from '../i18n'
+import { RU_FEATURE_SLUGS, RU_PAGES, RU_RIVALS } from '../ru/routes'
 
 export type Feature = CollectionEntry<'features'>
 export type Vs = CollectionEntry<'vs'>
@@ -14,8 +15,9 @@ function split(id: string): { lang: Lang; slug: string } {
 }
 
 /**
- * Every feature page of one language in the order of src/data/features.ts. A slug missing in any
- * language, or a file with no slug in the list, fails the build: the pages must stay in step.
+ * Every feature page of one language in the order of src/data/features.ts. A slug missing in a site
+ * language, or a file with no slug in the list, fails the build: English and Spanish must stay in
+ * step. Russian is partial on purpose — it returns only the pages that were written.
  */
 export async function getFeatures(lang: Lang): Promise<{ slug: FeatureSlug; entry: Feature }[]> {
   const all = await getCollection('features')
@@ -28,14 +30,15 @@ export async function getFeatures(lang: Lang): Promise<{ slug: FeatureSlug; entr
         `Feature pages in ${l}: missing ${missing.join(', ')}; unknown ${extra.join(', ')}`,
       )
   }
-  return FEATURE_SLUGS.map((slug) => {
+  const slugs = FEATURE_SLUGS.filter((slug) => lang !== 'ru' || RU_FEATURE_SLUGS.includes(slug))
+  return slugs.map((slug) => {
     const entry = all.find((e) => e.id === `${lang}/${slug}`)
     if (!entry) throw new Error(`No feature page ${lang}/${slug}`)
     return { slug, entry }
   })
 }
 
-/** Every comparison page of one language, in the order of src/data/apps.ts. */
+/** Every comparison page of one language, in the order of src/data/apps.ts. Russian is partial. */
 export async function getComparisons(lang: Lang): Promise<{ rival: Rival; entry: Vs }[]> {
   const all = await getCollection('vs')
   for (const l of LANGS) {
@@ -43,16 +46,56 @@ export async function getComparisons(lang: Lang): Promise<{ rival: Rival; entry:
     const missing = RIVALS.filter((s) => !slugs.includes(s))
     if (missing.length) throw new Error(`Comparison pages in ${l}: missing ${missing.join(', ')}`)
   }
-  return RIVALS.map((rival) => {
+  return RIVALS.filter((rival) => lang !== 'ru' || RU_RIVALS.includes(rival)).map((rival) => {
     const entry = all.find((e) => e.id === `${lang}/${rival}`)
     if (!entry) throw new Error(`No comparison page ${lang}/${rival}`)
     return { rival, entry }
   })
 }
 
+/**
+ * A link to a page in the page's own language. Russian exists only for src/ru/routes.ts, so every
+ * other link from a Russian page goes to the English original rather than a 404.
+ */
+export const linkPath = (lang: Lang, path: string): string => {
+  const clean = path.startsWith('/') ? path : `/${path}`
+  return lang === 'ru' && !RU_PAGES.has(clean) ? clean : localePath(lang, clean)
+}
+
+/**
+ * The entries for a "more pages" list: the page's own language where it is written, otherwise the
+ * English one. Russian keeps the same length of list as English instead of losing items to a
+ * partial translation, and every link still resolves (linkPath sends the missing ones to English).
+ */
+export async function featuresFor(
+  lang: Lang,
+  exclude?: string,
+): Promise<{ slug: FeatureSlug; entry: Feature }[]> {
+  const all = await getCollection('features')
+  return FEATURE_SLUGS.map((slug) => {
+    const entry =
+      all.find((e) => e.id === `${lang}/${slug}`) ?? all.find((e) => e.id === `en/${slug}`)
+    if (!entry) throw new Error(`No feature page for ${slug}`)
+    return { slug, entry }
+  }).filter((x) => x.slug !== exclude)
+}
+
+export async function comparisonsFor(
+  lang: Lang,
+  exclude?: string,
+): Promise<{ rival: Rival; entry: Vs }[]> {
+  const all = await getCollection('vs')
+  return RIVALS.map((rival) => {
+    const entry =
+      all.find((e) => e.id === `${lang}/${rival}`) ?? all.find((e) => e.id === `en/${rival}`)
+    if (!entry) throw new Error(`No comparison page for ${rival}`)
+    return { rival, entry }
+  }).filter((x) => x.rival !== exclude)
+}
+
 export const featurePath = (lang: Lang, slug: string): string =>
-  localePath(lang, `/features/${slug}/`)
-export const vsPath = (lang: Lang, rival: string): string => localePath(lang, `/vs/${rival}/`)
+  linkPath(lang, `/features/${slug}/`)
+export const vsPath = (lang: Lang, rival: string): string => linkPath(lang, `/vs/${rival}/`)
 
 /** "{name}" and "{price}" in a sentence from the i18n files. */
 export const fill = (text: string, values: Record<string, string>): string =>

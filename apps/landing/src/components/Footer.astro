@@ -4,7 +4,7 @@ import { APPS, RIVALS } from '../data/apps'
 import { SOCIAL } from '../data/social'
 import { APP_URL, CONTACT_EMAIL, type Lang, localePath, t } from '../i18n'
 import { getPosts, postPath, topicHref } from '../lib/blog'
-import { fill, vsPath } from '../lib/pages'
+import { fill, linkPath, vsPath } from '../lib/pages'
 import Chevron from './Chevron.astro'
 import LangMenu from './LangMenu.astro'
 
@@ -22,7 +22,7 @@ interface Props {
 const { lang, alternates, notes = [], crumb } = Astro.props
 const d = t(lang)
 const f = d.footer
-const home = localePath(lang, '/')
+const home = linkPath(lang, '/')
 const posts = (await getPosts(lang)).slice(0, 4)
 const guide = await topicHref(lang, 'best-ai-note-apps', '/blog/')
 const columns = [
@@ -40,11 +40,11 @@ const columns = [
   {
     title: f.product,
     links: [
-      { label: d.nav.features, href: localePath(lang, '/features/') },
-      { label: d.nav.windows, href: localePath(lang, '/windows/') },
-      { label: d.nav.security, href: localePath(lang, '/security/') },
-      { label: d.nav.releaseNotes, href: localePath(lang, '/release-notes/') },
-      { label: d.nav.setup, href: localePath(lang, '/setup/') },
+      { label: d.nav.features, href: linkPath(lang, '/features/') },
+      { label: d.nav.windows, href: linkPath(lang, '/windows/') },
+      { label: d.nav.security, href: linkPath(lang, '/security/') },
+      { label: d.nav.releaseNotes, href: linkPath(lang, '/release-notes/') },
+      { label: d.nav.setup, href: linkPath(lang, '/setup/') },
       { label: f.webApp, href: APP_URL },
     ],
   },
@@ -61,9 +61,9 @@ const columns = [
   {
     title: f.download,
     links: [
-      { label: d.download.windows.name, href: localePath(lang, '/download/') },
-      { label: d.download.macArm.name, href: localePath(lang, '/download/#mac') },
-      { label: d.download.macIntel.name, href: localePath(lang, '/download/#mac') },
+      { label: d.download.windows.name, href: linkPath(lang, '/download/') },
+      { label: d.download.macArm.name, href: linkPath(lang, '/download/#mac') },
+      { label: d.download.macIntel.name, href: linkPath(lang, '/download/#mac') },
       { label: d.download.web.name, href: APP_URL },
     ],
   },
@@ -71,14 +71,14 @@ const columns = [
     title: d.nav.blog,
     links: [
       ...posts.map((post) => ({ label: post.data.title, href: postPath(post) })),
-      { label: f.allPosts, href: localePath(lang, '/blog/') },
+      { label: f.allPosts, href: linkPath(lang, '/blog/') },
     ],
   },
   {
     title: f.support,
     links: [
-      { label: f.privacy, href: localePath(lang, '/privacy/') },
-      { label: f.rss, href: localePath(lang, '/rss.xml') },
+      { label: f.privacy, href: linkPath(lang, '/privacy/') },
+      { label: f.rss, href: linkPath(lang, '/rss.xml') },
       { label: f.email, href: `mailto:${CONTACT_EMAIL}` },
       ...SOCIAL.map((account) => ({ label: account.name, href: account.href, social: true })),
     ],
@@ -176,18 +176,18 @@ const linkClass = 'text-black/[0.72] underline-offset-2 hover:text-black hover:u
         <p>Copyright © {new Date().getFullYear()} Fixnote. {f.rights}</p>
         <ul class="flex flex-wrap items-center">
           <li class="leading-none">
-            <a class={linkClass} href={localePath(lang, '/privacy/')}>{f.privacy}</a>
+            <a class={linkClass} href={linkPath(lang, '/privacy/')}>{f.privacy}</a>
           </li>
           <li class="ml-[0.6em] border-l border-black/[0.48] pl-[0.6em] leading-none">
-            <a class={linkClass} href={localePath(lang, '/security/')}>{d.nav.security}</a>
+            <a class={linkClass} href={linkPath(lang, '/security/')}>{d.nav.security}</a>
           </li>
           <li class="ml-[0.6em] border-l border-black/[0.48] pl-[0.6em] leading-none">
-            <a class={linkClass} href={localePath(lang, '/download/')}>{d.nav.download}</a>
+            <a class={linkClass} href={linkPath(lang, '/download/')}>{d.nav.download}</a>
           </li>
           {
             ANALYTICS && (
               <li class="ml-[0.6em] border-l border-black/[0.48] pl-[0.6em] leading-none">
-                <a class={linkClass} href={localePath(lang, '/privacy/#cookies')} data-consent-open>
+                <a class={linkClass} href={linkPath(lang, '/privacy/#cookies')} data-consent-open>
                   {d.consent.settings}
                 </a>
               </li>

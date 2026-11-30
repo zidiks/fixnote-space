@@ -1,0 +1,16 @@
+---
+import type { GetStaticPaths } from 'astro'
+import { getFeatures } from '../../../lib/pages'
+import FeaturePage from '../../../views/FeaturePage.astro'
+
+/** Only the feature pages written in Russian (src/ru/routes.ts), not all eighteen. */
+export const getStaticPaths = (async () =>
+  (await getFeatures('ru')).map(({ slug, entry }) => ({
+    params: { slug },
+    props: { entry },
+  }))) satisfies GetStaticPaths
+const { entry } = Astro.props
+const { slug } = Astro.params
+---
+
+<FeaturePage lang="ru" entry={entry} slug={slug} />

@@ -1,6 +1,6 @@
 import { type CollectionEntry, getCollection } from 'astro:content'
 import type { ImageMetadata } from 'astro'
-import { isLang, LANGS, type Lang, localePath } from '../i18n'
+import { isLang, type Lang, localePath, PAGE_LANGS } from '../i18n'
 
 export type Post = CollectionEntry<'blog'>
 
@@ -13,8 +13,14 @@ const covers = import.meta.glob<{ default: ImageMetadata }>('../assets/blog/*/*.
  * (tools/figma-bridge/fixnote/blog-covers.mjs). The cover has text, so each language has its own;
  * a post without one gets the generated Open Graph card and no picture.
  */
-export const coverOf = (post: Post): ImageMetadata | undefined =>
-  covers[`../assets/blog/${post.id}.png`]?.default
+export const coverOf = (post: Post): ImageMetadata | undefined => {
+  const own = covers[`../assets/blog/${post.id}.png`]?.default
+  if (own) return own
+  // Covers carry text and are drawn per language in Figma; a translation without its own picture
+  // keeps the article's layout by borrowing the English one instead of losing the cover.
+  const { lang, slug } = postInfo(post)
+  return lang === 'en' ? undefined : covers[`../assets/blog/en/${slug}.png`]?.default
+}
 
 /** The language and URL slug of a post, from its path `<lang>/<slug>`. */
 export function postInfo(post: Post): { lang: Lang; slug: string } {
@@ -45,7 +51,7 @@ export async function translations(post: Post): Promise<Partial<Record<Lang, str
   )
   return Object.fromEntries(
     all
-      .filter((p) => (LANGS as readonly string[]).includes(postInfo(p).lang))
+      .filter((p) => (PAGE_LANGS as readonly string[]).includes(postInfo(p).lang))
       .map((p) => [postInfo(p).lang, postPath(p)]),
   )
 }

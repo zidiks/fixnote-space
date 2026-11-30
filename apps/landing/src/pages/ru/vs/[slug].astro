@@ -1,0 +1,15 @@
+---
+import type { GetStaticPaths } from 'astro'
+import { getComparisons } from '../../../lib/pages'
+import VsPage from '../../../views/VsPage.astro'
+
+/** Only the comparisons written in Russian (src/ru/routes.ts). */
+export const getStaticPaths = (async () =>
+  (await getComparisons('ru')).map(({ rival, entry }) => ({
+    params: { slug: rival },
+    props: { entry, rival },
+  }))) satisfies GetStaticPaths
+const { entry, rival } = Astro.props
+---
+
+<VsPage lang="ru" entry={entry} rival={rival} />

@@ -1,5 +1,6 @@
 ---
 import { type Lang, localePath, t } from '../i18n'
+import { linkPath } from '../lib/pages'
 
 /** The analytics question, shown until answered (script in Base.astro). */
 interface Props {
@@ -19,7 +20,7 @@ const c = t(lang).consent
 >
   <p class="typo-caption text-ink">
     {c.text}{' '}
-    <a href={localePath(lang, '/privacy/#cookies')} class="link">{c.more}</a>
+    <a href={linkPath(lang, '/privacy/#cookies')} class="link">{c.more}</a>
   </p>
   <div class="mt-4 flex flex-wrap gap-3">
     <button type="button" data-consent="yes" class="btn btn-primary">{c.accept}</button>

@@ -1,20 +1,22 @@
 import { en } from './en'
 import { es } from './es'
+import { ru } from './ru'
 import type { Part, Tone } from './types'
 
 export type { Part, Tone }
 
-/** Site languages: English at the root, Spanish under /es/. */
-export const LANGS = ['en', 'es'] as const
-export type Lang = (typeof LANGS)[number]
-export const DEFAULT_LANG: Lang = 'en'
-
 /**
- * Russian is a hand-written mini-site under /ru/ (src/ru, src/pages/ru): six pages, its own chrome,
- * no entry in Dict. It is a language the head can advertise, not a site language, so it never has to
- * keep the whole dictionary in sync. Fold it into Lang if it ever grows into a full locale.
+ * Site languages: every page exists in these, English at the root and Spanish under /es/. They are
+ * what hreflang alternates and the sitemap are built from.
  */
-export type AlternateLang = Lang | 'ru'
+export const LANGS = ['en', 'es'] as const
+/** Every language a page can be rendered in. Russian is written so far only for src/ru/routes.ts. */
+export const PAGE_LANGS = ['en', 'es', 'ru'] as const
+export type SiteLang = (typeof LANGS)[number]
+export type Lang = (typeof PAGE_LANGS)[number]
+export const DEFAULT_LANG: SiteLang = 'en'
+
+export type AlternateLang = Lang
 export type Alternates = Partial<Record<AlternateLang, string>>
 
 /** Names in their own language, for the language switcher. */
@@ -24,8 +26,7 @@ export const LANG_NAMES: Record<AlternateLang, string> = {
   ru: 'Русский',
 }
 export const HTML_LANG: Record<AlternateLang, string> = { en: 'en', es: 'es', ru: 'ru' }
-export const OG_LOCALE: Record<Lang, string> = { en: 'en_US', es: 'es_ES' }
-export const OG_LOCALE_RU = 'ru_RU'
+export const OG_LOCALE: Record<Lang, string> = { en: 'en_US', es: 'es_ES', ru: 'ru_RU' }
 
 export const APP_URL = 'https://app.fixnote.space/'
 
@@ -61,7 +62,12 @@ type Widen<T> = T extends Tone
         : T
 export type Dict = Widen<typeof en>
 
-const DICTS: Record<Lang, Dict> = { en, es }
+/**
+ * Russian is a full Dict like the others, but written on top of the English one: src/i18n/ru holds
+ * only the strings that exist in Russian, and anything missing keeps the English text. The build
+ * fails nothing; the untranslated leaks are caught by scanning the built /ru/ pages.
+ */
+const DICTS: Record<Lang, Dict> = { en, es, ru }
 
 export const t = (lang: Lang): Dict => DICTS[lang]
 
@@ -78,4 +84,9 @@ export function splitPath(pathname: string): { lang: Lang; path: string } {
   return { lang: DEFAULT_LANG, path: pathname || '/' }
 }
 
-export const isLang = (value: string | undefined): value is Lang => value === 'en' || value === 'es'
+export const isLang = (value: string | undefined): value is Lang =>
+  value === 'en' || value === 'es' || value === 'ru'
+
+/** True when every page exists in this language (English and Spanish for now). */
+export const isSiteLang = (value: string | undefined): value is SiteLang =>
+  value === 'en' || value === 'es'

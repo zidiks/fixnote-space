@@ -1,5 +1,6 @@
 ---
 import { APP_URL, DOWNLOADS, type Lang, localePath, t } from '../../i18n'
+import { linkPath } from '../../lib/pages'
 import '../../styles/intro.css'
 import HeroApp from './HeroApp.astro'
 import IntroCard, { type CardKind } from './IntroCard.astro'
@@ -19,7 +20,7 @@ interface Props {
 const { lang } = Astro.props
 const d = t(lang)
 const c = d.intro
-const downloadPage = localePath(lang, '/download/')
+const downloadPage = linkPath(lang, '/download/')
 const flying: CardKind[] = ['offline', 'encrypted', 'together']
 ---
 

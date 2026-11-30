@@ -1,17 +1,14 @@
+import { RU_PAGES } from './routes'
+
 /**
- * The pages that also exist in Russian, by their English path — Russian is a hand-written mini-site
- * under /ru/ (src/pages/ru), not a third entry in Dict, so only these twins have a `ru` alternate.
+ * The pages that also exist in Russian, by their English path: `/` -> `/ru/`. Only these twins carry
+ * a `ru` hreflang alternate, and the language menu offers Русский only on them.
  *
- * Base reads this map for every English and Spanish page: one line here is what makes hreflang
- * reciprocal, and the language menu only offers Русский where a Russian page actually exists.
+ * Derived from src/ru/routes.ts, so adding a Russian page is a single edit there.
  */
-export const RU_TWINS: Record<string, string> = {
-  '/': '/ru/',
-  '/download/': '/ru/download/',
-  '/features/mcp/': '/ru/features/mcp/',
-  '/features/encryption/': '/ru/features/encryption/',
-  '/vs/notion/': '/ru/vs/notion/',
-}
+export const RU_TWINS: Record<string, string> = Object.fromEntries(
+  [...RU_PAGES].map((path) => [path, path === '/' ? '/ru/' : `/ru${path}`]),
+)
 
 /** The English path of a Russian page, for its own hreflang and language links. */
 export const EN_TWIN: Record<string, string> = Object.fromEntries(

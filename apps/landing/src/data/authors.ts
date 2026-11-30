@@ -24,19 +24,22 @@ export interface Author {
 
 export const AUTHORS: Record<string, Author> = {
   vladimir: {
-    name: { en: 'Vladimir', es: 'Vladimir' },
-    role: { en: 'co-founder of Fixnote', es: 'cofundador de Fixnote' },
+    name: { en: 'Vladimir', es: 'Vladimir', ru: 'Владимир' },
+    role: { en: 'co-founder of Fixnote', es: 'cofundador de Fixnote', ru: 'соучредитель Fixnote' },
     metaTitle: {
       en: 'Vladimir Mironov, co-founder of Fixnote',
       es: 'Vladimir Mironov, cofundador de Fixnote',
+      ru: 'Владимир Миронов, соучредитель Fixnote',
     },
     metaDescription: {
       en: 'Co-founder of Fixnote. Writes about local-first notes, end-to-end encryption, and giving AI assistants scoped access without handing over your keys.',
       es: 'Cofundador de Fixnote. Escribe sobre notas locales, cifrado de extremo a extremo y acceso controlado de la IA sin entregar tus claves.',
+      ru: 'Соучредитель Fixnote. Пишет о заметках, которые живут на устройстве, о сквозном шифровании и о доступе ИИ к заметкам без передачи ключей.',
     },
     bio: {
       en: 'Co-founder of Fixnote. Writes about local-first notes, end-to-end encryption, and giving AI assistants scoped access to personal knowledge without handing over your keys.',
       es: 'Cofundador de Fixnote. Escribe sobre notas locales primero, cifrado de extremo a extremo y cómo dar a los asistentes de IA acceso controlado al conocimiento personal sin entregar tus claves.',
+      ru: 'Соучредитель Fixnote. Пишет о заметках, которые живут на устройстве, о сквозном шифровании и о том, как дать ИИ доступ к личным знаниям, не отдавая ему ключи.',
     },
     links: ['https://www.linkedin.com/in/vladimir-mironov-b0152a1b9'],
   },
