@@ -1,6 +1,6 @@
 ---
 import word from '../assets/landing/header-word.svg?raw'
-import { type Lang, localePath, t } from '../i18n'
+import { type Alternates, type Lang, localePath, t } from '../i18n'
 import { featurePath } from '../lib/pages'
 import LangMenu from './LangMenu.astro'
 
@@ -14,7 +14,7 @@ import LangMenu from './LangMenu.astro'
 interface Props {
   lang: Lang
   path: string
-  alternates: Partial<Record<Lang, string>>
+  alternates: Alternates
   overlay?: boolean
 }
 const { lang, path, alternates, overlay = false } = Astro.props

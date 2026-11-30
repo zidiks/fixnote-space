@@ -1,7 +1,7 @@
 import type { Author } from '../data/authors'
 import { RELEASES } from '../data/releases'
 import { SOCIAL } from '../data/social'
-import { HTML_LANG, LANGS, type Lang, localePath } from '../i18n'
+import { type AlternateLang, HTML_LANG, LANGS, type Lang, localePath } from '../i18n'
 
 /**
  * schema.org data shared by every page. The organization, the site and the app have fixed `@id`s,
@@ -11,7 +11,18 @@ export const SITE = new URL('https://fixnote.space')
 
 export const ORG_ID = `${SITE.href}#organization`
 export const APP_ID = `${SITE.href}#app`
-const websiteId = (lang: Lang) => `${new URL(localePath(lang, '/'), SITE).href}#website`
+
+/**
+ * A language schema can be written in: the two site languages plus Russian, which lives in its own
+ * mini-site under /ru/ (src/ru) and so has no entry in Dict.
+ */
+type SchemaLang = AlternateLang
+
+/** A path in that language: English at the root, Spanish under /es/, Russian under /ru/. */
+const pathOf = (lang: SchemaLang, path: string): string =>
+  lang === 'ru' ? `/ru${path}` : localePath(lang, path)
+
+const websiteId = (lang: SchemaLang) => `${new URL(pathOf(lang, '/'), SITE).href}#website`
 
 /**
  * Fixnote's own profiles on other sites (Telegram bot, Microsoft Store, social accounts). Search
@@ -41,18 +52,18 @@ export const organization = () => ({
   ...(SAME_AS.length ? { sameAs: SAME_AS } : {}),
 })
 
-export const website = (lang: Lang, description: string) => ({
+export const website = (lang: SchemaLang, description: string) => ({
   '@context': 'https://schema.org',
   '@type': 'WebSite',
   '@id': websiteId(lang),
   name: 'Fixnote',
-  url: new URL(localePath(lang, '/'), SITE).href,
+  url: new URL(pathOf(lang, '/'), SITE).href,
   description,
   inLanguage: HTML_LANG[lang],
   publisher: { '@id': ORG_ID },
 })
 
-export const app = (lang: Lang, description: string, image: string) => ({
+export const app = (lang: SchemaLang, description: string, image: string) => ({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
   '@id': APP_ID,
@@ -62,11 +73,11 @@ export const app = (lang: Lang, description: string, image: string) => ({
   applicationSubCategory: 'Note-taking',
   operatingSystem: 'Windows 10, Windows 11, macOS, Web',
   softwareVersion: RELEASES[0]?.version,
-  url: new URL(localePath(lang, '/'), SITE).href,
-  downloadUrl: new URL(localePath(lang, '/download/'), SITE).href,
+  url: new URL(pathOf(lang, '/'), SITE).href,
+  downloadUrl: new URL(pathOf(lang, '/download/'), SITE).href,
   installUrl: 'https://app.fixnote.space/',
   image,
-  inLanguage: [...LANGS],
+  inLanguage: [...LANGS, 'ru'],
   ...(SAME_AS.length ? { sameAs: SAME_AS } : {}),
   publisher: { '@id': ORG_ID },
   offers: [
@@ -100,7 +111,7 @@ export const app = (lang: Lang, description: string, image: string) => ({
 
 /** A page about one part of the site, tied to the site and, when it is about the app, the app. */
 export const webPage = (
-  lang: Lang,
+  lang: SchemaLang,
   url: string,
   name: string,
   description: string,
@@ -133,7 +144,7 @@ export const person = (lang: Lang, id: string, a: Author) => ({
 })
 
 /** The page's Open Graph picture, made after the build by og.mjs. */
-export function ogImagePath(lang: Lang, path: string): string {
+export function ogImagePath(lang: SchemaLang, path: string): string {
   const clean = path.replace(/^\/|\/$/g, '')
   return `/og/${lang}/${clean || 'index'}.png`
 }

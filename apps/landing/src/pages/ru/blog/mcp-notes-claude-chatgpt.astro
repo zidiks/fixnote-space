@@ -1,0 +1,174 @@
+---
+import RuBase from '../../../layouts/RuBase.astro'
+import { breadcrumbs, faqPage, ORG_ID } from '../../../lib/schema'
+import { chrome, RU } from '../../../ru/copy'
+
+const title = 'Как подключить заметки к Claude и ChatGPT по MCP'
+const description =
+  'Пошаговая инструкция: MCP-сервер Fixnote в Claude Desktop, Cursor, Codex и ChatGPT. Что бесплатно, какие права выдать и что не стоит показывать ИИ.'
+
+const published = '2026-11-30'
+const modified = '2026-11-30'
+
+const faq = [
+  {
+    q: 'Можно ли подключить заметки к ChatGPT бесплатно?',
+    a: 'ChatGPT в вебе подключается через удалённый MCP (mcp.fixnote.space), это часть Pro. Бесплатно работает локальный сервер для настольных клиентов — Claude Desktop, Cursor, Codex и другие приложения на компьютере.',
+  },
+  {
+    q: 'Почему Claude не видит заметки после подключения?',
+    a: 'Три частые причины: приложение не перезапустили после добавления сервера; Fixnote закрыт (локальный сервер живёт внутри приложения); на Mac Fixnote запущен не из папки «Программы». Ещё одна — выбран уровень доступа «Выключено».',
+  },
+  {
+    q: 'Безопасно ли давать ИИ доступ к заметкам?',
+    a: 'Да, если ограничить видимые папки и не выдавать уровень «Полный» без необходимости. Заметки шифруются на устройстве, но прочитанное уходит в модель подключённого сервиса — поэтому лучше показать агенту папку «Работа», а не все заметки.',
+  },
+  {
+    q: 'Может ли агент испортить или удалить заметки?',
+    a: 'При уровнях «Только чтение» и «Чтение и запись» — нет: удаление доступно только на уровне «Полный». Все изменения через MCP записываются в журнал активности ИИ, и их можно отменить.',
+  },
+]
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: title,
+    description,
+    inLanguage: 'ru',
+    datePublished: published,
+    dateModified: modified,
+    author: {
+      '@type': 'Person',
+      name: 'Vladimir Mironov',
+      jobTitle: 'соучредитель Fixnote',
+      url: 'https://fixnote.space/authors/vladimir/',
+      sameAs: ['https://www.linkedin.com/in/vladimir-mironov-b0152a1b9'],
+      worksFor: { '@id': ORG_ID },
+    },
+    publisher: { '@id': ORG_ID },
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': 'https://fixnote.space/ru/blog/mcp-notes-claude-chatgpt/',
+    },
+    image: 'https://fixnote.space/og/ru/blog/mcp-notes-claude-chatgpt.png',
+  },
+  faqPage(faq),
+  breadcrumbs([
+    { name: 'Fixnote', url: 'https://fixnote.space/ru/' },
+    { name: 'Статьи', url: 'https://fixnote.space/blog/' },
+    {
+      name: 'Как подключить заметки к Claude и ChatGPT',
+      url: 'https://fixnote.space/ru/blog/mcp-notes-claude-chatgpt/',
+    },
+  ]),
+]
+---
+
+<RuBase
+  title={title}
+  description={description}
+  path={RU.article}
+  type="article"
+  og={{ eyebrow: 'Инструкция' }}
+  jsonLd={jsonLd}
+>
+  <article class="mx-auto w-[87.5%] max-w-[692px] pt-16 pb-16 small:pt-20">
+    <p class="typo-caption text-muted">
+      <a href={RU.home} class="hover:underline">Fixnote</a> · Инструкция
+    </p>
+    <h1 class="typo-headline mt-3 text-ink">Как подключить заметки к Claude и ChatGPT по MCP</h1>
+    <p class="typo-caption mt-4 text-muted">
+      Обновлено <time datetime={modified}>30 ноября 2026</time> · Автор: Vladimir Mironov, соучредитель Fixnote
+    </p>
+
+    <p class="typo-body mt-8 text-black/70">
+      MCP (Model Context Protocol) — способ, которым приложение отдаёт ИИ доступ к своим данным. В Fixnote
+      такой сервер встроен: он подключается одной кнопкой в настройках, работает локально и не требует
+      аккаунта. Ниже — что делать по шагам, что входит в бесплатную версию и каких прав лучше не выдавать.
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Коротко: что бесплатно, а что в Pro</h2>
+    <ul class="typo-body mt-3 space-y-2 text-black/60">
+      <li>
+        <strong class="text-ink">Бесплатно:</strong> локальный MCP для Claude Desktop, Cursor, Codex и
+        других настольных клиентов. Работает без аккаунта и без интернета.
+      </li>
+      <li>
+        <strong class="text-ink">Pro:</strong> удалённый доступ для ChatGPT и claude.ai через
+        mcp.fixnote.space — нужен, чтобы заметки были доступны из веб-версий ИИ.
+      </li>
+    </ul>
+
+    <h2 class="typo-subhead mt-10 text-ink">Шаг 1. Включите сервер в Fixnote</h2>
+    <p class="typo-body mt-3 text-black/60">
+      Откройте настольное приложение → Настройки → ИИ → «Подключённые приложения (MCP)». Здесь же
+      выбирается уровень доступа: начните с «Только чтение» — для вопросов к заметкам этого достаточно.
+      Под таблицей — «Видимые заметки»: если не хотите показывать всё, выберите «Выбранные папки и
+      заметки».
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Шаг 2. Claude Desktop</h2>
+    <p class="typo-body mt-3 text-black/60">
+      В том же разделе нажмите «Добавить в Claude Desktop» — Fixnote запишет настройки в конфигурацию
+      Claude. Полностью закройте Claude и запустите снова: список MCP-серверов читается только при
+      старте. После перезапуска спросите что-нибудь из своих заметок — например, «что мы решили про
+      бюджет». Claude вызовет поиск и покажет, из какой заметки взят ответ.
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Шаг 3. Cursor и Codex</h2>
+    <p class="typo-body mt-3 text-black/60">
+      Кнопки «Добавить в Cursor» и «Добавить в Codex» делают то же самое для редактора и CLI. Если
+      используете другой клиент, нажмите «Скопировать настройки» и вставьте их в конфигурацию MCP своего
+      приложения. Формат обычный: команда запуска сервера и путь к приложению.
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Шаг 4. ChatGPT и claude.ai</h2>
+    <p class="typo-body mt-3 text-black/60">
+      Веб-версии не могут обратиться к вашему компьютеру напрямую, поэтому запрос идёт через ретранслятор
+      mcp.fixnote.space: он передаёт его на ваше устройство и ничего не хранит. Включите удалённый доступ
+      в настройках (это часть Pro), оставьте Fixnote запущенным — и добавьте сервер в ChatGPT или
+      claude.ai по инструкции в приложении.
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Каких прав не выдавать без нужды</h2>
+    <ul class="typo-body mt-3 space-y-2 text-black/60">
+      <li>• «Полный» доступ позволяет удалять заметки. Для чтения и правок хватает «Чтения и записи».</li>
+      <li>• Не показывайте агенту все заметки: папка с рабочими материалами обычно и нужна.</li>
+      <li>• Помните, что прочитанное уходит в модель сервиса — это уже не зона Fixnote.</li>
+      <li>• Заглядывайте в журнал активности ИИ: там видно, что именно менялось, и любой шаг можно отменить.</li>
+    </ul>
+
+    <h2 class="typo-subhead mt-10 text-ink">Если не работает</h2>
+    <ul class="typo-body mt-3 space-y-2 text-black/60">
+      <li>• Перезапустите клиент ИИ — без этого сервер не появится в списке.</li>
+      <li>• Проверьте, что Fixnote запущен: локальный сервер живёт внутри приложения.</li>
+      <li>• На Mac приложение должно лежать в «Программах» — из папки «Загрузки» MCP не поднимется.</li>
+      <li>• Убедитесь, что уровень доступа не «Выключено» и нужные папки отмечены как видимые.</li>
+    </ul>
+
+    <h2 class="typo-subhead mt-10 text-ink">Что дальше</h2>
+    <p class="typo-body mt-3 text-black/60">
+      Когда доступ настроен, заметки перестают быть «складом» и становятся контекстом: агент помнит
+      решения по проекту, находит старые обсуждения и не заставляет пересказывать одно и то же в каждом
+      чате. Если нужен режим без сетевых запросов вообще, выберите локальную модель через Ollama.
+    </p>
+
+    <h2 class="typo-subhead mt-12 text-ink">Частые вопросы</h2>
+    <dl class="mt-5 space-y-5">
+      {
+        faq.map((item) => (
+          <div>
+            <dt class="typo-card-headline text-ink">{item.q}</dt>
+            <dd class="typo-body mt-1 text-black/60">{item.a}</dd>
+          </div>
+        ))
+      }
+    </dl>
+
+    <p class="mt-12 flex flex-wrap gap-3">
+      <a href={RU.download} class="btn-pill btn-pill-orange">{chrome.cta.download}</a>
+      <a href={RU.mcp} class="btn-pill btn-pill-white">Всё про MCP</a>
+    </p>
+  </article>
+</RuBase>

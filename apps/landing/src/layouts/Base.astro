@@ -1,11 +1,22 @@
 ---
 import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
 import Consent from '../components/Consent.astro'
+import ConsentScript from '../components/ConsentScript.astro'
 import Header from '../components/Header.astro'
 import HomeFooter from '../components/HomeFooter.astro'
-import { ANALYTICS, CLOUDFLARE_BEACON, GA4_ID } from '../data/analytics'
-import { HTML_LANG, LANGS, type Lang, localePath, OG_LOCALE, t } from '../i18n'
+import { ANALYTICS, CLOUDFLARE_BEACON } from '../data/analytics'
+import {
+  type AlternateLang,
+  type Alternates,
+  HTML_LANG,
+  LANGS,
+  type Lang,
+  localePath,
+  OG_LOCALE,
+  t,
+} from '../i18n'
 import { app, ogImagePath, organization, webPage, website } from '../lib/schema'
+import { RU_TWINS } from '../ru/twins'
 import '../styles/global.css'
 
 interface Props {
@@ -15,7 +26,7 @@ interface Props {
   /** The page path without its language prefix, e.g. "/features/". */
   path: string
   /** Paths of this page in other languages; by default every language has the same page. */
-  alternates?: Partial<Record<Lang, string>>
+  alternates?: Alternates
   /** A picture instead of the page's own Open Graph card. */
   image?: string
   /** What the page's Open Graph card shows next to its title (og.mjs draws it after the build). */
@@ -58,9 +69,14 @@ const {
   overlay = false,
 } = Astro.props
 const site = Astro.site ?? new URL('https://fixnote.space')
-const alternates: Partial<Record<Lang, string>> =
-  Astro.props.alternates ?? Object.fromEntries(LANGS.map((l) => [l, localePath(l, path)]))
-const canonical = new URL(alternates[lang] ?? localePath(lang, path), site).href
+// Russian pages exist only for the twins in src/ru/twins.ts, so the default list is en + es plus
+// the Russian one where it exists; x-default below always points at the English page.
+const ruTwin = RU_TWINS[path]
+const alternates: Alternates =
+  Astro.props.alternates ??
+  (Object.fromEntries(LANGS.map((l) => [l, localePath(l, path)])) as Alternates)
+const withRu: Alternates = ruTwin ? { ...alternates, ru: ruTwin } : alternates
+const canonical = new URL(withRu[lang] ?? localePath(lang, path), site).href
 const image = new URL(Astro.props.image ?? ogImagePath(lang, path), site).href
 const d = t(lang)
 const hasAppSchema = jsonLd.some((entry) => entry['@type'] === 'SoftwareApplication')
@@ -89,11 +105,11 @@ const graph = [
     <meta name="description" content={description} />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
     {
-      Object.entries(alternates).map(([l, href]) => (
-        <link rel="alternate" hreflang={HTML_LANG[l as Lang]} href={new URL(href, site).href} />
+      Object.entries(withRu).map(([l, href]) => (
+        <link rel="alternate" hreflang={HTML_LANG[l as AlternateLang]} href={new URL(href, site).href} />
       ))
     }
-    {alternates.en && <link rel="alternate" hreflang="x-default" href={new URL(alternates.en, site).href} />}
+    {withRu.en && <link rel="alternate" hreflang="x-default" href={new URL(withRu.en, site).href} />}
     <link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -124,7 +140,7 @@ const graph = [
       class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:shadow"
       >{d.nav.skip}</a
     >
-    <Header lang={lang} path={path} alternates={alternates} overlay={overlay} />
+    <Header lang={lang} path={path} alternates={withRu} overlay={overlay} />
     <main id="main" class:list={['flex-1', path === '/' && 'bg-canvas']}>
       <slot />
     </main>
@@ -143,70 +159,7 @@ const graph = [
       ANALYTICS && (
         <>
           <Consent lang={lang} />
-          <script is:inline define:vars={{ gaId: GA4_ID }}>
-            // Analytics (src/data/analytics.ts): GA4 loads only after "Allow"; "Cookies" in the
-            // footer asks again. Downloads and opening the app are events.
-            ;(() => {
-              const KEY = 'fixnote.consent'
-              const banner = document.getElementById('consent')
-              const read = () => {
-                try {
-                  return localStorage.getItem(KEY)
-                } catch {
-                  return null
-                }
-              }
-              const save = (v) => {
-                try {
-                  localStorage.setItem(KEY, v)
-                } catch {}
-              }
-              let on = false
-              const load = () => {
-                if (on) return
-                on = true
-                if (gaId) {
-                  window.dataLayer = window.dataLayer || []
-                  window.gtag = function () {
-                    window.dataLayer.push(arguments)
-                  }
-                  window.gtag('js', new Date())
-                  window.gtag('config', gaId)
-                  const s = document.createElement('script')
-                  s.async = true
-                  s.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`
-                  document.head.append(s)
-                }
-              }
-              const goal = (name, params) => {
-                if (!on) return
-                if (gaId) window.gtag('event', name, params)
-              }
-              document.addEventListener('click', (e) => {
-                const a = e.target instanceof Element ? e.target.closest('a[href]') : null
-                if (!a) return
-                const dl = a.getAttribute('href').match(/^\/download\/(windows|mac-arm|mac-intel)$/)
-                if (dl) goal('download', { platform: dl[1] })
-                else if (a.href.startsWith('https://app.fixnote.space')) goal('open_app', {})
-                else if (a.hasAttribute('data-consent-open')) {
-                  e.preventDefault()
-                  banner.hidden = false
-                }
-              })
-              for (const b of banner.querySelectorAll('[data-consent]')) {
-                b.addEventListener('click', () => {
-                  const was = read()
-                  save(b.dataset.consent)
-                  banner.hidden = true
-                  if (b.dataset.consent === 'yes') load()
-                  else if (was === 'yes') location.reload()
-                })
-              }
-              const choice = read()
-              if (choice === 'yes') load()
-              else if (choice === null) banner.hidden = false
-            })()
-          </script>
+          <ConsentScript />
         </>
       )
     }

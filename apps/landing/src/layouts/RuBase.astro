@@ -1,0 +1,321 @@
+---
+import geistLatin from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url'
+import word from '../assets/landing/header-word.svg?raw'
+import ConsentScript from '../components/ConsentScript.astro'
+import { ANALYTICS, CLOUDFLARE_BEACON } from '../data/analytics'
+import { OG_LOCALE_RU } from '../i18n'
+import { app, ogImagePath, organization, webPage, website } from '../lib/schema'
+import { CONTACT_EMAIL, chrome, EN, RU } from '../ru/copy'
+import { EN_TWIN } from '../ru/twins'
+import '../styles/global.css'
+
+/**
+ * The layout of the Russian mini-site (/ru/). Russian is not a site language: those six pages are
+ * written by hand, so they carry their own chrome (a plain header, a plain footer, `chrome` from
+ * src/ru/copy.ts) instead of Header.astro and HomeFooter.astro, whose labels come from Dict.
+ *
+ * What is shared with Base.astro on purpose: the head (canonical, hreflang, Open Graph, JSON-LD),
+ * the consent engine, analytics and the fade-in observer. If Russian ever becomes a full locale,
+ * delete this file and add the language to src/i18n/index.ts instead.
+ */
+interface Props {
+  title: string
+  description: string
+  /** The page's Russian path, e.g. "/ru/features/mcp/". */
+  path: string
+  /** Overrides the English twin found in src/ru/twins.ts. */
+  alternates?: { en?: string; es?: string }
+  type?: 'website' | 'article'
+  jsonLd?: Record<string, unknown>[]
+  /** What the Open Graph card drawn by og.mjs shows. */
+  og?: {
+    eyebrow?: string
+    title?: string
+    shot?: string
+    rival?: string
+    /** Drawn like the English home page's card instead: headline lines, lead, chips. */
+    cover?: {
+      lines: string[]
+      sub: string[]
+      cta: string
+      chips: { icon: 'offline' | 'together' | 'encrypted'; text: string }[]
+    }
+  }
+  /** False for pages that are not about the app itself. */
+  aboutApp?: boolean
+}
+const {
+  title,
+  description,
+  path,
+  alternates: given,
+  type = 'website',
+  jsonLd = [],
+  og = {},
+  aboutApp = true,
+} = Astro.props
+
+const site = Astro.site ?? new URL('https://fixnote.space')
+const canonical = new URL(path, site).href
+/** "/ru/features/mcp/" -> "/features/mcp/", the English path the twin and the card are named after. */
+const enPath = EN_TWIN[path]
+const alternates = {
+  ru: path,
+  ...(enPath ? { en: enPath, es: `/es${enPath}` } : {}),
+  ...given,
+}
+const image = new URL(ogImagePath('ru', path.replace(/^\/ru/, '') || '/'), site).href
+const graph = [
+  organization(),
+  website('ru', description),
+  ...(aboutApp ? [app('ru', description, image)] : []),
+  webPage('ru', canonical, title, description, image, aboutApp),
+  ...jsonLd,
+]
+const navLinks = [
+  { label: chrome.nav.mcp, href: RU.mcp },
+  { label: chrome.nav.encryption, href: RU.encryption },
+  { label: chrome.nav.notion, href: RU.vsNotion },
+]
+const langs = [
+  { code: 'en', label: 'EN', href: alternates.en ?? '/', current: false },
+  { code: 'es', label: 'ES', href: alternates.es ?? EN.es, current: false },
+  { code: 'ru', label: 'RU', href: path, current: true },
+]
+---
+
+<!doctype html>
+<html lang="ru" translate="no" class="notranslate">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="google" content="notranslate" />
+    <meta name="yandex" content="notranslate" />
+
+    <script is:inline>document.documentElement.classList.add('js')</script>
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {
+      Object.entries(alternates).map(([code, href]) => (
+        <link rel="alternate" hreflang={code} href={new URL(href, site).href} />
+      ))
+    }
+    {alternates.en && <link rel="alternate" hreflang="x-default" href={new URL(alternates.en, site).href} />}
+    <link rel="preload" href={geistLatin} as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#f6f6f6" />
+    <meta property="og:type" content={type} />
+    <meta property="og:site_name" content="Fixnote" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={title} />
+    <meta name="og-card" content={JSON.stringify(og)} />
+    <meta property="og:locale" content={OG_LOCALE_RU} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <script type="application/ld+json" is:inline set:html={JSON.stringify(graph)} />
+  </head>
+  <body class="flex min-h-screen flex-col overflow-x-clip bg-canvas">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[60] focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:shadow"
+      >К основному содержанию</a
+    >
+
+    <header class="border-b border-black/[0.06]">
+      <div
+        class="mx-auto flex w-[87.5%] max-w-[1120px] flex-wrap items-center gap-x-6 gap-y-3 py-4"
+      >
+        <a
+          href={RU.home}
+          aria-label="Fixnote — на главную"
+          class="block text-ink [&_svg]:h-[22px] [&_svg]:w-auto"
+        >
+          <Fragment set:html={word} />
+        </a>
+        <nav
+          aria-label={chrome.nav.label}
+          class="order-last flex w-full flex-wrap items-center gap-x-4 gap-y-2 pt-1 nav:order-none nav:w-auto nav:pt-0"
+        >
+          {
+            navLinks.map((item) => (
+              <a
+                href={item.href}
+                aria-current={path === item.href ? 'page' : undefined}
+                class="typo-caption text-black/70 transition hover:text-black"
+              >
+                {item.label}
+              </a>
+            ))
+          }
+        </nav>
+        <div class="ml-auto flex items-center gap-4">
+          <p class="typo-footnote flex items-center gap-2 text-black/50">
+            <span class="sr-only">{chrome.nav.language}</span>
+            {
+              langs.map((l, i) => (
+                <>
+                  {i > 0 && <span aria-hidden="true">·</span>}
+                  <a
+                    href={l.href}
+                    hreflang={l.code}
+                    lang={l.code}
+                    aria-current={l.current ? 'true' : undefined}
+                    class:list={['transition hover:text-black', l.current && 'font-semibold text-ink']}
+                  >
+                    {l.label}
+                  </a>
+                </>
+              ))
+            }
+          </p>
+          <a href={RU.download} class="btn-pill btn-pill-orange">{chrome.nav.download}</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="flex-1">
+      <slot />
+    </main>
+
+    <footer class="mt-24 border-t border-black/[0.06]">
+      <div class="mx-auto w-[87.5%] max-w-[1120px] py-12">
+        <div class="grid gap-10 small:grid-cols-3">
+          <div>
+            <p class="typo-caption font-semibold text-ink">{chrome.footer.product}</p>
+            <ul class="mt-3 space-y-2">
+              {
+                [
+                  [chrome.footer.links.overview, RU.home],
+                  [chrome.footer.links.mcp, RU.mcp],
+                  [chrome.footer.links.encryption, RU.encryption],
+                  [chrome.footer.links.notion, RU.vsNotion],
+                  [chrome.footer.links.download, RU.download],
+                ].map(([label, href]) => (
+                  <li>
+                    <a href={href} class="typo-caption text-black/60 transition hover:text-black">
+                      {label}
+                    </a>
+                  </li>
+                ))
+              }
+            </ul>
+          </div>
+          <div>
+            <p class="typo-caption font-semibold text-ink">{chrome.footer.help}</p>
+            <ul class="mt-3 space-y-2">
+              {
+                [
+                  [chrome.footer.links.setup, EN.setup],
+                  [chrome.footer.links.blog, EN.blog],
+                  [chrome.footer.links.releaseNotes, EN.releaseNotes],
+                ].map(([label, href]) => (
+                  <li>
+                    <a href={href} class="typo-caption text-black/60 transition hover:text-black">
+                      {label}
+                    </a>
+                  </li>
+                ))
+              }
+              <li>
+                <a href={`mailto:${CONTACT_EMAIL}`} class="typo-caption text-black/60 transition hover:text-black">
+                  {CONTACT_EMAIL}
+                </a>
+              </li>
+              <li>
+                <button type="button" data-consent-open class="typo-caption text-black/60 transition hover:text-black">
+                  {chrome.consent.cookies}
+                </button>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <p class="typo-caption font-semibold text-ink">{chrome.footer.legal}</p>
+            <ul class="mt-3 space-y-2">
+              {
+                [
+                  [chrome.footer.links.privacy, EN.privacy],
+                  [chrome.footer.links.terms, EN.terms],
+                  [chrome.footer.links.security, EN.security],
+                ].map(([label, href]) => (
+                  <li>
+                    <a href={href} class="typo-caption text-black/60 transition hover:text-black">
+                      {label}
+                    </a>
+                  </li>
+                ))
+              }
+            </ul>
+            <p class="typo-footnote mt-4 max-w-[34ch] text-muted">{chrome.footer.legalNote}</p>
+          </div>
+        </div>
+        <p class="typo-footnote mt-10 text-muted">
+          Fixnote · {chrome.footer.rights} · <a href={EN.es} hreflang="es" lang="es" class="hover:text-black">Español</a>
+          ·
+          <a href={alternates.en ?? '/'} hreflang="en" lang="en" class="hover:text-black">English</a>
+        </p>
+      </div>
+    </footer>
+
+    <div
+      id="consent"
+      role="dialog"
+      aria-live="polite"
+      aria-label="Статистика посещений"
+      hidden
+      class="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-[560px] rounded-2xl border border-line bg-white p-5 shadow-[0_12px_40px_rgba(0,0,0,0.14)]"
+    >
+      <p class="typo-caption text-ink">
+        {chrome.consent.text}{' '}
+        <a href={`${EN.privacy}#cookies`} class="link">Подробнее</a>
+      </p>
+      <div class="mt-4 flex flex-wrap gap-3">
+        <button type="button" data-consent="yes" class="btn btn-primary">{chrome.consent.allow}</button>
+        <button type="button" data-consent="no" class="btn btn-neutral">{chrome.consent.deny}</button>
+      </div>
+    </div>
+
+    {
+      CLOUDFLARE_BEACON && (
+        <script
+          is:inline
+          defer
+          src="https://static.cloudflareinsights.com/beacon.min.js"
+          data-cf-beacon={JSON.stringify({ token: CLOUDFLARE_BEACON })}
+        />
+      )
+    }
+    {ANALYTICS && <ConsentScript />}
+
+    <script is:inline>
+      // Blocks marked .fx fade in as they arrive, exactly as on the English pages.
+      ;(() => {
+        const show = (el) => el.classList.add('in')
+        if (!('IntersectionObserver' in window)) {
+          document.querySelectorAll('.fx').forEach(show)
+          return
+        }
+        const io = new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) {
+              if (!e.isIntersecting && e.boundingClientRect.top > 0) continue
+              show(e.target)
+              io.unobserve(e.target)
+            }
+          },
+          { threshold: 0.12, rootMargin: '0px 0px -6% 0px' },
+        )
+        document.querySelectorAll('.fx').forEach((el) => io.observe(el))
+      })()
+    </script>
+  </body>
+</html>

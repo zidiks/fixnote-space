@@ -1,11 +1,11 @@
 ---
 import globe from '../assets/landing/globe.svg?url'
-import { LANG_NAMES, LANGS, type Lang, localePath, t } from '../i18n'
+import { type Alternates, LANG_NAMES, LANGS, type Lang, localePath, t } from '../i18n'
 
 /** Links to this page in the other languages (the home page where a translation is missing). */
 interface Props {
   lang: Lang
-  alternates: Partial<Record<Lang, string>>
+  alternates: Alternates
   /** Opens upwards (in the footer). */
   up?: boolean
   /** Shown as the language's name in small print. */
@@ -14,6 +14,8 @@ interface Props {
   large?: boolean
 }
 const { lang, alternates, up = false, footer = false, large = false } = Astro.props
+/** Russian exists only for the pages in src/ru/twins.ts, so it appears only where it has one. */
+const langs = [...LANGS, ...(alternates.ru ? (['ru'] as const) : [])]
 ---
 
 <details class="group relative" data-language-menu>
@@ -48,10 +50,10 @@ const { lang, alternates, up = false, footer = false, large = false } = Astro.pr
     ]}
   >
     {
-      LANGS.map((l) => (
+      langs.map((l) => (
         <li>
           <a
-            href={alternates[l] ?? localePath(l, '/')}
+            href={alternates[l] ?? (l === 'ru' ? '/ru/' : localePath(l, '/'))}
             hreflang={l}
             lang={l}
             aria-current={l === lang ? 'true' : undefined}

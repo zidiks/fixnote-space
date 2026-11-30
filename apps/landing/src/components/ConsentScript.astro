@@ -1,0 +1,80 @@
+---
+import { ANALYTICS, GA4_ID } from '../data/analytics'
+
+/**
+ * The consent engine behind GA4: it reads the choice stored by the banner (`[data-consent]` buttons
+ * in `#consent`), loads gtag only after "Allow", and sends the two events the site cares about —
+ * a download and opening the app. The banner's markup is the caller's, so the Russian mini-site
+ * (src/layouts/RuBase.astro) can word it in Russian while keeping this one copy of the logic.
+ */
+---
+
+{
+  ANALYTICS && (
+    <script is:inline define:vars={{ gaId: GA4_ID }}>
+      // Analytics (src/data/analytics.ts): GA4 loads only after "Allow"; "Cookies" in the footer
+      // asks again. Downloads and opening the app are events.
+      ;(() => {
+        const KEY = 'fixnote.consent'
+        const banner = document.getElementById('consent')
+        if (!banner) return
+        const read = () => {
+          try {
+            return localStorage.getItem(KEY)
+          } catch {
+            return null
+          }
+        }
+        const save = (v) => {
+          try {
+            localStorage.setItem(KEY, v)
+          } catch {}
+        }
+        let on = false
+        const load = () => {
+          if (on) return
+          on = true
+          if (gaId) {
+            window.dataLayer = window.dataLayer || []
+            window.gtag = function () {
+              window.dataLayer.push(arguments)
+            }
+            window.gtag('js', new Date())
+            window.gtag('config', gaId)
+            const s = document.createElement('script')
+            s.async = true
+            s.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`
+            document.head.append(s)
+          }
+        }
+        const goal = (name, params) => {
+          if (!on) return
+          if (gaId) window.gtag('event', name, params)
+        }
+        document.addEventListener('click', (e) => {
+          const a = e.target instanceof Element ? e.target.closest('a[href]') : null
+          if (!a) return
+          const dl = a.getAttribute('href').match(/^\/download\/(windows|mac-arm|mac-intel)$/)
+          if (dl) goal('download', { platform: dl[1] })
+          else if (a.href.startsWith('https://app.fixnote.space')) goal('open_app', {})
+          else if (a.hasAttribute('data-consent-open')) {
+            e.preventDefault()
+            banner.hidden = false
+          }
+        })
+        for (const b of banner.querySelectorAll('[data-consent]')) {
+          b.addEventListener('click', () => {
+            const was = read()
+            save(b.dataset.consent)
+            banner.hidden = true
+            if (b.dataset.consent === 'yes') load()
+            else if (was === 'yes') location.reload()
+          })
+        }
+        const choice = read()
+        if (choice === 'yes') load()
+        else if (choice === null) banner.hidden = false
+      })()
+    </script>
+  )
+}

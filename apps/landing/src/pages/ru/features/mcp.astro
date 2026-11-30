@@ -1,0 +1,239 @@
+---
+import RuBase from '../../../layouts/RuBase.astro'
+import { breadcrumbs, faqPage } from '../../../lib/schema'
+import { chrome, RU } from '../../../ru/copy'
+
+const title = 'MCP для заметок: Claude, ChatGPT и Cursor | Fixnote'
+const description =
+  'Подключите заметки Fixnote к Claude Desktop, Cursor, Codex или ChatGPT по MCP. Вы выбираете уровень доступа и папки, изменения записываются в журнал ИИ.'
+
+const steps = [
+  {
+    title: 'Откройте Настройки → ИИ',
+    text: 'В настольном приложении: Настройки → ИИ → «Подключённые приложения (MCP)».',
+  },
+  {
+    title: 'Нажмите кнопку нужного приложения',
+    text: '«Добавить в Claude Desktop», «Добавить в Cursor» или «Добавить в Codex» — Fixnote сам запишет настройки. Для других клиентов есть «Скопировать настройки».',
+  },
+  {
+    title: 'Перезапустите приложение',
+    text: 'Claude Desktop, Cursor и Codex читают список MCP-серверов только при запуске, поэтому перезапуск обязателен.',
+  },
+  {
+    title: 'Задайте границы доступа',
+    text: 'Выберите уровень доступа и папки, которые приложение может видеть. Всё остальное для него не существует.',
+  },
+]
+
+const levels = [
+  { name: 'Выключено', text: 'Приложение не видит ничего.' },
+  {
+    name: 'Только чтение',
+    text: 'Поиск, чтение заметок и последних записей, открытие картинок и файлов. Уровень по умолчанию.',
+  },
+  {
+    name: 'Чтение и запись',
+    text: 'Плюс создание и правка заметок и папок, перемещение заметок, вложения. Удаление запрещено.',
+  },
+  {
+    name: 'Полный',
+    text: 'Всё перечисленное плюс удаление. Удалённые заметки можно вернуть из журнала активности ИИ.',
+  },
+]
+
+const clients = [
+  {
+    name: 'Claude Desktop',
+    how: 'Локальный MCP',
+    plan: 'Free',
+    note: 'Работает на вашем компьютере, аккаунт и интернет не нужны.',
+  },
+  {
+    name: 'Cursor',
+    how: 'Локальный MCP',
+    plan: 'Free',
+    note: 'Кнопка «Добавить в Cursor» пишет конфигурацию сама.',
+  },
+  {
+    name: 'Codex',
+    how: 'Локальный MCP',
+    plan: 'Free',
+    note: 'То же: кнопка в настройках и перезапуск клиента.',
+  },
+  {
+    name: 'ChatGPT (веб)',
+    how: 'Удалённый MCP через mcp.fixnote.space',
+    plan: 'Pro',
+    note: 'Наш сервер передаёт запрос на ваше устройство и ничего не хранит.',
+  },
+  {
+    name: 'claude.ai (веб)',
+    how: 'Удалённый MCP через mcp.fixnote.space',
+    plan: 'Pro',
+    note: 'Нужно, чтобы приложение Fixnote было запущено с включённым удалённым доступом.',
+  },
+  {
+    name: 'Другой клиент MCP',
+    how: 'Локальный MCP',
+    plan: 'Free',
+    note: '«Скопировать настройки» и вставить в конфигурацию клиента.',
+  },
+]
+
+const faq = [
+  {
+    q: 'Нужен ли Pro для Claude Desktop?',
+    a: 'Нет. Локальный MCP-сервер входит в бесплатный план: он работает на вашем компьютере, не требует аккаунта и интернета, и работает даже в режиме «Только на этом устройстве». Pro нужен для удалённого доступа из ChatGPT и claude.ai.',
+  },
+  {
+    q: 'Может ли Claude удалить мои заметки?',
+    a: 'Только при уровне «Полный». При «Чтение и запись» приложение создаёт и правит заметки, но не удаляет их. Всё, что было удалено через MCP, восстанавливается из журнала активности ИИ в Настройках → ИИ.',
+  },
+  {
+    q: 'Что именно увидит подключённое приложение?',
+    a: 'Только выбранные папки с подпапками и отдельно добавленные заметки. Если выбрать «Выбранные папки и заметки», остальное для приложения не существует, а новые заметки оно сможет создавать только в отмеченных папках. Картинка или файл доступны, только если приложение видит заметку, в которой они лежат.',
+  },
+  {
+    q: 'Куда уходят данные, которые прочитал Claude или ChatGPT?',
+    a: 'В модель этого сервиса — например, в Anthropic для Claude — на условиях самого сервиса. Fixnote шифрует заметки на устройстве, но не может управлять тем, что подключённое приложение делает с прочитанным. Поэтому показывайте ему только нужные папки.',
+  },
+  {
+    q: 'Работает ли MCP в браузере?',
+    a: 'Локальный сервер — только в настольных приложениях для Windows и macOS. Удалённый доступ для ChatGPT и claude.ai работает и из веб-версии: app.fixnote.space должен быть открыт с включённым удалённым доступом.',
+  },
+]
+---
+
+<RuBase
+  title={title}
+  description={description}
+  path={RU.mcp}
+  og={{ eyebrow: 'MCP', shot: 'ru/settings-integrations' }}
+  jsonLd={[
+    faqPage(faq),
+    breadcrumbs([
+      { name: 'Fixnote', url: 'https://fixnote.space/ru/' },
+      { name: 'MCP для ИИ', url: 'https://fixnote.space/ru/features/mcp/' },
+    ]),
+  ]}
+>
+  <article class="mx-auto w-[87.5%] max-w-[820px] pt-16 pb-10 small:pt-20">
+    <p class="typo-caption font-semibold tracking-[0.02em] text-muted uppercase">MCP</p>
+    <h1 class="typo-headline mt-3 text-ink">Заметки как память для Claude, ChatGPT и Cursor</h1>
+    <p class="typo-intro mt-5 max-w-[54ch] text-black/60">
+      Хотите, чтобы Claude или ChatGPT знали, что вы решили по проекту, и не приходилось пересказывать
+      это в каждом чате? MCP-сервер внутри Fixnote даёт им доступ к заметкам — и только к тем, которые
+      вы разрешили.
+    </p>
+
+    <h2 class="typo-subhead mt-12 text-ink">Зачем это нужно</h2>
+    <p class="typo-body mt-3 text-black/60">
+      Решения, черновики и списки живут в заметках, а работа идёт в Claude или в редакторе кода — и
+      приходится вручную копировать текст в чат, следя за тем, чтобы в него не попало лишнее. С MCP
+      приложение само находит нужную заметку: спросите «что мы решили про оплату» — и ответ придёт из
+      ваших записей, со ссылкой на них.
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Как подключить</h2>
+    <ol class="mt-4 space-y-4">
+      {
+        steps.map((step, i) => (
+          <li class="rounded-2xl bg-white p-5 ring-1 ring-black/5">
+            <p class="typo-footnote font-semibold text-muted">Шаг {i + 1}</p>
+            <h3 class="typo-card-headline mt-1 text-ink">{step.title}</h3>
+            <p class="typo-body mt-1 text-black/60">{step.text}</p>
+          </li>
+        ))
+      }
+    </ol>
+    <p class="typo-footnote mt-3 text-muted">
+      На Mac сначала перетащите Fixnote в «Программы» и запустите оттуда — иначе приложение само
+      попросит это сделать перед подключением MCP.
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Четыре уровня доступа</h2>
+    <div class="mt-4 overflow-x-auto">
+      <table class="w-full border-collapse text-left">
+        <thead>
+          <tr class="border-b border-black/10">
+            <th class="typo-caption py-3 pr-4 font-semibold text-ink">Уровень</th>
+            <th class="typo-caption py-3 font-semibold text-ink">Что разрешено</th>
+          </tr>
+        </thead>
+        <tbody class="typo-caption text-black/60">
+          {
+            levels.map((l) => (
+              <tr class="border-b border-black/5">
+                <td class="py-3 pr-4 align-top font-semibold text-ink">{l.name}</td>
+                <td class="py-3">{l.text}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="typo-body mt-4 text-black/60">
+      Под таблицей — «Видимые заметки»: «Все заметки» или «Выбранные папки и заметки». Второй вариант
+      обычно и нужен: приложение видит выбранные папки с подпапками и отдельные заметки, а остальное для
+      него не существует. Любое изменение через MCP записывается в журнал активности ИИ — и его можно
+      отменить там же.
+    </p>
+
+    <h2 class="typo-subhead mt-10 text-ink">Кто как подключается</h2>
+    <div class="mt-4 overflow-x-auto">
+      <table class="w-full border-collapse text-left">
+        <thead>
+          <tr class="border-b border-black/10">
+            <th class="typo-caption py-3 pr-4 font-semibold text-ink">Приложение</th>
+            <th class="typo-caption py-3 pr-4 font-semibold text-ink">Доступ</th>
+            <th class="typo-caption py-3 pr-4 font-semibold text-ink">Тариф</th>
+            <th class="typo-caption py-3 font-semibold text-ink">Детали</th>
+          </tr>
+        </thead>
+        <tbody class="typo-caption text-black/60">
+          {
+            clients.map((c) => (
+              <tr class="border-b border-black/5">
+                <td class="py-3 pr-4 align-top font-semibold text-ink">{c.name}</td>
+                <td class="py-3 pr-4 align-top">{c.how}</td>
+                <td class="py-3 pr-4 align-top">{c.plan}</td>
+                <td class="py-3 align-top">{c.note}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="typo-subhead mt-10 text-ink">Что важно знать о приватности</h2>
+    <p class="typo-body mt-3 text-black/60">
+      Локальный сервер для Claude Desktop, Cursor и Codex работает на вашем компьютере и читает локальную
+      базу — наш сервер в этом не участвует. ChatGPT и claude.ai обращаются к mcp.fixnote.space: сервер
+      передаёт запрос на ваше устройство и ничего не хранит. Заметки зашифрованы на устройстве
+      (XChaCha20-Poly1305), но то, что подключённое приложение прочитало, уходит в его модель на условиях
+      этого сервиса — поэтому ограничивайте видимые папки.
+    </p>
+    <p class="mt-6 flex flex-wrap gap-3">
+      <a href={RU.encryption} class="btn-pill btn-pill-white">Как устроено шифрование</a>
+      <a href={RU.article} class="btn-pill btn-pill-white">Пошагово: Claude и ChatGPT</a>
+    </p>
+
+    <h2 class="typo-subhead mt-12 text-ink">Частые вопросы</h2>
+    <dl class="mt-5 space-y-5">
+      {
+        faq.map((item) => (
+          <div>
+            <dt class="typo-card-headline text-ink">{item.q}</dt>
+            <dd class="typo-body mt-1 text-black/60">{item.a}</dd>
+          </div>
+        ))
+      }
+    </dl>
+
+    <p class="typo-body mt-12 text-black/60">
+      Дальше: <a class="font-semibold text-ink underline decoration-black/20 underline-offset-2 hover:decoration-black" href={RU.download}>{chrome.cta.download}</a>
+      и подключите MCP в настройках — это бесплатно.
+    </p>
+  </article>
+</RuBase>

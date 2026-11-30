@@ -9,10 +9,23 @@ export const LANGS = ['en', 'es'] as const
 export type Lang = (typeof LANGS)[number]
 export const DEFAULT_LANG: Lang = 'en'
 
+/**
+ * Russian is a hand-written mini-site under /ru/ (src/ru, src/pages/ru): six pages, its own chrome,
+ * no entry in Dict. It is a language the head can advertise, not a site language, so it never has to
+ * keep the whole dictionary in sync. Fold it into Lang if it ever grows into a full locale.
+ */
+export type AlternateLang = Lang | 'ru'
+export type Alternates = Partial<Record<AlternateLang, string>>
+
 /** Names in their own language, for the language switcher. */
-export const LANG_NAMES: Record<Lang, string> = { en: 'English', es: 'Español' }
-export const HTML_LANG: Record<Lang, string> = { en: 'en', es: 'es' }
+export const LANG_NAMES: Record<AlternateLang, string> = {
+  en: 'English',
+  es: 'Español',
+  ru: 'Русский',
+}
+export const HTML_LANG: Record<AlternateLang, string> = { en: 'en', es: 'es', ru: 'ru' }
 export const OG_LOCALE: Record<Lang, string> = { en: 'en_US', es: 'es_ES' }
+export const OG_LOCALE_RU = 'ru_RU'
 
 export const APP_URL = 'https://app.fixnote.space/'
 

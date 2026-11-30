@@ -1,0 +1,194 @@
+---
+import RuBase from '../../layouts/RuBase.astro'
+import { breadcrumbs, faqPage } from '../../lib/schema'
+import { APP_URL, CONTACT_EMAIL, chrome, DOWNLOADS, EN, RU } from '../../ru/copy'
+
+const title = 'Скачать Fixnote: Windows, macOS и веб-версия'
+const description =
+  'Скачайте Fixnote для Windows 10/11 или macOS (Apple Silicon и Intel) либо откройте в браузере. Бесплатно, без аккаунта; локальный MCP — в Free.'
+
+const platforms = [
+  {
+    name: 'Windows 10 и 11',
+    note: 'Установщик .exe, 64-битная система',
+    href: DOWNLOADS.windows,
+    cta: 'Скачать для Windows',
+  },
+  {
+    name: 'macOS, Apple Silicon',
+    note: 'M1, M2, M3, M4 — образ .dmg',
+    href: DOWNLOADS.macArm,
+    cta: 'Скачать для Apple Silicon',
+  },
+  {
+    name: 'macOS, Intel',
+    note: 'Процессоры Intel — образ .dmg',
+    href: DOWNLOADS.macIntel,
+    cta: 'Скачать для Intel',
+  },
+]
+
+const faq = [
+  {
+    q: 'Нужен ли аккаунт, чтобы начать?',
+    a: 'Нет. Бесплатная версия работает без аккаунта и без интернета: заметки, поиск, офлайн-диктовка и локальный MCP-сервер для Claude Desktop, Cursor и Codex. Аккаунт нужен только для зашифрованной синхронизации между устройствами и облачных функций Pro.',
+  },
+  {
+    q: 'Система предупреждает о неизвестном разработчике. Это нормально?',
+    a: 'Да. На Windows при первом запуске SmartScreen может попросить подтверждение: «Подробнее» → «Выполнить в любом случае». На macOS приложение нужно сначала перетащить в «Программы» и запускать оттуда — иначе Fixnote сам попросит это сделать.',
+  },
+  {
+    q: 'Чем отличаются локальный и удалённый MCP?',
+    a: 'Локальный сервер работает на вашем компьютере и читает локальную базу заметок: он бесплатный, не требует аккаунта и работает офлайн — для Claude Desktop, Cursor и Codex. Удалённый доступ через mcp.fixnote.space нужен ChatGPT и claude.ai: запрос проходит через наш сервер, который ничего не хранит и передаёт его на ваше устройство. Это часть Pro.',
+  },
+  {
+    q: 'Что будет, если я перестану платить за Pro?',
+    a: 'Заметки остаются на устройствах, экспорт в Markdown доступен всегда. Pro действует до конца оплаченного периода, затем облачные функции приостанавливаются до продления — данные не удаляются.',
+  },
+  {
+    q: 'Можно ли забрать заметки из Fixnote?',
+    a: 'Да, экспорт в Markdown — в любой момент и без ограничений. Импорт работает из Bear, Notion, Obsidian и папок Markdown, а на macOS — ещё из Apple Notes.',
+  },
+]
+---
+
+<RuBase
+  title={title}
+  description={description}
+  path={RU.download}
+  og={{ shot: 'ru/home' }}
+  jsonLd={[
+    faqPage(faq),
+    breadcrumbs([
+      { name: 'Fixnote', url: 'https://fixnote.space/ru/' },
+      { name: 'Скачать', url: 'https://fixnote.space/ru/download/' },
+    ]),
+  ]}
+>
+  <section class="mx-auto w-[87.5%] max-w-[1120px] pt-16 pb-8 small:pt-20">
+    <p class="typo-caption font-semibold tracking-[0.02em] text-muted uppercase">Загрузка</p>
+    <h1 class="typo-headline mt-3 text-ink">Fixnote для ваших устройств</h1>
+    <p class="typo-intro mt-5 max-w-[52ch] text-black/60">
+      Один и тот же набор заметок в приложении для Windows, в приложении для macOS и в браузере.
+      Начинать можно без аккаунта: первая заметка пишется сразу после установки.
+    </p>
+  </section>
+
+  <section class="mx-auto w-[87.5%] max-w-[1120px] py-6" aria-labelledby="platforms">
+    <h2 id="platforms" class="sr-only">Платформы</h2>
+    <div class="grid gap-4 small:grid-cols-3">
+      {
+        platforms.map((p) => (
+          <div class="flex flex-col rounded-2xl bg-white p-6 ring-1 ring-black/5">
+            <h3 class="typo-card-headline text-ink">{p.name}</h3>
+            <p class="typo-caption mt-1 text-black/50">{p.note}</p>
+            <a href={p.href} class="btn-pill btn-pill-orange mt-5">{p.cta}</a>
+          </div>
+        ))
+      }
+    </div>
+    <div class="mt-4 rounded-2xl bg-white p-6 ring-1 ring-black/5">
+      <h3 class="typo-card-headline text-ink">Веб-версия</h3>
+      <p class="typo-caption mt-1 text-black/50">
+        Открывается в браузере на компьютере и на телефоне: без установки, с тем же аккаунтом. Часть
+        возможностей — локальный MCP и офлайн-режим — работает только в настольных приложениях.
+      </p>
+      <a href={APP_URL} class="btn-pill btn-pill-white mt-5">{chrome.cta.browser}</a>
+    </div>
+  </section>
+
+  <section class="mx-auto w-[87.5%] max-w-[820px] py-8" aria-labelledby="after">
+    <h2 id="after" class="typo-subhead text-ink">Что происходит после установки</h2>
+    <ol class="typo-body mt-4 space-y-3 text-black/60">
+      <li>
+        <strong class="text-ink">1. Заметка.</strong> Нажмите «Новая заметка» или горячую клавишу — окно
+        открывается поверх любого приложения. Текст сохраняется локально, интернет не нужен.
+      </li>
+      <li>
+        <strong class="text-ink">2. Поиск.</strong> Поиск ищет по смыслу, поэтому «тот разговор про
+        отпуск» находит нужную заметку. То же с текстом внутри скриншотов и PDF.
+      </li>
+      <li>
+        <strong class="text-ink">3. Синхронизация (по желанию).</strong> Если нужны несколько устройств,
+        включите зашифрованную синхронизацию: при создании аккаунта Fixnote покажет фразу из 12 слов —
+        выпишите её и храните отдельно. Без этой фразы восстановить доступ к синхронизированным заметкам
+        невозможно: ключ есть только у вас.
+      </li>
+      <li>
+        <strong class="text-ink">4. ИИ (по желанию).</strong> Локальный MCP-сервер подключается в
+        Настройках → ИИ → «Подключённые приложения (MCP)» одной кнопкой для Claude Desktop, Cursor или
+        Codex. Он бесплатный и работает без аккаунта.
+      </li>
+    </ol>
+  </section>
+
+  <section class="mx-auto w-[87.5%] max-w-[820px] py-8" aria-labelledby="req">
+    <h2 id="req" class="typo-subhead text-ink">Требования и детали</h2>
+    <div class="mt-4 overflow-x-auto">
+      <table class="w-full border-collapse text-left">
+        <tbody class="typo-caption text-black/60">
+          <tr class="border-b border-black/5">
+            <th class="w-1/3 py-3 pr-4 font-semibold text-ink">Windows</th>
+            <td class="py-3">Windows 10 или 11, 64-битная система, установщик .exe</td>
+          </tr>
+          <tr class="border-b border-black/5">
+            <th class="py-3 pr-4 font-semibold text-ink">macOS</th>
+            <td class="py-3">Отдельные сборки для Apple Silicon и для Intel, образ .dmg</td>
+          </tr>
+          <tr class="border-b border-black/5">
+            <th class="py-3 pr-4 font-semibold text-ink">Браузер</th>
+            <td class="py-3">Любой современный браузер; на телефоне — веб-версия</td>
+          </tr>
+          <tr class="border-b border-black/5">
+            <th class="py-3 pr-4 font-semibold text-ink">Аккаунт</th>
+            <td class="py-3">Не нужен для бесплатных функций; нужен для синхронизации и Pro</td>
+          </tr>
+          <tr class="border-b border-black/5">
+            <th class="py-3 pr-4 font-semibold text-ink">Интернет</th>
+            <td class="py-3">Не нужен для заметок, поиска, диктовки и локального MCP</td>
+          </tr>
+          <tr>
+            <th class="py-3 pr-4 font-semibold text-ink">Формат данных</th>
+            <td class="py-3">Markdown; экспорт в любой момент, импорт из Bear, Notion, Obsidian</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="typo-footnote mt-4 text-muted">
+      Если установка не идёт или приложение не запускается, напишите на
+      <a class="underline decoration-black/20 underline-offset-2 hover:decoration-black" href={`mailto:${CONTACT_EMAIL}`}>
+        {CONTACT_EMAIL}
+      </a> — отвечаем на русском и английском. Пошаговая инструкция есть в
+      <a class="underline decoration-black/20 underline-offset-2 hover:decoration-black" href={EN.setup}>разделе «Установка» (EN)</a>.
+    </p>
+  </section>
+
+  <section class="mx-auto w-[87.5%] max-w-[820px] py-8" aria-labelledby="faq">
+    <h2 id="faq" class="typo-subhead text-ink">Частые вопросы об установке</h2>
+    <dl class="mt-5 space-y-5">
+      {
+        faq.map((item) => (
+          <div>
+            <dt class="typo-card-headline text-ink">{item.q}</dt>
+            <dd class="typo-body mt-1 text-black/60">{item.a}</dd>
+          </div>
+        ))
+      }
+    </dl>
+  </section>
+
+  <section class="mx-auto w-[87.5%] max-w-[820px] pb-16">
+    <div class="rounded-3xl bg-white p-8 ring-1 ring-black/5">
+      <h2 class="typo-subhead text-ink">Не уверены, что подойдёт?</h2>
+      <p class="typo-body mt-2 max-w-[54ch] text-black/60">
+        Откройте веб-версию — она не требует установки. Или посмотрите, чем Fixnote отличается от
+        Notion и как устроено шифрование, прежде чем ставить приложение.
+      </p>
+      <div class="mt-5 flex flex-wrap gap-3">
+        <a href={RU.mcp} class="btn-pill btn-pill-white">MCP для ИИ</a>
+        <a href={RU.encryption} class="btn-pill btn-pill-white">Шифрование</a>
+        <a href={RU.vsNotion} class="btn-pill btn-pill-white">Fixnote или Notion</a>
+      </div>
+    </div>
+  </section>
+</RuBase>

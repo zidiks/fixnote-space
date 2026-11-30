@@ -1,0 +1,163 @@
+---
+import RuBase from '../../../layouts/RuBase.astro'
+import { breadcrumbs, faqPage } from '../../../lib/schema'
+import { chrome, EN, RU } from '../../../ru/copy'
+
+const title = 'Fixnote или Notion: что выбрать для личных заметок'
+const description =
+  'Честное сравнение Notion и Fixnote: шифрование, работа офлайн, доступ ИИ к заметкам, цена и экспорт. Где Notion сильнее — тоже написано.'
+
+const rows = [
+  {
+    what: 'Шифрование заметок',
+    notion: 'На стороне сервиса: компания может прочитать данные',
+    fix: 'На устройстве, XChaCha20-Poly1305: ключ только у вас',
+  },
+  {
+    what: 'Работа без интернета',
+    notion: 'Частично: офлайн-режим есть, но часть функций и синхронизация недоступны',
+    fix: 'Полноценно: заметки, поиск, диктовка и локальный MCP работают офлайн',
+  },
+  {
+    what: 'Доступ ИИ к заметкам',
+    notion: 'Notion AI внутри сервиса; внешним агентам нужны интеграции и открытые права',
+    fix: 'MCP: Claude, ChatGPT, Cursor и Codex читают то, что вы разрешили, с журналом изменений',
+  },
+  {
+    what: 'Где обрабатывается ИИ',
+    notion: 'На серверах Notion и партнёрских моделей',
+    fix: 'Три режима: Fixnote AI, свой ключ API или Ollama локально',
+  },
+  {
+    what: 'Совместная работа',
+    notion: 'Сильная сторона: права, комментарии, базы, публичные страницы',
+    fix: 'Есть: общие папки и заметки, четыре роли, комментарии к фрагментам',
+  },
+  {
+    what: 'Структура данных',
+    notion: 'Базы данных, связи, представления — почти как приложение внутри приложения',
+    fix: 'Заметки и папки; упорядочивание помогает ИИ, но баз данных нет',
+  },
+  {
+    what: 'Цена',
+    notion: 'Бесплатный план с лимитами; ИИ и командные функции — по подписке',
+    fix: 'Free бесплатно навсегда, без аккаунта; Pro — $7 в месяц или $60 в год',
+  },
+  {
+    what: 'Выход из сервиса',
+    notion: 'Экспорт Markdown и HTML, часть структуры теряется',
+    fix: 'Экспорт Markdown без ограничений, импорт из Notion, Bear и Obsidian',
+  },
+]
+
+const faq = [
+  {
+    q: 'Notion читает мои заметки?',
+    a: 'Notion шифрует данные на своей стороне, то есть технически может их прочитать — как и любой сервис, где ключ находится у компании. В Fixnote ключ шифрования есть только у вас, и сервер хранит лишь шифротекст.',
+  },
+  {
+    q: 'Можно ли перенести заметки из Notion в Fixnote?',
+    a: 'Да: Fixnote импортирует экспорт Notion, а также Bear, Obsidian и папки Markdown. Страницы переносятся как заметки, вложенные файлы — как вложения. Базы данных Notion не переносятся как базы: они становятся заметками.',
+  },
+  {
+    q: 'Что лучше для команды?',
+    a: 'Если нужны базы данных, представления и публичные страницы — Notion. Если команда работает с заметками и хочет, чтобы доступ ИИ был ограничен папками и записывался в журнал, — Fixnote.',
+  },
+  {
+    q: 'Есть ли в Fixnote аналог Notion AI?',
+    a: 'Да, и в трёх вариантах: встроенный Fixnote AI, свой ключ API любого провайдера или локальная модель через Ollama — последний режим вообще не отправляет данные в сеть.',
+  },
+  {
+    q: 'Сколько стоит Fixnote по сравнению с Notion?',
+    a: 'Бесплатная версия Fixnote не ограничивает число заметок и не требует аккаунта: заметки, поиск, офлайн-диктовка и локальный MCP входят в неё. Pro стоит $7 в месяц или $60 в год и добавляет зашифрованную синхронизацию, ИИ и совместную работу.',
+  },
+]
+---
+
+<RuBase
+  title={title}
+  description={description}
+  path={RU.vsNotion}
+  og={{ eyebrow: 'Сравнение', rival: 'notion' }}
+  jsonLd={[
+    faqPage(faq),
+    breadcrumbs([
+      { name: 'Fixnote', url: 'https://fixnote.space/ru/' },
+      { name: 'Fixnote или Notion', url: 'https://fixnote.space/ru/vs/notion/' },
+    ]),
+  ]}
+>
+  <article class="mx-auto w-[87.5%] max-w-[900px] pt-16 pb-10 small:pt-20">
+    <p class="typo-caption font-semibold tracking-[0.02em] text-muted uppercase">Сравнение</p>
+    <h1 class="typo-headline mt-3 text-ink">Fixnote и Notion: для чего подходит каждый</h1>
+    <p class="typo-intro mt-5 max-w-[56ch] text-black/60">
+      Notion — рабочее пространство для команд: базы, вики, публичные страницы. Fixnote — личные заметки,
+      которые шифруются на устройстве и служат памятью для ИИ. Ниже — честная разница, включая пункты, где
+      Notion сильнее.
+    </p>
+
+    <div class="mt-8 overflow-x-auto">
+      <table class="w-full border-collapse text-left">
+        <thead>
+          <tr class="border-b border-black/10">
+            <th class="typo-caption py-3 pr-4 font-semibold text-ink">Что сравниваем</th>
+            <th class="typo-caption py-3 pr-4 font-semibold text-ink">Notion</th>
+            <th class="typo-caption py-3 font-semibold text-ink">Fixnote</th>
+          </tr>
+        </thead>
+        <tbody class="typo-caption text-black/60">
+          {
+            rows.map((r) => (
+              <tr class="border-b border-black/5">
+                <td class="py-3 pr-4 align-top font-semibold text-ink">{r.what}</td>
+                <td class="py-3 pr-4 align-top">{r.notion}</td>
+                <td class="py-3 align-top">{r.fix}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="typo-subhead mt-12 text-ink">Когда стоит выбрать Notion</h2>
+    <ul class="typo-body mt-3 space-y-2 text-black/60">
+      <li>• Нужны базы данных с фильтрами, связями и представлениями — канбан, таблицы, календари.</li>
+      <li>• Нужен публичный сайт или вики из тех же страниц.</li>
+      <li>• Команда живёт в общем пространстве, и администрирование прав важнее, чем шифрование на устройстве.</li>
+      <li>• Уже построены процессы, и стоимость переезда выше выгоды.</li>
+    </ul>
+
+    <h2 class="typo-subhead mt-10 text-ink">Когда стоит выбрать Fixnote</h2>
+    <ul class="typo-body mt-3 space-y-2 text-black/60">
+      <li>• Заметки — личные: планы, деньги, здоровье, черновики. Их не должно читать ни приложение, ни сервис.</li>
+      <li>• Нужна работа без интернета — в поездке, в метро, на даче.</li>
+      <li>• Хочется, чтобы Claude, ChatGPT или Cursor знали контекст, но видели только разрешённые папки.</li>
+      <li>• Нужен ИИ, который не отправляет данные в сеть — режим с Ollama.</li>
+    </ul>
+
+    <h2 class="typo-subhead mt-10 text-ink">Можно ли держать оба</h2>
+    <p class="typo-body mt-3 text-black/60">
+      Часто так и получается: Notion остаётся рабочим пространством команды, Fixnote — личными заметками и
+      памятью для ИИ. В заметке про переезд описан импорт из Notion, а экспорт в Markdown в любой момент
+      возвращает данные обратно — без «запирания» в сервисе.
+    </p>
+
+    <h2 class="typo-subhead mt-12 text-ink">Частые вопросы</h2>
+    <dl class="mt-5 space-y-5">
+      {
+        faq.map((item) => (
+          <div>
+            <dt class="typo-card-headline text-ink">{item.q}</dt>
+            <dd class="typo-body mt-1 text-black/60">{item.a}</dd>
+          </div>
+        ))
+      }
+    </dl>
+
+    <p class="mt-12 flex flex-wrap gap-3">
+      <a href={RU.download} class="btn-pill btn-pill-orange">{chrome.cta.download}</a>
+      <a href={RU.encryption} class="btn-pill btn-pill-white">Как устроено шифрование</a>
+      <a href={EN.privacy} class="btn-pill btn-pill-white">Политика конфиденциальности (EN)</a>
+    </p>
+  </article>
+</RuBase>
