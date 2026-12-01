@@ -1,6 +1,6 @@
 import { useTranslation } from '@fixnote/i18n'
 import { Button, ConfirmDialog, Spinner } from '@fixnote/ui'
-import { Check, X } from 'lucide-react'
+import { Check, PhoneCall, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useUi } from '../app/store'
 import { useRepo } from '../lib/db'
@@ -24,7 +24,7 @@ function Level({ label, level }: { label: string; level: number }) {
       {label}
       <span className="h-1 w-8 overflow-hidden rounded-full bg-muted" aria-hidden>
         <span
-          className="block h-full rounded-full bg-destructive transition-[width] duration-100"
+          className="block h-full rounded-full bg-brand transition-[width] duration-100"
           style={{ width: `${Math.min(100, Math.round(level * 100))}%` }}
         />
       </span>
@@ -78,12 +78,15 @@ export function CallBar() {
     <div
       role="status"
       title={t('voice.local')}
-      className="fixed bottom-5 left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border bg-popover py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-float animate-in fade-in-0 slide-in-from-bottom-2"
+      className="fixed bottom-5 left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-brand/35 bg-popover py-1.5 pr-1.5 pl-2.5 text-sm text-popover-foreground shadow-float ring-1 ring-brand/15 animate-in fade-in-0 slide-in-from-bottom-2"
     >
       {status === 'recording' ? (
         <>
-          <span className="size-2 shrink-0 animate-pulse rounded-full bg-destructive" />
-          <span className="font-medium">{t('call.recording')}</span>
+          <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-xs font-medium text-brand-foreground">
+            <span className="size-1.5 animate-pulse rounded-full bg-brand-foreground" />
+            <PhoneCall className="size-3.5" />
+            {t('call.recording')}
+          </span>
           <span className="text-muted-foreground tabular-nums">
             {elapsed(Math.max(0, now - startedAt))}
           </span>
@@ -100,7 +103,12 @@ export function CallBar() {
             <X />
             {t('call.cancel')}
           </Button>
-          <Button size="sm" className="rounded-full" onClick={() => void stopCall()}>
+          <Button
+            size="sm"
+            variant="brand"
+            className="rounded-full"
+            onClick={() => void stopCall()}
+          >
             <Check />
             {t('call.stop')}
           </Button>
@@ -119,7 +127,8 @@ export function CallBar() {
           />
         </>
       ) : (
-        <span className="flex items-center gap-2 py-1.5 pr-3 text-muted-foreground">
+        <span className="flex items-center gap-2 py-1.5 pr-3 pl-1.5 text-muted-foreground">
+          <PhoneCall className="size-4 text-brand" />
           <Spinner />
           {status === 'transcribing' && left > 0
             ? t('call.transcribing', { count: left })

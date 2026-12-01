@@ -68,6 +68,7 @@ export function createTauriPlatform(): Platform {
   let transcriber: ReturnType<typeof createSpeechTranscriber> | null = null
   let localLlm: ReturnType<typeof createLocalLlm> | null = null
   let ocr: ReturnType<typeof createTesseractRecognizer> | null = null
+  const isLinux = /Linux/i.test(navigator.userAgent) && !/Mac|Win/i.test(navigator.userAgent)
   return {
     kind: 'desktop',
     chrome,
@@ -97,7 +98,7 @@ export function createTauriPlatform(): Platform {
     },
     ...(chrome === 'mac-overlay' ? { appleNotes } : {}),
     // Windows and macOS record what the computer plays (system_audio.rs); Linux does not.
-    ...(chrome === 'native' ? {} : { systemAudio }),
+    ...(isLinux ? {} : { systemAudio }),
     tray,
     appIcon: (variant) => invoke('set_app_icon', { variant }),
     deepLinks,

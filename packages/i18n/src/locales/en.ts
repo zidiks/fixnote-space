@@ -466,6 +466,7 @@ const en = {
     empty: 'Nothing was heard on the call.',
     failed: "Couldn't record the call: {{message}}",
     soundLost: "Lost the computer's sound. The microphone keeps recording.",
+    busyVoice: 'Finish or cancel the voice note first.',
   },
   voice: {
     message: 'Voice message',
@@ -489,6 +490,9 @@ const en = {
     empty: 'Nothing was heard.',
     saved: 'Voice note saved',
     tidy: 'Tidy up',
+    busyCall: 'A call is being recorded.',
+    micLost: 'Microphone disconnected. Saving what was recorded.',
+    limitReached: 'Recording reached the 60-minute limit and was saved.',
   },
   capture: {
     toDaily: 'Messages go to today’s note',

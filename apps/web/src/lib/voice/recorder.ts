@@ -1,7 +1,7 @@
 import { RATE, Resampler, Segmenter } from './segments'
 
-/** Longest recording we keep going; a dictated note, not a meeting. */
-export const MAX_RECORDING_MS = 10 * 60_000
+/** Longest voice note we keep going; prevents accidental overnight recording without cutting off long notes. */
+export const MAX_RECORDING_MS = 60 * 60_000
 
 export class MicrophoneError extends Error {
   constructor(
@@ -66,17 +66,31 @@ export class Recorder {
   private recorder: MediaRecorder | null = null
   private chunks: Blob[] = []
   private audio: AudioContext | null = null
+  private source: MediaStreamAudioSourceNode | null = null
+  private analyser: AnalyserNode | null = null
+  private processor: ScriptProcessorNode | null = null
+  private mute: GainNode | null = null
   private frame = 0
   private segmenter: Segmenter | null = null
   private onPiece: ((pcm: Float32Array) => void) | null = null
+  private ended = false
 
   async start(
     onLevel: (level: number) => void,
     onPiece?: (pcm: Float32Array) => void,
-    opts: { keep?: boolean; dropSilent?: boolean } = {},
+    opts: { keep?: boolean; dropSilent?: boolean; onEnded?: () => void } = {},
   ): Promise<void> {
+    this.ended = false
     this.stream = await openMicrophone()
     this.chunks = []
+    if (opts.onEnded) {
+      const notifyEnded = () => {
+        if (this.ended || !this.stream) return
+        this.ended = true
+        opts.onEnded?.()
+      }
+      for (const track of this.stream.getAudioTracks()) track.onended = notifyEnded
+    }
     if (opts.keep !== false) {
       const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find((t) =>
         MediaRecorder.isTypeSupported(t),
@@ -90,8 +104,17 @@ export class Recorder {
 
     const { audio, source } = openAudio(this.stream)
     this.audio = audio
+    this.source = source
+    // WKWebView / Safari may create AudioContext suspended or interrupt it when audio devices change.
+    if (audio.state !== 'running') await audio.resume().catch(() => undefined)
+    audio.onstatechange = () => {
+      if (this.audio === audio && audio.state !== 'running' && audio.state !== 'closed') {
+        void audio.resume().catch(() => undefined)
+      }
+    }
     const analyser = audio.createAnalyser()
     analyser.fftSize = 512
+    this.analyser = analyser
     source.connect(analyser)
     if (onPiece) {
       const segmenter = new Segmenter({ dropSilent: opts.dropSilent ?? false })
@@ -102,6 +125,9 @@ export class Recorder {
       // It only runs when connected to the output: through a silent gain.
       const mute = audio.createGain()
       mute.gain.value = 0
+      // Hold strong references on `this` so WebKit/Chromium cannot GC the ScriptProcessorNode mid-recording.
+      this.processor = node
+      this.mute = mute
       source.connect(node)
       node.connect(mute)
       mute.connect(audio.destination)
@@ -157,9 +183,27 @@ export class Recorder {
   }
 
   private release() {
+    this.ended = true
     cancelAnimationFrame(this.frame)
-    for (const track of this.stream?.getTracks() ?? []) track.stop()
-    void this.audio?.close()
+    if (this.processor) {
+      this.processor.onaudioprocess = null
+      this.processor.disconnect()
+      this.processor = null
+    }
+    this.mute?.disconnect()
+    this.mute = null
+    this.analyser?.disconnect()
+    this.analyser = null
+    this.source?.disconnect()
+    this.source = null
+    for (const track of this.stream?.getTracks() ?? []) {
+      track.onended = null
+      track.stop()
+    }
+    if (this.audio) {
+      this.audio.onstatechange = null
+      void this.audio.close()
+    }
     this.stream = null
     this.recorder = null
     this.audio = null

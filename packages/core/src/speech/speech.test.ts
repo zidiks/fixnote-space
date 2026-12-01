@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { quietestCut, SPEECH_RATE, splitAtQuiet } from './audio'
-import { cleanTranscript, collapseRepeats } from './clean'
+import {
+  cleanTranscript,
+  collapseRepeats,
+  isHallucinationLoop,
+  isRepeatedShortPiece,
+  sanitizePromptContext,
+} from './clean'
 import { speechPrompt, speechVocabulary } from './vocabulary'
 
 describe('cleanTranscript', () => {
@@ -29,6 +35,21 @@ describe('cleanTranscript', () => {
     expect(collapseRepeats('купить хлеб купить хлеб купить хлеб купить хлеб')).toBe('купить хлеб')
     expect(collapseRepeats('очень-очень хорошо')).toBe('очень-очень хорошо')
     expect(cleanTranscript('Я думаю, что. Я думаю, что. Я думаю, что.')).toBe('Я думаю, что.')
+  })
+
+  it('drops pure hallucination loops and guards prompt context', () => {
+    expect(isHallucinationLoop('Okay. Okay. Okay. Okay. Okay Okay.')).toBe(true)
+    expect(isHallucinationLoop('You you you you you you you')).toBe(true)
+    expect(isHallucinationLoop('да, да, да')).toBe(false)
+    expect(cleanTranscript('Okay. Okay. Okay. Okay. Okay Okay.')).toBe('')
+    expect(cleanTranscript('You you you you you you you')).toBe('')
+    expect(isRepeatedShortPiece(['Okay.', 'Okay.'], 'Okay.')).toBe(true)
+    expect(isRepeatedShortPiece(['Hello world', 'Okay.'], 'Okay.')).toBe(false)
+    expect(sanitizePromptContext(['Okay.', 'Okay.'])).toBe('')
+    expect(sanitizePromptContext(['You you you you you'])).toBe('')
+    expect(sanitizePromptContext(['We discussed the roadmap.', 'Next step is Q2.'])).toBe(
+      'We discussed the roadmap. Next step is Q2.',
+    )
   })
 })
 

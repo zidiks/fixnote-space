@@ -1,6 +1,6 @@
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Kbd } from '@fixnote/ui'
-import { Check, LoaderCircle, X } from 'lucide-react'
+import { Check, LoaderCircle, Mic, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
@@ -100,13 +100,16 @@ export function VoiceBar() {
     <div
       role="status"
       title={t('voice.local')}
-      className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border bg-popover py-1.5 pr-1.5 pl-4 text-sm text-popover-foreground shadow-float animate-in fade-in-0 slide-in-from-bottom-2"
+      className="fixed bottom-5 left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-full border bg-popover py-1.5 pr-1.5 pl-2.5 text-sm text-popover-foreground shadow-float animate-in fade-in-0 slide-in-from-bottom-2"
     >
       {status === 'recording' ? (
         <>
-          <span className="size-2 animate-pulse rounded-full bg-destructive" />
-          <span className="font-medium">{t('voice.recording')}</span>
-          <span className="w-10 text-muted-foreground tabular-nums">
+          <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-destructive/10 px-2.5 py-1 text-xs font-medium text-destructive">
+            <span className="size-1.5 animate-pulse rounded-full bg-destructive" />
+            <Mic className="size-3.5" />
+            {t('voice.note')}
+          </span>
+          <span className="min-w-10 text-muted-foreground tabular-nums">
             {elapsed(Math.max(0, now - startedAt))}
           </span>
           <Meter level={level} />
@@ -126,7 +129,8 @@ export function VoiceBar() {
           </Button>
         </>
       ) : (
-        <span className="flex items-center gap-2 py-1.5 pr-3 text-muted-foreground">
+        <span className="flex items-center gap-2 py-1.5 pr-3 pl-1.5 text-muted-foreground">
+          <Mic className="size-4 text-destructive" />
           <LoaderCircle className="size-4 animate-spin" />
           {download !== null
             ? t('voice.downloading', { percent: Math.round(download * 100) })

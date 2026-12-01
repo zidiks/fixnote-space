@@ -4,6 +4,8 @@
  * app, the summary prompt in @fixnote/ai.
  */
 
+import { cleanTranscript } from '../speech/clean'
+
 export type Speaker = 'me' | 'them'
 
 /** A transcribed piece of one side of the call, placed in time since the call started. */
@@ -76,6 +78,8 @@ export function callTurns(pieces: readonly CallPiece[]): Turn[] {
     else turns.push({ speaker: p.speaker, startMs: p.startMs, text })
   }
   return turns
+    .map((t) => ({ ...t, text: cleanTranscript(t.text) }))
+    .filter((t) => t.text.length > 0)
 }
 
 /** m:ss, or h:mm:ss past an hour. */

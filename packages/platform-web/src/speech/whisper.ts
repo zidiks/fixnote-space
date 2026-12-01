@@ -1,4 +1,9 @@
-import { splitAtQuiet } from '@fixnote/core/speech'
+import {
+  isHallucinationLoop,
+  isRepeatedShortPiece,
+  sanitizePromptContext,
+  splitAtQuiet,
+} from '@fixnote/core/speech'
 import type { AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers'
 import { Tensor } from '@huggingface/transformers'
 
@@ -11,8 +16,10 @@ const OVERRIDE = 0.8
 /** Whisper's decoder holds 448 tokens; a prompt may take at most half (as OpenAI's does). */
 const MAX_TOKENS = 448
 const MAX_PROMPT = 160
-/** A model stuck in a loop repeats itself; the same 6 tokens never come twice in a piece. */
-const NO_REPEAT = 6
+/** A model stuck in a loop repeats itself; the same 4 tokens never come twice in a piece. */
+const NO_REPEAT = 4
+/** Skip decoding a piece when Whisper's own <|nospeech|> probability is this high. */
+const NO_SPEECH_THRESHOLD = 0.85
 
 /**
  * The language among the candidates, from the decoder's scores of their language tokens. Short or
@@ -84,6 +91,44 @@ function startTokens(
   return [previous, ...ids.slice(-MAX_PROMPT), ...start]
 }
 
+function softmaxProb(row: Float32Array, index: number): number {
+  const target = row[index]
+  if (target === undefined || !Number.isFinite(target)) return 0
+  let max = -Infinity
+  for (let i = 0; i < row.length; i++) {
+    const v = row[i] as number
+    if (v > max) max = v
+  }
+  let sum = 0
+  for (let i = 0; i < row.length; i++) sum += Math.exp((row[i] as number) - max)
+  return sum > 0 ? Math.exp(target - max) / sum : 0
+}
+
+async function decodePiece(
+  asr: AutomaticSpeechRecognitionPipeline,
+  model: WhisperModel,
+  input_features: Tensor,
+  encoder_outputs: Tensor,
+  language: string,
+  prompt: string | undefined,
+): Promise<string> {
+  const init = startTokens(asr, model, language, prompt)
+  const ids = await model.generate({
+    inputs: input_features,
+    encoder_outputs,
+    decoder_input_ids: [init],
+    max_new_tokens: Math.min(440, MAX_TOKENS - init.length),
+    no_repeat_ngram_size: NO_REPEAT,
+  })
+  try {
+    const generated = (ids.tolist() as bigint[][]).map((row) => row.slice(init.length).map(Number))
+    const [text] = asr.tokenizer.batch_decode(generated, { skip_special_tokens: true })
+    return text?.trim() ?? ''
+  } finally {
+    ids.dispose?.()
+  }
+}
+
 /**
  * transformers.js does not detect the language (it quietly takes English, which turned Russian
  * speech into an English "translation"). So: encode the first 30 s once, read which language
@@ -103,6 +148,8 @@ export async function transcribe(
 ): Promise<{ text: string; language: string }> {
   const model = asr.model as unknown as WhisperModel
   const config = model.generation_config
+  const rawNoSpeech = asr.tokenizer.convert_tokens_to_ids('<|nospeech|>')
+  const noSpeechId = typeof rawNoSpeech === 'number' && rawNoSpeech >= 0 ? rawNoSpeech : undefined
   let language = fixed
   const texts: string[] = []
   for (const piece of splitAtQuiet(audio, WINDOW_S)) {
@@ -115,7 +162,8 @@ export async function transcribe(
         generation_config: config,
       })
       try {
-        if (!language) {
+        let silent = false
+        if (!language || noSpeechId !== undefined) {
           const start = new Tensor(
             'int64',
             BigInt64Array.from([BigInt(config.decoder_start_token_id)]),
@@ -132,13 +180,21 @@ export async function transcribe(
               const vocab = logits.dims.at(-1) ?? 0
               const data = logits.data as Float32Array
               const row = data.subarray(data.length - vocab)
-              const scores: Record<string, number> = {}
-              for (const code of candidates.length ? candidates : DEFAULT_LANGUAGES) {
-                const id = config.lang_to_id[`<|${code}|>`]
-                if (id !== undefined && row[id] !== undefined) scores[code] = row[id]
+              if (
+                noSpeechId !== undefined &&
+                noSpeechId < vocab &&
+                softmaxProb(row, noSpeechId) >= NO_SPEECH_THRESHOLD
+              ) {
+                silent = true
+              } else if (!language) {
+                const scores: Record<string, number> = {}
+                for (const code of candidates.length ? candidates : DEFAULT_LANGUAGES) {
+                  const id = config.lang_to_id[`<|${code}|>`]
+                  if (id !== undefined && row[id] !== undefined) scores[code] = row[id]
+                }
+                language = pickLanguage(scores, prefer) ?? 'en'
+                if (language === skip) return { text: '', language }
               }
-              language = pickLanguage(scores, prefer) ?? 'en'
-              if (language === skip) return { text: '', language }
             } finally {
               disposeOutputs(outputs, encoder_outputs)
             }
@@ -146,23 +202,23 @@ export async function transcribe(
             start.dispose?.()
           }
         }
-        const before = [prompt, ...texts].filter(Boolean).join(' ')
-        const init = startTokens(asr, model, language, before)
-        const ids = await model.generate({
-          inputs: input_features,
+        if (silent) continue
+        const lang = language ?? prefer ?? 'en'
+        const before = sanitizePromptContext([prompt ?? '', ...texts])
+        let text = await decodePiece(
+          asr,
+          model,
+          input_features,
           encoder_outputs,
-          decoder_input_ids: [init],
-          max_new_tokens: Math.min(440, MAX_TOKENS - init.length),
-          no_repeat_ngram_size: NO_REPEAT,
-        })
-        try {
-          const generated = (ids.tolist() as bigint[][]).map((row) =>
-            row.slice(init.length).map(Number),
-          )
-          const [text] = asr.tokenizer.batch_decode(generated, { skip_special_tokens: true })
-          if (text?.trim()) texts.push(text.trim())
-        } finally {
-          ids.dispose?.()
+          lang,
+          before || undefined,
+        )
+        // If prompt context pushed Whisper into a repetition loop, retry once without context.
+        if (text && before && isHallucinationLoop(text)) {
+          text = await decodePiece(asr, model, input_features, encoder_outputs, lang, undefined)
+        }
+        if (text && !isHallucinationLoop(text) && !isRepeatedShortPiece(texts, text)) {
+          texts.push(text)
         }
       } finally {
         encoder_outputs.dispose?.()

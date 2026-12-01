@@ -468,6 +468,7 @@ const es: LocaleResource = {
     empty: 'No se oyó nada en la llamada.',
     failed: 'No se pudo grabar la llamada: {{message}}',
     soundLost: 'Se perdió el sonido del ordenador. El micrófono sigue grabando.',
+    busyVoice: 'Termina o cancela primero la nota de voz.',
   },
   voice: {
     message: 'Mensaje de voz',
@@ -491,6 +492,9 @@ const es: LocaleResource = {
     empty: 'No se oyó nada.',
     saved: 'Nota de voz guardada',
     tidy: 'Ordenar',
+    busyCall: 'Se está grabando una llamada.',
+    micLost: 'Se desconectó el micrófono. Guardando lo grabado.',
+    limitReached: 'La grabación alcanzó el límite de 60 minutos y se guardó.',
   },
   capture: {
     toDaily: 'Mensajes a la nota del día',

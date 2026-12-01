@@ -267,6 +267,25 @@ async function whisper(
   return { ...r, model: req.whisper }
 }
 
+/** Minimum samples (200 ms at 16 kHz) worth sending to a speech model. */
+const MIN_AUDIO_SAMPLES = 3200
+const MIN_PEAK = 0.004
+const MIN_RMS = 0.0008
+
+/** True when the buffer actually carries sound, not dead zeros or floor noise. */
+function hasAudioSignal(audio: Float32Array): boolean {
+  if (audio.length < MIN_AUDIO_SAMPLES) return false
+  let peak = 0
+  let sum = 0
+  for (let i = 0; i < audio.length; i++) {
+    const v = audio[i] as number
+    const a = Math.abs(v)
+    if (a > peak) peak = a
+    sum += v * v
+  }
+  return peak >= MIN_PEAK && Math.sqrt(sum / audio.length) >= MIN_RMS
+}
+
 /**
  * Russian goes to GigaAM, any other language to Whisper. The language is the one asked for, or
  * the expected one (`prefer`: the last dictation's, else the app's); when GigaAM is unsure or
@@ -274,10 +293,12 @@ async function whisper(
  */
 async function route(req: Transcribe): Promise<{ text: string; language: string; model?: string }> {
   let audio = req.audio
+  const fallbackLang = req.language ?? req.prefer ?? 'en'
+  if (!hasAudioSignal(audio)) return { text: '', language: fallbackLang }
   const silero = await loadVad().catch(() => null)
   if (silero) {
     const speech = trimToSpeech(audio, await silero.spans(audio))
-    if (!speech) return { text: '', language: req.language ?? req.prefer ?? 'en' }
+    if (!speech || !hasAudioSignal(speech)) return { text: '', language: fallbackLang }
     audio = speech
   }
   const expected = req.language ?? req.prefer
