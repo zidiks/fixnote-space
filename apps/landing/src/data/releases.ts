@@ -1,4 +1,4 @@
-import type { Lang, SiteLang } from '../i18n'
+import type { SiteLang } from '../i18n'
 
 /** One released version: its date and what changed for people, newest first. Empty notes mean only the site changed. */
 export interface Release {

@@ -16,7 +16,7 @@ const p = d.termsPage
     <p slot="meta" class="typo-caption mt-4 text-muted">{p.updated}</p>
     {
       p.sections.map((s) => (
-        <section class="mt-14 scroll-mt-20" id={'id' in s ? s.id : undefined}>
+        <section class="mt-14 scroll-mt-20" id={'id' in s && typeof s.id === 'string' ? s.id : undefined}>
           <h2 class="typo-subhead text-ink">{s.title}</h2>
           {s.text.map((para) => (
             <p class="typo-body mt-4 text-ink">{para}</p>
