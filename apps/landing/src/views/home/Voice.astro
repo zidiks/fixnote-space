@@ -1,5 +1,5 @@
 ---
-import { Image } from 'astro:assets'
+import { Image, Picture } from 'astro:assets'
 import glow from '../../assets/landing/voice-glow.png'
 import photo from '../../assets/landing/voice-photo.jpg'
 import ArrowLink from '../../components/ArrowLink.astro'
@@ -24,7 +24,15 @@ const c = t(lang).landing.voice
     <Image src={photo} alt="" widths={[800, 1274, 1672]} sizes="(min-width: 1069px) 1274px, 100vw" loading="lazy" />
   </div>
   <div class="voice-glow" aria-hidden="true">
-    <Image src={glow} alt="" widths={[700, 1000]} sizes="700px" loading="lazy" />
+    <Picture
+      src={glow}
+      alt=""
+      formats={['avif', 'webp']}
+      fallbackFormat="webp"
+      widths={[700, 1000]}
+      sizes="700px"
+      loading="lazy"
+    />
   </div>
   <div class="voice-copy fx">
     <p class="lp-eyebrow">{c.eyebrow}</p>

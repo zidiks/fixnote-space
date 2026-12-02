@@ -13,8 +13,10 @@ interface Props {
   intro?: string
   /** Show the download button and the web app link under the intro. */
   cta?: boolean
+  /** Visible breadcrumbs, matching the BreadcrumbList in the page's JSON-LD. */
+  crumbs?: readonly { href: string; label: string }[]
 }
-const { lang, eyebrow, title, intro, cta = true } = Astro.props
+const { lang, eyebrow, title, intro, cta = true, crumbs } = Astro.props
 const d = t(lang)
 const text =
   typeof title === 'string'
@@ -28,6 +30,24 @@ const text =
 
 <div class="bg-white">
   <article class="mx-auto w-[87.5%] max-w-[692px] pt-16 pb-24 small:w-full small:pt-20">
+    {
+      crumbs && crumbs.length > 0 && (
+        <nav aria-label="Breadcrumb" class="typo-caption mb-6 flex flex-wrap items-center gap-x-2 text-muted">
+          {crumbs.map((crumb, i) => (
+            <>
+              {i > 0 && <span aria-hidden="true">/</span>}
+              {i === crumbs.length - 1 ? (
+                <span aria-current="page">{crumb.label}</span>
+              ) : (
+                <a href={crumb.href} class="link">
+                  {crumb.label}
+                </a>
+              )}
+            </>
+          ))}
+        </nav>
+      )
+    }
     <p class="typo-caption font-semibold text-muted">{eyebrow}</p>
     <h1 class="typo-headline mt-2 text-ink">{text}</h1>
     {intro && <p class="typo-intro mt-6 text-ink">{intro}</p>}

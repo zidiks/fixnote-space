@@ -143,10 +143,10 @@ export const person = (lang: Lang, id: string, a: Author) => ({
   ...(a.links?.length ? { sameAs: a.links } : {}),
 })
 
-/** The page's Open Graph picture, made after the build by og.mjs. */
+/** The page's Open Graph picture, made after the build by og.mjs (JPEG: a fifth of the weight). */
 export function ogImagePath(lang: SchemaLang, path: string): string {
   const clean = path.replace(/^\/|\/$/g, '')
-  return `/og/${lang}/${clean || 'index'}.png`
+  return `/og/${lang}/${clean || 'index'}.jpg`
 }
 
 export const breadcrumbs = (items: { name: string; url: string }[]) => ({

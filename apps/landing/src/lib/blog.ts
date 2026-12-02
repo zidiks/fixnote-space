@@ -77,3 +77,29 @@ export async function topicHref(lang: Lang, key: string, fallback: string): Prom
   const post = (await getPosts(lang)).find((p) => p.data.translationKey === key)
   return post ? postPath(post) : localePath(lang, fallback)
 }
+
+/**
+ * Articles about the same subject, for the "More" block: a reader who finished an encryption piece
+ * goes to the other encryption pieces, not to whatever was published last. Clusters are written by
+ * `translationKey`, so they hold across the three languages; a post outside every cluster falls
+ * back to the newest ones.
+ */
+const CLUSTERS: readonly (readonly string[])[] = [
+  ['security-2026', 'e2ee', 'recovery-phrase'],
+  ['mcp', 'assistant-agent', 'ai-models', 'tidy'],
+  ['ocr', 'search', 'findable-notes', 'hotkeys'],
+  ['offline', 'voice-on-device'],
+  ['shared-notes', 'share-links'],
+  ['best-ai-note-apps', 'import'],
+  ['daily-note', 'telegram-capture', 'call-notes'],
+]
+
+export function relatedPosts(post: Post, all: readonly Post[], limit = 4): Post[] {
+  const cluster = CLUSTERS.find((group) => group.includes(post.data.translationKey))
+  const rest = all.filter((other) => other.id !== post.id)
+  const newest = (a: Post, b: Post) => b.data.date.getTime() - a.data.date.getTime()
+  if (!cluster) return [...rest].sort(newest).slice(0, limit)
+  const same = rest.filter((other) => cluster.includes(other.data.translationKey)).sort(newest)
+  const others = rest.filter((other) => !cluster.includes(other.data.translationKey)).sort(newest)
+  return [...same, ...others].slice(0, limit)
+}

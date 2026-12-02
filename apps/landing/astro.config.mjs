@@ -13,6 +13,7 @@ import sitemap from '@astrojs/sitemap'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'astro/config'
 import { indexNow } from './indexnow.mjs'
+import { llmsFull } from './llms.mjs'
 import { ogCards } from './og.mjs'
 
 /**
@@ -95,6 +96,7 @@ export default defineConfig({
     localized404,
     slashRedirects,
     ogCards,
+    llmsFull,
     // Last: it hashes the finished pages.
     indexNow,
   ],

@@ -25,6 +25,7 @@ export const RU_PAGES: ReadonlySet<string> = new Set([
   '/setup/',
   '/privacy/',
   '/terms/',
+  '/faq/',
   '/release-notes/',
   '/windows/',
   '/blog/',

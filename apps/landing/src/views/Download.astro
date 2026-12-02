@@ -23,9 +23,23 @@ const notes = [
 ---
 
 <Base lang={lang} title={d.meta.download.title} description={d.meta.download.description} path="/download/" crumb={d.nav.download} og={{ shot: `${lang}/home` }}>
-  <Article lang={lang} eyebrow={p.eyebrow} title={p.headline} intro={p.lead} cta={false}>
+  <Article
+    lang={lang}
+    eyebrow={p.eyebrow}
+    title={p.headline}
+    intro={p.lead}
+    cta={false}
+    crumbs={[
+      { href: linkPath(lang, '/'), label: 'Fixnote' },
+      { href: linkPath(lang, '/download/'), label: d.nav.download },
+    ]}
+  >
     <DownloadCards lang={lang} />
     <More href={linkPath(lang, '/windows/')} class="typo-body mt-6 inline-block">{p.windows}</More>
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{p.pickTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{p.pick}</p>
+    </section>
     {
       notes.map((note) => (
         <section class="mt-14">
@@ -37,6 +51,15 @@ const notes = [
         </section>
       ))
     }
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{p.afterTitle}</h2>
+      {p.after.map((line) => <p class="typo-body mt-4 text-ink">{line}</p>)}
+    </section>
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{p.bringTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{p.bring}</p>
+      <More href={linkPath(lang, '/features/import-export/')} class="typo-body mt-4 inline-block">{p.bringMore}</More>
+    </section>
     <section class="mt-14 rounded-[18px] bg-panel p-7 small:p-10">
       <h2 class="typo-card-headline text-ink">{p.requirementsTitle}</h2>
       <ul class="typo-body mt-4 list-disc space-y-2 pl-5 text-ink">

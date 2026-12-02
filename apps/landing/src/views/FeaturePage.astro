@@ -52,7 +52,17 @@ const jsonLd = [
   jsonLd={jsonLd}
   og={{ eyebrow: f.eyebrow, shot: `${lang}/${info.media}` }}
 >
-  <Article lang={lang} eyebrow={f.eyebrow} title={f.title} intro={f.intro}>
+  <Article
+    lang={lang}
+    eyebrow={f.eyebrow}
+    title={f.title}
+    intro={f.intro}
+    crumbs={[
+      { href: linkPath(lang, '/'), label: 'Fixnote' },
+      { href: linkPath(lang, '/features/'), label: d.nav.features },
+      { href: featurePath(lang, slug), label: f.card.title },
+    ]}
+  >
     <p slot="meta" class="typo-caption mt-4 text-muted">
       {u.plan}: {d.featuresIndex.plan[info.plan]}
     </p>

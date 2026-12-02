@@ -474,6 +474,8 @@
   }
   .hdr-link {
     display: block;
+    /* One line each: without this "Tidy up" breaks in two at 1440 and the header grows. */
+    white-space: nowrap;
     font-size: 16px;
     line-height: 1.3125;
     letter-spacing: -0.2px;

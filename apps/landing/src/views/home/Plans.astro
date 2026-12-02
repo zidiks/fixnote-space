@@ -1,5 +1,5 @@
 ---
-import { Image } from 'astro:assets'
+import { Picture } from 'astro:assets'
 import glow from '../../assets/landing/pro-glow.png'
 import { type Lang, t } from '../../i18n'
 import { linkPath } from '../../lib/pages'
@@ -53,7 +53,16 @@ const download = linkPath(lang, '/download/')
       <a href={download} class="btn-pill plan-button plan-button-soft">{c.free.button}</a>
     </article>
     <article class="plan plan-pro fx" style="transition-delay:90ms">
-      <Image src={glow} alt="" class="plan-glow" widths={[468, 936]} sizes="468px" loading="lazy" />
+      <Picture
+        src={glow}
+        alt=""
+        class="plan-glow"
+        formats={['avif', 'webp']}
+    fallbackFormat="webp"
+        widths={[468, 936]}
+        sizes="468px"
+        loading="lazy"
+      />
       <div class="plan-head">
         <h3 class="plan-name">{c.pro.name}</h3>
         <p class="plan-price orange">

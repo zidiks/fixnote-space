@@ -1,0 +1,70 @@
+---
+import Article from '../components/Article.astro'
+import TryCard from '../components/TryCard.astro'
+import { CONTACT_EMAIL, type Lang, t } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { linkPath } from '../lib/pages'
+import { faqPage } from '../lib/schema'
+
+/**
+ * The questions from the home page, as a page of their own: they are what people type into a
+ * search box ("is fixnote free", "who can read my notes"), and a separate URL can rank for them
+ * where a section of the home page cannot. Same approved answers, FAQPage markup, and links from
+ * every answer to the page that explains it in full.
+ */
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const d = t(lang)
+
+/** Where to continue after the answers: the pages that explain each topic in full. */
+const more = [
+  { path: '/features/', label: d.nav.features },
+  { path: '/security/', label: d.nav.security },
+  { path: '/download/', label: d.nav.download },
+  { path: '/#pricing', label: d.nav.pricing },
+]
+---
+
+<Base
+  lang={lang}
+  title={d.meta.faq.title}
+  description={d.meta.faq.description}
+  path="/faq/"
+  crumb={d.nav.faq}
+  jsonLd={[faqPage(d.faq.items)]}
+>
+  <Article
+    lang={lang}
+    eyebrow={d.faqPage.eyebrow}
+    title={d.faqPage.headline}
+    intro={d.faqPage.lead}
+    crumbs={[
+      { href: linkPath(lang, '/'), label: 'Fixnote' },
+      { href: linkPath(lang, '/faq/'), label: d.nav.faq },
+    ]}
+  >
+    {
+      d.faq.items.map((item) => (
+        <section class="mt-12 first:mt-10">
+          <h2 class="typo-subhead text-ink">{item.q}</h2>
+          <p class="typo-body mt-3 text-ink">{item.a}</p>
+        </section>
+      ))
+    }
+    <nav class="mt-14 flex flex-wrap gap-x-7 gap-y-3" aria-label={d.faqPage.headline}>
+      {
+        more.map((link) => (
+          <a href={linkPath(lang, link.path)} class="link typo-caption">
+            {link.label}
+          </a>
+        ))
+      }
+    </nav>
+    <p class="typo-body mt-10 text-ink">
+      {d.faq.more} <a href={`mailto:${CONTACT_EMAIL}`} class="link">{CONTACT_EMAIL}</a>
+    </p>
+    <TryCard lang={lang} />
+  </Article>
+</Base>

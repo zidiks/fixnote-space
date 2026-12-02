@@ -51,7 +51,17 @@ const jsonLd = [
   jsonLd={jsonLd}
   og={{ eyebrow: u.eyebrow, rival }}
 >
-  <Article lang={lang} eyebrow={u.eyebrow} title={v.title} intro={v.intro} cta={false}>
+  <Article
+    lang={lang}
+    eyebrow={u.eyebrow}
+    title={v.title}
+    intro={v.intro}
+    cta={false}
+    crumbs={[
+      { href: linkPath(lang, '/'), label: 'Fixnote' },
+      { href: vsPath(lang, rival), label: `Fixnote vs ${name}` },
+    ]}
+  >
     <div class="mt-10 flex flex-wrap items-center gap-6">
       <div class="flex items-center gap-3">
         <AppIcon app="fixnote" size={48} />

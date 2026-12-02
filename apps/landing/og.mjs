@@ -420,7 +420,7 @@ export const ogCards = {
         const hint = html.match(HINT)
         if (!hint) continue
         const image = html.match(
-          /<meta property="og:image" content="https?:\/\/[^/"]+(\/og\/[^"]+\.png)"/,
+          /<meta property="og:image" content="https?:\/\/[^/"]+(\/og\/[^"]+\.jpg)"/,
         )
         const title = html.match(/<title>([^<]*)<\/title>/)
         const description = html.match(/<meta name="description" content="([^"]*)"/)
@@ -440,9 +440,13 @@ export const ogCards = {
       const worker = async () => {
         while (next < jobs.length) {
           const { target, ...job } = jobs[next++]
-          const png = await card(job)
+          // resvg draws raster only, so the finish is a JPEG: a fifth of the PNG weight at the same
+          // 1200×630, and 4:4:4 chroma keeps the small text on the card crisp.
+          const jpeg = await sharp(await card(job))
+            .jpeg({ quality: 82, mozjpeg: true, chromaSubsampling: '4:4:4' })
+            .toBuffer()
           mkdirSync(dirname(target), { recursive: true })
-          writeFileSync(target, png)
+          writeFileSync(target, jpeg)
         }
       }
       await Promise.all(Array.from({ length: 4 }, worker))

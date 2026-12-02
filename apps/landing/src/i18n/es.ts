@@ -28,6 +28,11 @@ export const es: Dict = {
       description:
         'Condiciones de uso de Fixnote Free y Pro, sincronización cifrada de extremo a extremo, frase de recuperación y conexiones MCP local o remoto.',
     },
+    faq: {
+      title: 'Preguntas frecuentes de Fixnote: precio, privacidad y MCP',
+      description:
+        'Respuestas a lo que preguntan antes de instalar Fixnote: si es gratis, quién lee tus notas, si funciona sin internet, qué ven el asistente y MCP, cómo pasar notas.',
+    },
     download: {
       title: 'Descargar notas cifradas para Windows, Mac y Web | Fixnote',
       description:
@@ -1031,6 +1036,12 @@ export const es: Dict = {
       'Windows puede mostrar un aviso de SmartScreen: pulsa «Más información» y luego «Ejecutar de todas formas». El instalador firmado llegará más adelante.',
   },
 
+  faqPage: {
+    eyebrow: 'FAQ',
+    headline: 'Lo que preguntan antes de instalar.',
+    lead: 'Respuestas cortas a lo más habitual y la página donde cada una se explica entera.',
+  },
+
   faq: {
     headline: '¿Preguntas? Respuestas.',
     more: '¿Te queda alguna duda? Escríbenos a',
@@ -1206,6 +1217,18 @@ export const es: Dict = {
     headline: ['Fixnote para', { text: 'tus', tone: 'brand' }, 'dispositivos'],
     lead: 'Elige el instalador para tu sistema o abre la versión web. Al iniciar sesión, las notas se sincronizan entre todos tus dispositivos.',
     windows: 'Qué hace Fixnote en Windows',
+    pickTitle: 'Qué instalador elegir',
+    pick: 'En un Mac con chip de Apple, descarga la versión para Apple silicon; la de Intel es para Macs más antiguos y en un chip de Apple solo funciona con Rosetta, más lenta. En Windows, un único .exe sirve para 10 y 11. Si solo quieres leer tus notas en el ordenador de otra persona, abre la versión web e inicia sesión: no hay nada que instalar.',
+    afterTitle: 'Qué tienes cuando ya está instalado',
+    after: [
+      'Una app para escribir y encontrar notas, no otra pestaña del navegador. Un atajo la abre sobre cualquier ventana, la búsqueda sigue funcionando sin internet y tus notas son archivos Markdown en tu propio ordenador.',
+      'La versión gratuita no tiene límite de tiempo y no pide cuenta: instálala y escribe. Pro añade la sincronización entre tus dispositivos, Fixnote AI y las notas compartidas, y la prueba de 7 días empieza sin tarjeta.',
+      'La app de escritorio se actualiza sola y la versión web siempre es la última.',
+    ],
+    bringTitle: 'Trae tus notas contigo',
+    bring:
+      'La importación lee una carpeta Markdown (también un vault de Obsidian), una copia de Bear y una exportación de Notion, y conserva carpetas, fechas e imágenes; en un Mac también acepta Apple Notes. Todo puede volver a salir en Markdown cuando quieras.',
+    bringMore: 'Cómo funciona la importación',
     requirementsTitle: 'Requisitos del sistema',
     requirements: [
       'Windows 10 u 11 (64 bits); WebView2 se instala automáticamente',
@@ -1421,6 +1444,25 @@ export const es: Dict = {
     windowsTitle: 'Si Windows muestra SmartScreen',
     windows:
       'Pulsa «Más información» y luego «Ejecutar de todas formas». SmartScreen muestra esta ventana con los programas que aún no tienen firma de editor.',
+    afterTitle: 'Qué pasa después',
+    after: [
+      {
+        title: 'Los modelos de idioma llegan en segundo plano',
+        text: 'El dictado necesita un modelo de voz de unos 80 MB y la búsqueda por significado un modelo de lenguaje de unos 120 MB. Los dos se descargan de Hugging Face la primera vez que los usas, y mientras tanto la app sigue funcionando: nada bloquea lo que escribes.',
+      },
+      {
+        title: 'Tus notas se quedan en tu ordenador',
+        text: 'Las notas son Markdown —títulos, casillas, tablas, imágenes y archivos— y viven en tu dispositivo, así que se abren sin internet y sin cuenta. Al iniciar sesión se activa la sincronización: las notas se cifran en el dispositivo con XChaCha20-Poly1305 antes de salir, y la clave se queda contigo.',
+      },
+      {
+        title: 'Un asistente de IA puede leerlas',
+        text: 'Fixnote lleva un servidor MCP incorporado, así que Claude Desktop, Cursor, Codex y ChatGPT pueden buscar en tus notas en vez de que las reescribas. Tú eliges el nivel de acceso —solo lectura por defecto— y qué carpetas ve cada app.',
+      },
+      {
+        title: 'El segundo dispositivo es un solo inicio de sesión',
+        text: 'Instala Fixnote allí, inicia sesión con el mismo correo en Ajustes → Cuenta y sincronización y tus notas llegan. Pro cubre toda la cuenta, no una máquina.',
+      },
+    ],
     help: '¿No consigues instalarlo? Escribe a',
     helpAfter: 'con una captura del mensaje del sistema.',
   },

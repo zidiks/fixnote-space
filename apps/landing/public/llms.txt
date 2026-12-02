@@ -2,16 +2,72 @@
 
 > End-to-end encrypted AI note-taking app for Windows, macOS, and the web. Local-first, offline-capable, with built-in AI assistant, on-device voice dictation, bot-free call summaries, OCR/PDF search, and MCP servers for AI agents.
 
+Full site text in one file: https://fixnote.space/llms-full.txt
+Sitemap: https://fixnote.space/sitemap-index.xml · Languages: English (root), Spanish (/es/), Russian (/ru/)
+
+## What it is
+
+Fixnote keeps notes on your device first: writing, search, dictation and OCR work without a
+connection and without an account. Synced notes are encrypted on your device with XChaCha20-Poly1305
+before they leave it, so the server stores ciphertext and the keys stay with you — in the system
+keychain and in a 12-word recovery phrase. The same encrypted notes can be given to AI assistants
+over MCP, either locally on your computer or remotely through mcp.fixnote.space.
+
 ## Pricing
-- Free ($0, no account required): unlimited local notes, offline search, voice dictation, OCR, local MCP server (Claude Desktop, Cursor, Codex), import/export.
-- Pro ($7/month or $60/year): end-to-end encrypted sync, Fixnote AI, shared notes and folders, remote MCP server for ChatGPT and claude.ai (https://mcp.fixnote.space/mcp), Telegram/Discord/browser capture, 20 GB encrypted storage.
+
+- Free ($0, no account required): unlimited local notes, offline search, voice dictation, OCR,
+  import/export, Local MCP server for Claude Desktop, Cursor and Codex.
+- Pro ($7/month or $60/year): end-to-end encrypted sync, Fixnote AI, shared notes and folders, Remote
+  MCP server for ChatGPT and claude.ai (https://mcp.fixnote.space/mcp), Telegram and Discord capture,
+  browser extension, 20 GB encrypted storage.
+
+## Features
+
+- [Local-first notes](https://fixnote.space/features/offline/): write and search without internet.
+- [End-to-end encryption](https://fixnote.space/features/encryption/): notes are encrypted on the
+  device; the server never has the keys.
+- [Search by meaning](https://fixnote.space/features/search/): semantic multilingual search, plus
+  text inside screenshots, PDFs, Word files and spreadsheets.
+- [Voice notes](https://fixnote.space/features/voice-notes/): on-device dictation in English, Spanish
+  and Russian, offline.
+- [Tidy up](https://fixnote.space/features/tidy-up/): suggested folders, better titles and duplicate
+  cleanup, each accepted or rejected one by one.
+- [Ask your notes](https://fixnote.space/features/ask-your-notes/): Fixnote AI, your own API key, or
+  Ollama for fully local answers.
+- [MCP server](https://fixnote.space/features/mcp/): Local MCP for desktop clients, Remote MCP for
+  ChatGPT and claude.ai, with per-folder permissions.
+- [Shared notes](https://fixnote.space/features/shared-notes/) and
+  [share links](https://fixnote.space/features/share-links/): four folder roles, read-only links.
+- [Import and export](https://fixnote.space/features/import-export/): Bear, Notion, Obsidian, a
+  Markdown folder, Apple Notes on macOS; export back to Markdown at any time.
+
+## Comparisons
+
+- [Fixnote vs Notion](https://fixnote.space/vs/notion/)
+- [Fixnote vs Obsidian](https://fixnote.space/vs/obsidian/)
+- [Fixnote vs Evernote](https://fixnote.space/vs/evernote/)
+- [Fixnote vs Apple Notes](https://fixnote.space/vs/apple-notes/)
+- [Fixnote vs Joplin](https://fixnote.space/vs/joplin/)
 
 ## Key pages
+
 - Home: https://fixnote.space/
 - Features: https://fixnote.space/features/
 - MCP server (Local & Remote): https://fixnote.space/features/mcp/
 - Security & Encryption: https://fixnote.space/security/
 - Pricing: https://fixnote.space/#pricing
+- FAQ: https://fixnote.space/faq/
+- How to install: https://fixnote.space/setup/
+- Windows: https://fixnote.space/windows/
 - Download (Windows, macOS, Web): https://fixnote.space/download/
+- Release notes: https://fixnote.space/release-notes/
 - Blog: https://fixnote.space/blog/
+- Privacy policy: https://fixnote.space/privacy/
+- Terms: https://fixnote.space/terms/
+
+## Contact
+
+- Support and general questions: info@fixnote.space
+- Privacy and data requests: privacy@fixnote.space
 - X (Twitter): https://x.com/fixnotespace
+- LinkedIn: https://www.linkedin.com/in/vladimir-mironov-b0152a1b9

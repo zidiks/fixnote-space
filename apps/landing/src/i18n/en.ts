@@ -31,6 +31,11 @@ export const en = {
       description:
         'Terms for using Fixnote Free and Pro, end-to-end encrypted sync, recovery phrases, and Local or Remote MCP connections.',
     },
+    faq: {
+      title: 'Fixnote FAQ: price, privacy, offline work and MCP | Fixnote',
+      description:
+        'Answers to what people ask before installing Fixnote: is it free, who can read my notes, does it work offline, what the assistant and MCP see, how to move notes in.',
+    },
     download: {
       title: 'Download Encrypted AI Notes for Windows, Mac & Web | Fixnote',
       description:
@@ -1023,6 +1028,11 @@ export const en = {
       'Windows may show a SmartScreen warning: click “More info” and then “Run anyway”. A signed installer is coming later.',
   },
 
+  faqPage: {
+    eyebrow: 'FAQ',
+    headline: 'Questions we get before installing.',
+    lead: 'Short answers to what people ask most, and the page that explains each one in full.',
+  },
   faq: {
     headline: 'Questions? Answers.',
     more: 'Still have a question? Write to us at',
@@ -1203,6 +1213,18 @@ export const en = {
     headline: ['Fixnote for', { text: 'your', tone: 'brand' }, 'devices'] satisfies Part[],
     lead: 'Pick the installer for your system or open the web version. Once you sign in, notes sync between all your devices.',
     windows: 'What Fixnote does on Windows',
+    pickTitle: 'Which installer to pick',
+    pick: 'On a Mac with an Apple chip, take the Apple silicon build; the Intel build is for older Macs and runs on Apple chips only through Rosetta, which is slower. On Windows, one .exe serves both 10 and 11. If you just want to read your notes on someone else’s computer, open the web version and sign in: nothing to install.',
+    afterTitle: 'What you get once it is installed',
+    after: [
+      'One app for writing and finding notes, not another browser tab. A keyboard shortcut opens Fixnote over any window, search keeps working without internet, and your notes are Markdown files on your own computer.',
+      'The free version has no time limit and needs no account: install it and write. Pro adds sync between your devices, Fixnote AI and shared notes, and the 7-day trial starts without a card.',
+      'The desktop app updates itself, and the web version is always the latest build.',
+    ],
+    bringTitle: 'Bring your notes with you',
+    bring:
+      'Import reads a Markdown folder (an Obsidian vault included), a Bear backup and a Notion export, and keeps folders, dates and images; on a Mac it takes Apple Notes too. Everything can go back out to Markdown whenever you want.',
+    bringMore: 'How import and export work',
     requirementsTitle: 'System requirements',
     requirements: [
       'Windows 10 or 11 (64-bit); WebView2 installs automatically',
@@ -1418,6 +1440,25 @@ export const en = {
     windowsTitle: 'If Windows shows SmartScreen',
     windows:
       'Click More info, then Run anyway. SmartScreen shows this window for programs that don’t have a publisher signature yet.',
+    afterTitle: 'What happens next',
+    after: [
+      {
+        title: 'The language models arrive in the background',
+        text: 'Dictation needs a speech model of about 80 MB and search by meaning needs a language model of about 120 MB. Both download from Hugging Face the first time you use them, and the app stays usable while they do: nothing blocks your typing.',
+      },
+      {
+        title: 'Your notes stay on your computer',
+        text: 'Notes are Markdown — headings, checklists, tables, images and files — and they live on your device, so they open without internet and without an account. Signing in turns on sync: notes are encrypted on the device with XChaCha20-Poly1305 before they leave, and the key stays with you.',
+      },
+      {
+        title: 'An AI assistant can read them',
+        text: 'Fixnote has an MCP server built in, so Claude Desktop, Cursor, Codex and ChatGPT can search your notes instead of you retyping them. You pick the access level — read only by default — and which folders each app may see.',
+      },
+      {
+        title: 'The second device takes one sign-in',
+        text: 'Install Fixnote there, sign in with the same email in Settings → Account & sync, and your notes arrive. Pro covers the whole account, not one machine.',
+      },
+    ],
     help: 'Can’t get it installed? Write to',
     helpAfter: 'with a screenshot of the system message.',
   },

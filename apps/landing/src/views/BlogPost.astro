@@ -15,6 +15,7 @@ import {
   postInfo,
   postPath,
   readingMinutes,
+  relatedPosts,
   translations,
 } from '../lib/blog'
 import { linkPath } from '../lib/pages'
@@ -39,7 +40,9 @@ const { Content } = await render(post)
 const alternates = await translations(post)
 const own = (await getPosts(lang)).filter((p) => p.id !== post.id)
 // A language with a single article shows the English list instead of losing the block entirely.
-const more = (own.length ? own : lang === 'en' ? [] : await getPosts('en')).slice(0, 4)
+const pool = own.length ? own : lang === 'en' ? [] : await getPosts('en')
+// Nearest by topic rather than newest: the reader stays inside the subject of the article.
+const more = relatedPosts(post, pool, 4)
 const others = PAGE_LANGS.filter((l) => l !== lang && alternates[l])
 const site = Astro.site ?? new URL('https://fixnote.space')
 const url = new URL(linkPath(lang, `/blog/${slug}/`), site).href
@@ -90,9 +93,14 @@ const title =
 >
   <div class="bg-white">
     <article class="mx-auto w-[87.5%] max-w-[692px] pt-16 pb-24 small:w-full small:pt-20">
-      <p class="typo-caption font-semibold text-muted">
-        <a href={linkPath(lang, '/blog/')} class="hover:underline">{p.eyebrow}</a>
-      </p>
+      <nav aria-label="Breadcrumb" class="typo-caption mb-6 flex flex-wrap items-center gap-x-2 text-muted">
+        <a href={linkPath(lang, '/')} class="hover:underline">{d.nav.home}</a>
+        <span aria-hidden="true">/</span>
+        <a href={linkPath(lang, '/blog/')} class="hover:underline">{d.nav.blog}</a>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">{post.data.title}</span>
+      </nav>
+      <p class="typo-caption font-semibold text-muted">{p.eyebrow}</p>
       <h1 class="typo-headline mt-2 text-ink">{post.data.title}</h1>
       <p class="typo-intro mt-6 text-ink">{post.data.description}</p>
       <p class="typo-caption mt-4 text-muted">

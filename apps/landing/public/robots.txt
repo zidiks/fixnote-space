@@ -7,4 +7,6 @@ Disallow: /download/mac-arm
 Disallow: /download/mac-intel
 Disallow: /download/latest.json
 
+# For AI assistants and answer engines: /llms.txt is the index, /llms-full.txt the full text.
+
 Sitemap: https://fixnote.space/sitemap-index.xml
