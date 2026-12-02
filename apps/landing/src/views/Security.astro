@@ -29,27 +29,69 @@ const keyFacts =
     ? [
         { label: 'Cifrado de notas y adjuntos', value: 'XChaCha20-Poly1305 en tu dispositivo' },
         { label: 'Derivación de clave', value: 'Frase de recuperación BIP-39 de 12 palabras' },
-        { label: 'Base local y búsqueda', value: 'SQLite FTS5 + multilingual-e5-small (~120 MB) offline' },
-        { label: 'MCP remoto', value: 'Relay en memoria (Cloudflare Durable Objects), OAuth 2.0 + PKCE' },
-        { label: 'Secretos en notas', value: 'Fragmentos protegidos enmascarados antes de búsqueda, IA y MCP' },
-        { label: 'Modo sin red', value: '0 bytes enviados con IA local (ONNX LLM u Ollama) y MCP local' },
+        {
+          label: 'Base local y búsqueda',
+          value: 'SQLite FTS5 + multilingual-e5-small (~120 MB) offline',
+        },
+        {
+          label: 'MCP remoto',
+          value: 'Relay en memoria (Cloudflare Durable Objects), OAuth 2.0 + PKCE',
+        },
+        {
+          label: 'Secretos en notas',
+          value: 'Fragmentos protegidos enmascarados antes de búsqueda, IA y MCP',
+        },
+        {
+          label: 'Modo sin red',
+          value: '0 bytes enviados con IA local (ONNX LLM u Ollama) y MCP local',
+        },
       ]
     : lang === 'ru'
       ? [
           { label: 'Шифрование заметок и файлов', value: 'XChaCha20-Poly1305 на вашем устройстве' },
           { label: 'Ключ аккаунта', value: 'Сид-фраза BIP-39 из 12 слов (хранится только у вас)' },
-          { label: 'Локальная база и поиск', value: 'SQLite FTS5 + multilingual-e5-small (~120 МБ) офлайн' },
-          { label: 'Удалённый MCP', value: 'Ретранслятор в памяти без хранения текста, OAuth 2.0 + PKCE' },
-          { label: 'Секреты в тексте', value: 'Защищённые фрагменты маскируются до поиска, ИИ и MCP' },
-          { label: 'Режим без сети', value: '0 байт в сеть с локальным ИИ (ONNX LLM / Ollama) и локальным MCP' },
+          {
+            label: 'Локальная база и поиск',
+            value: 'SQLite FTS5 + multilingual-e5-small (~120 МБ) офлайн',
+          },
+          {
+            label: 'Удалённый MCP',
+            value: 'Ретранслятор в памяти без хранения текста, OAuth 2.0 + PKCE',
+          },
+          {
+            label: 'Секреты в тексте',
+            value: 'Защищённые фрагменты маскируются до поиска, ИИ и MCP',
+          },
+          {
+            label: 'Режим без сети',
+            value: '0 байт в сеть с локальным ИИ (ONNX LLM / Ollama) и локальным MCP',
+          },
         ]
       : [
-          { label: 'Note & file encryption', value: 'XChaCha20-Poly1305 authenticated encryption on device' },
-          { label: 'Key derivation', value: '12-word BIP-39 recovery phrase (never leaves your devices)' },
-          { label: 'Local DB & search', value: 'SQLite FTS5 + multilingual-e5-small (~120 MB) offline' },
-          { label: 'Remote MCP relay', value: 'In-memory relay (zero stored text or keys), OAuth 2.0 + PKCE' },
-          { label: 'Inline secrets', value: 'Protected Fragments masked before search, AI, and MCP' },
-          { label: 'Device-only mode', value: '0 bytes to network with Local AI (ONNX LLM / Ollama) & Local MCP' },
+          {
+            label: 'Note & file encryption',
+            value: 'XChaCha20-Poly1305 authenticated encryption on device',
+          },
+          {
+            label: 'Key derivation',
+            value: '12-word BIP-39 recovery phrase (never leaves your devices)',
+          },
+          {
+            label: 'Local DB & search',
+            value: 'SQLite FTS5 + multilingual-e5-small (~120 MB) offline',
+          },
+          {
+            label: 'Remote MCP relay',
+            value: 'In-memory relay (zero stored text or keys), OAuth 2.0 + PKCE',
+          },
+          {
+            label: 'Inline secrets',
+            value: 'Protected Fragments masked before search, AI, and MCP',
+          },
+          {
+            label: 'Device-only mode',
+            value: '0 bytes to network with Local AI (ONNX LLM / Ollama) & Local MCP',
+          },
         ]
 
 const primarySources = [

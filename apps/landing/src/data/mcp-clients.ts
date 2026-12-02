@@ -355,10 +355,12 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       title: 'Connect your encrypted Fixnote notes to ChatGPT',
       intro:
         'Let ChatGPT search, read, and update your Fixnote notes without uploading your note database to OpenAI or keeping plain text on our servers. Remote MCP relays each request through your own open device.',
-      facts: 'Remote MCP (`https://mcp.fixnote.space/mcp`) · Fixnote Pro · OAuth 2.0 · Never deletes or renames',
+      facts:
+        'Remote MCP (`https://mcp.fixnote.space/mcp`) · Fixnote Pro · OAuth 2.0 · Never deletes or renames',
       transport: 'Remote MCP over Streamable HTTP (`https://mcp.fixnote.space/mcp`)',
       plan: 'Fixnote Pro ($7/mo or $60/yr, 7-day trial)',
-      requiresOpenApp: 'Yes — one device with Fixnote desktop or `app.fixnote.space` open and Remote access turned on',
+      requiresOpenApp:
+        'Yes — one device with Fixnote desktop or `app.fixnote.space` open and Remote access turned on',
       maxAccess: 'Read only / Read & write (Remote MCP never deletes or renames anything)',
       steps: [
         {
@@ -408,10 +410,12 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       title: 'Conecta tus notas cifradas de Fixnote a ChatGPT',
       intro:
         'Deja que ChatGPT busque, lea y añada notas en Fixnote sin subir tu base en texto plano ni a OpenAI ni a nuestros servidores. El MCP remoto reenvía cada petición a tu propio dispositivo abierto.',
-      facts: 'MCP remoto (`https://mcp.fixnote.space/mcp`) · Fixnote Pro · OAuth 2.0 · Nunca borra ni renombra',
+      facts:
+        'MCP remoto (`https://mcp.fixnote.space/mcp`) · Fixnote Pro · OAuth 2.0 · Nunca borra ni renombra',
       transport: 'MCP remoto por Streamable HTTP (`https://mcp.fixnote.space/mcp`)',
       plan: 'Fixnote Pro ($7/mes o $60/año, prueba de 7 días)',
-      requiresOpenApp: 'Sí — un dispositivo con Fixnote de escritorio o `app.fixnote.space` abierto y Acceso remoto activado',
+      requiresOpenApp:
+        'Sí — un dispositivo con Fixnote de escritorio o `app.fixnote.space` abierto y Acceso remoto activado',
       maxAccess: 'Solo lectura / Lectura y escritura (el MCP remoto nunca borra ni renombra)',
       steps: [
         {

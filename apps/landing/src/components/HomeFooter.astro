@@ -39,7 +39,10 @@ const columns = [
       { label: d.nav.faq, href: linkPath(lang, '/faq/') },
       { label: d.nav.blog, href: linkPath(lang, '/blog/') },
       { label: d.nav.pricing, href: linkPath(lang, '/pricing/') },
-      { label: lang === 'es' ? 'Acerca de' : lang === 'ru' ? 'О Fixnote' : 'About', href: linkPath(lang, '/about/') },
+      {
+        label: lang === 'es' ? 'Acerca de' : lang === 'ru' ? 'О Fixnote' : 'About',
+        href: linkPath(lang, '/about/'),
+      },
     ],
   },
   {

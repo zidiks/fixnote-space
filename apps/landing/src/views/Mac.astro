@@ -3,7 +3,7 @@ import Article from '../components/Article.astro'
 import Demo from '../components/Demo.astro'
 import More from '../components/More.astro'
 import QA from '../components/QA.astro'
-import { DOWNLOADS, type SiteLang, localePath, t } from '../i18n'
+import { DOWNLOADS, localePath, type SiteLang, t } from '../i18n'
 import Base from '../layouts/Base.astro'
 import { featurePath, linkPath, vsPath } from '../lib/pages'
 import { breadcrumbs, faqPage } from '../lib/schema'
@@ -81,7 +81,8 @@ const copy = es
       title: 'Private AI notes app for Mac',
       intro:
         'Fixnote ships native builds for Apple Silicon (M1–M4) and Intel Macs, transcribes meetings without bots using Core Audio tap, imports from Apple Notes and Obsidian, and connects your local notes to Claude Desktop, Claude Code, and Cursor for free.',
-      facts: 'macOS 14.2+ for call capture · Apple Silicon & Intel · Free without an account · E2EE sync',
+      facts:
+        'macOS 14.2+ for call capture · Apple Silicon & Intel · Free without an account · E2EE sync',
       shotAlt: 'Fixnote running on macOS',
       sections: [
         {
