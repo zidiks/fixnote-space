@@ -1,0 +1,197 @@
+---
+import Article from '../components/Article.astro'
+import Demo from '../components/Demo.astro'
+import More from '../components/More.astro'
+import QA from '../components/QA.astro'
+import { DOWNLOADS, type SiteLang, localePath, t } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { featurePath, linkPath, vsPath } from '../lib/pages'
+import { breadcrumbs, faqPage } from '../lib/schema'
+
+interface Props {
+  lang: SiteLang
+}
+const { lang } = Astro.props
+const es = lang === 'es'
+const d = t(lang)
+const site = Astro.site ?? new URL('https://fixnote.space')
+const url = new URL(localePath(lang, '/mac/'), site).href
+
+const copy = es
+  ? {
+      metaTitle: 'App de notas para Mac (Apple Silicon e Intel) | Fixnote',
+      metaDescription:
+        'Fixnote para macOS: nativo para Apple Silicon e Intel, resúmenes de llamadas con Core Audio tap sin bots, importación desde Apple Notes, IA local y MCP gratis.',
+      crumb: 'Mac',
+      eyebrow: 'macOS',
+      title: 'App de notas privada con IA para Mac',
+      intro:
+        'Fixnote corre de forma nativa en Apple Silicon (M1–M4) e Intel, graba llamadas sin bots mediante Core Audio tap, importa tus carpetas de Apple Notes y conecta tus notas locales a Claude Desktop, Claude Code y Cursor gratis.',
+      facts: 'macOS 14.2+ para llamadas · Apple Silicon & Intel · Gratis sin cuenta · Cifrado E2EE',
+      shotAlt: 'Fixnote en macOS',
+      sections: [
+        {
+          title: 'Nativo en Apple Silicon e Intel',
+          text: 'Ofrecemos instaladores independientes para Mac con chip de Apple (M1, M2, M3, M4) y para Mac con procesador Intel. Los modelos locales — búsqueda por significado, OCR de imágenes y PDF, Whisper e IA local ONNX/Ollama — aprovechan la memoria unificada de Apple Silicon sin subir tus notas a la nube.',
+          link: { href: featurePath(lang, 'local-ai'), label: 'Cómo funciona la IA local en Mac' },
+        },
+        {
+          title: 'Resúmenes de llamadas sin bots con Core Audio tap',
+          text: 'En macOS 14.2 o posterior, Fixnote captura el audio del sistema con el Core Audio tap nativo junto a tu micrófono — sin instalar drivers virtuales ni meter bots en Zoom, Google Meet, Teams, Amazon Chime o Zoho Meeting. La transcripción ocurre en tu Mac y no se guarda ningún archivo de audio.',
+          link: { href: featurePath(lang, 'call-summaries'), label: 'Ver resúmenes de llamadas' },
+        },
+        {
+          title: 'Trae tus notas desde Apple Notes y Obsidian',
+          text: 'Importa notas de Apple Notes, bóvedas de Obsidian o carpetas Markdown manteniendo tu estructura e imágenes. A diferencia de Apple Notes, tus notas cifradas en Fixnote también se abren en Windows y en cualquier navegador.',
+          link: { href: vsPath(lang, 'apple-notes'), label: 'Comparar Fixnote vs Apple Notes' },
+        },
+        {
+          title: 'Atajos de macOS y barra de menús',
+          text: 'Abre la búsqueda instantánea con ⌘K, la nota diaria con ⌘D o el asistente con ⌘J en cualquier distribución de teclado. Desde el icono de la barra de menús puedes iniciar una nota de voz, grabar una llamada o buscar sin cambiar de ventana.',
+          link: { href: featurePath(lang, 'search'), label: 'Explorar la búsqueda en 3 idiomas' },
+        },
+      ],
+      faqTitle: 'Preguntas sobre Fixnote para Mac',
+      faq: [
+        {
+          q: '¿Qué versión de macOS necesito?',
+          a: 'Fixnote funciona en macOS moderno en Apple Silicon e Intel. Para grabar el audio del sistema en resúmenes de llamadas mediante Core Audio tap se requiere macOS 14.2 o posterior.',
+        },
+        {
+          q: '¿Necesito un driver virtual como BlackHole para grabar llamadas en Mac?',
+          a: 'No. Fixnote usa la API nativa Core Audio tap de macOS 14.2+, así que basta con conceder el permiso de captura de audio del sistema la primera vez.',
+        },
+        {
+          q: '¿Puedo usar Claude Desktop o Cursor con mis notas en Mac?',
+          a: 'Sí. Mueve Fixnote a la carpeta Aplicaciones y en Ajustes → IA → Apps conectadas (MCP) pulsa «Añadir a Claude Desktop» o «Añadir a Cursor». Es gratis y local.',
+        },
+        {
+          q: '¿Puedo sincronizar mis notas entre Mac y Windows?',
+          a: 'Sí. Con Fixnote Pro tus notas se sincronizan con cifrado de extremo a extremo entre macOS, Windows y la app web en app.fixnote.space.',
+        },
+      ],
+      alsoTitle: 'Otras plataformas y guías',
+    }
+  : {
+      metaTitle: 'Private AI Notes App for Mac (Apple Silicon) | Fixnote',
+      metaDescription:
+        'Fixnote for macOS: native Apple Silicon & Intel builds, bot-free call summaries via Core Audio tap, Apple Notes import, Local AI, and free Local MCP.',
+      crumb: 'Mac',
+      eyebrow: 'macOS',
+      title: 'Private AI notes app for Mac',
+      intro:
+        'Fixnote ships native builds for Apple Silicon (M1–M4) and Intel Macs, transcribes meetings without bots using Core Audio tap, imports from Apple Notes and Obsidian, and connects your local notes to Claude Desktop, Claude Code, and Cursor for free.',
+      facts: 'macOS 14.2+ for call capture · Apple Silicon & Intel · Free without an account · E2EE sync',
+      shotAlt: 'Fixnote running on macOS',
+      sections: [
+        {
+          title: 'Built for Apple Silicon and Intel',
+          text: 'Download dedicated installers for Apple Silicon or Intel Macs. On-device models — semantic search, image and PDF OCR, Whisper dictation, and local ONNX or Ollama LLMs — run smoothly on Mac unified memory with zero bytes sent to the network.',
+          link: { href: featurePath(lang, 'local-ai'), label: 'Explore Local AI on Mac' },
+        },
+        {
+          title: 'Bot-free call summaries via Core Audio tap',
+          text: 'On macOS 14.2 and later, Fixnote captures system audio through Apple’s native Core Audio tap alongside your microphone — no virtual audio drivers like BlackHole and no bots joining your Zoom, Google Meet, Teams, Amazon Chime, or Zoho Meeting calls. Transcription runs locally and no audio file is saved.',
+          link: { href: featurePath(lang, 'call-summaries'), label: 'How call summaries work' },
+        },
+        {
+          title: 'Import from Apple Notes and Obsidian',
+          text: 'Bring over Apple Notes exports, Obsidian vaults, or plain Markdown folders while keeping folders and images intact. Unlike Apple Notes, Fixnote syncs end-to-end encrypted across macOS, Windows, and any browser.',
+          link: { href: vsPath(lang, 'apple-notes'), label: 'Compare Fixnote vs Apple Notes' },
+        },
+        {
+          title: 'Mac shortcuts and menu bar capture',
+          text: 'Press ⌘K to search, ⌘D for today’s daily note, or ⌘J to ask the assistant in any keyboard layout. Start voice dictation, record a call, or jump into search directly from the macOS menu bar icon without leaving your current app.',
+          link: { href: featurePath(lang, 'search'), label: 'See 3-language on-device search' },
+        },
+      ],
+      faqTitle: 'Mac questions',
+      faq: [
+        {
+          q: 'Which macOS version is required?',
+          a: 'Fixnote runs on Apple Silicon and Intel Macs. System-audio capture for bot-free call summaries uses Core Audio tap, which requires macOS 14.2 or later.',
+        },
+        {
+          q: 'Do I need BlackHole or a virtual audio device on Mac?',
+          a: 'No. Fixnote uses macOS 14.2+ native Core Audio tap. Grant system audio recording permission once when prompted.',
+        },
+        {
+          q: 'How do I connect Claude Desktop or Cursor on Mac?',
+          a: 'Move Fixnote into Applications first, open Settings → AI → Connected apps (MCP), and click "Add to Claude Desktop" or "Add to Cursor". It is free and runs locally.',
+        },
+        {
+          q: 'Can I sync notes between Mac and Windows?',
+          a: 'Yes. Fixnote Pro syncs end-to-end encrypted notes across macOS, Windows, and the web app at app.fixnote.space.',
+        },
+      ],
+      alsoTitle: 'Other platforms & guides',
+    }
+
+const jsonLd = [
+  faqPage(copy.faq),
+  breadcrumbs([
+    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
+    { name: copy.crumb, url },
+  ]),
+]
+---
+
+<Base
+  lang={lang}
+  title={copy.metaTitle}
+  description={copy.metaDescription}
+  path="/mac/"
+  crumb={copy.crumb}
+  jsonLd={jsonLd}
+  og={{ eyebrow: copy.eyebrow, shot: `${lang}/home` }}
+>
+  <Article lang={lang} eyebrow={copy.eyebrow} title={copy.title} intro={copy.intro} cta={false}>
+    <p slot="meta" class="typo-caption mt-4 text-muted">{copy.facts}</p>
+    <div class="mt-8 flex flex-wrap items-center gap-x-5 gap-y-4">
+      <a href={DOWNLOADS.macArm} class="btn btn-primary btn-lg">{d.download.macArm.button}</a>
+      <a href={DOWNLOADS.macIntel} class="btn btn-secondary btn-lg">{d.download.macIntel.button}</a>
+      <More href={localePath(lang, '/download/')}>{d.steps.all}</More>
+    </div>
+    <div class="mt-12 mb-4">
+      <Demo lang={lang} name="home" alt={copy.shotAlt} sizes="(min-width: 735px) 692px, 90vw" eager />
+    </div>
+    {
+      copy.sections.map((s) => (
+        <section class="mt-14">
+          <h2 class="typo-subhead text-ink">{s.title}</h2>
+          <p class="typo-body mt-4 text-ink">{s.text}</p>
+          <More href={s.link.href} class="typo-body mt-4 inline-block">{s.link.label}</More>
+        </section>
+      ))
+    }
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{copy.faqTitle}</h2>
+      <QA items={copy.faq} />
+    </section>
+    <nav class="mt-16 border-t border-line pt-8" aria-label={copy.alsoTitle}>
+      <p class="typo-caption font-semibold text-muted">{copy.alsoTitle}</p>
+      <ul class="mt-4 space-y-2.5">
+        <li>
+          <a class="link typo-body" href={linkPath(lang, '/windows/')}>
+            {es ? 'Fixnote para Windows' : 'Fixnote for Windows'}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={localePath(lang, '/mcp/claude-desktop/')}>
+            {es ? 'Fixnote MCP para Claude Desktop' : 'Fixnote MCP for Claude Desktop'}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={localePath(lang, '/mcp/cursor/')}>
+            {es ? 'Fixnote MCP para Cursor' : 'Fixnote MCP for Cursor'}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={linkPath(lang, '/download/')}>
+            {es ? 'Todas las descargas' : 'All downloads'}
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </Article>
+</Base>

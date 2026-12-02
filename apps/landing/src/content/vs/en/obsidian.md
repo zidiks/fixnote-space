@@ -40,9 +40,9 @@ faq:
 
 Obsidian has no built-in AI. Community plugins add it, and there are many of them, each with its own ideas, but choosing, configuring and updating them is up to you.
 
-Fixnote's [assistant](/features/ask-your-notes/) works out of the box. It searches by words and by meaning in English, Spanish and Russian, answers with links to your notes, writes new notes and moves them between folders. Deleting, or changing more than a few notes at once, always asks first, and any change can be undone from the log in Settings → AI. You pick the model: Fixnote AI with Pro, your own key, or Ollama on your computer.
+Fixnote's [assistant](/features/ask-your-notes/) works out of the box (checked December 2026). It searches by words and by meaning in English, Spanish and Russian, answers with links to your notes, writes new notes and moves them between folders. Deleting, or changing more than a few notes at once, always asks first, and any change can be undone from the log in Settings → AI. You pick the model: Fixnote AI with Pro, your own key, or [Local AI](/features/local-ai/) (built-in ONNX LLM or Ollama) for a zero-bytes-to-network setup.
 
-The [MCP server](/features/mcp/) is built in and free as well. Claude Desktop, Claude Code or Cursor see only the folders you allow. Obsidian has no official MCP server: since version 1.12 it has an official command-line tool, and MCP servers come from the community.
+The [MCP server](/features/mcp/) is built in: Local MCP is free for Claude Desktop, Claude Code, Cursor and Codex, while Remote MCP on Pro connects ChatGPT and claude.ai through a zero-knowledge relay. Fixnote also includes [Agent Skills](/features/agent-skills/) (`SKILL.md` with Outbox approval) and [Protected Fragments](/features/protected-fragments/) to mask API keys or passwords before search, AI or MCP reads a note. Obsidian has no official MCP server: since version 1.12 it has an official command-line tool, and MCP servers come from the community.
 
 ## Sync and encryption
 

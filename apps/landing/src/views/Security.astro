@@ -3,6 +3,7 @@ import Article from '../components/Article.astro'
 import TryCard from '../components/TryCard.astro'
 import { type Lang, t } from '../i18n'
 import Base from '../layouts/Base.astro'
+import { featurePath } from '../lib/pages'
 
 interface Props {
   lang: Lang
@@ -23,10 +24,75 @@ const row = `{
   "deleted_at": null,
   "version": 14
 }`
+const keyFacts =
+  lang === 'es'
+    ? [
+        { label: 'Cifrado de notas y adjuntos', value: 'XChaCha20-Poly1305 en tu dispositivo' },
+        { label: 'Derivación de clave', value: 'Frase de recuperación BIP-39 de 12 palabras' },
+        { label: 'Base local y búsqueda', value: 'SQLite FTS5 + multilingual-e5-small (~120 MB) offline' },
+        { label: 'MCP remoto', value: 'Relay en memoria (Cloudflare Durable Objects), OAuth 2.0 + PKCE' },
+        { label: 'Secretos en notas', value: 'Fragmentos protegidos enmascarados antes de búsqueda, IA y MCP' },
+        { label: 'Modo sin red', value: '0 bytes enviados con IA local (ONNX LLM u Ollama) y MCP local' },
+      ]
+    : lang === 'ru'
+      ? [
+          { label: 'Шифрование заметок и файлов', value: 'XChaCha20-Poly1305 на вашем устройстве' },
+          { label: 'Ключ аккаунта', value: 'Сид-фраза BIP-39 из 12 слов (хранится только у вас)' },
+          { label: 'Локальная база и поиск', value: 'SQLite FTS5 + multilingual-e5-small (~120 МБ) офлайн' },
+          { label: 'Удалённый MCP', value: 'Ретранслятор в памяти без хранения текста, OAuth 2.0 + PKCE' },
+          { label: 'Секреты в тексте', value: 'Защищённые фрагменты маскируются до поиска, ИИ и MCP' },
+          { label: 'Режим без сети', value: '0 байт в сеть с локальным ИИ (ONNX LLM / Ollama) и локальным MCP' },
+        ]
+      : [
+          { label: 'Note & file encryption', value: 'XChaCha20-Poly1305 authenticated encryption on device' },
+          { label: 'Key derivation', value: '12-word BIP-39 recovery phrase (never leaves your devices)' },
+          { label: 'Local DB & search', value: 'SQLite FTS5 + multilingual-e5-small (~120 MB) offline' },
+          { label: 'Remote MCP relay', value: 'In-memory relay (zero stored text or keys), OAuth 2.0 + PKCE' },
+          { label: 'Inline secrets', value: 'Protected Fragments masked before search, AI, and MCP' },
+          { label: 'Device-only mode', value: '0 bytes to network with Local AI (ONNX LLM / Ollama) & Local MCP' },
+        ]
+
+const primarySources = [
+  {
+    label: 'IETF draft-irtf-cfrg-xchacha — XChaCha20-Poly1305 Authenticated Encryption',
+    href: 'https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-xchacha',
+  },
+  {
+    label: 'BIP-39 — Mnemonic Code for Generating Deterministic Keys',
+    href: 'https://github.com/bitcoin/bips/blob/master/bip-0039.mediawiki',
+  },
+  {
+    label: 'Model Context Protocol (MCP) Official Specification',
+    href: 'https://modelcontextprotocol.io/specification',
+  },
+  {
+    label: 'RFC 6749 (OAuth 2.0) & RFC 7636 (PKCE)',
+    href: 'https://datatracker.ietf.org/doc/html/rfc7636',
+  },
+  {
+    label: 'RFC 3986 §3.5 — URI Fragment Component (used for share-link keys)',
+    href: 'https://datatracker.ietf.org/doc/html/rfc3986#section-3.5',
+  },
+]
 ---
 
 <Base lang={lang} title={d.meta.security.title} description={d.meta.security.description} path="/security/" crumb={d.nav.security} og={{ shot: `${lang}/settings-data` }}>
   <Article lang={lang} eyebrow={p.eyebrow} title={p.headline} intro={p.lead}>
+    <section class="mt-12 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">
+        {lang === 'es' ? 'Datos clave de arquitectura' : lang === 'ru' ? 'Ключевые факты архитектуры' : 'Key security facts'}
+      </h2>
+      <dl class="typo-body mt-4 grid gap-4 small:grid-cols-2">
+        {
+          keyFacts.map((item) => (
+            <div>
+              <dt class="typo-caption font-semibold text-muted">{item.label}</dt>
+              <dd class="mt-0.5 text-ink">{item.value}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
     {
       p.sections.map((s) => (
         <section class="mt-14">
@@ -38,6 +104,74 @@ const row = `{
     <section class="mt-14 rounded-[18px] bg-[#151312] p-7 text-[#f6f6f6] small:p-10">
       <h2 class="typo-card-headline">{p.stored}</h2>
       <pre class="mt-6 overflow-x-auto font-mono text-[13px] leading-[1.7] whitespace-pre-wrap break-all text-[#a1a1a6]">{row}</pre>
+    </section>
+    <section class="mt-14 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">
+        {
+          lang === 'es'
+            ? 'Controles de privacidad relacionados'
+            : lang === 'ru'
+              ? 'Связанные механизмы приватности'
+              : 'Related privacy controls'
+        }
+      </h2>
+      <ul class="mt-4 space-y-2.5">
+        <li>
+          <a class="link typo-body" href={featurePath(lang, 'protected-fragments')}>
+            {
+              lang === 'es'
+                ? 'Fragmentos protegidos — oculta claves API y contraseñas de la búsqueda, la IA y MCP'
+                : lang === 'ru'
+                  ? 'Protected Fragments — маскировка API-ключей и паролей от поиска, ИИ и MCP'
+                  : 'Protected Fragments — mask API keys and passwords from search, AI, and MCP'
+            }
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={featurePath(lang, 'local-ai')}>
+            {
+              lang === 'es'
+                ? 'IA local (ONNX y Ollama) — modo cero bytes a la red en tu equipo'
+                : lang === 'ru'
+                  ? 'Локальный ИИ (ONNX и Ollama) — режим «0 байт в сеть» на вашем устройстве'
+                  : 'Local AI (ONNX & Ollama) — zero-bytes-to-network mode on your device'
+            }
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={featurePath(lang, 'encryption')}>
+            {
+              lang === 'es'
+                ? 'Cifrado de extremo a extremo (XChaCha20-Poly1305) y frase de 12 palabras'
+                : lang === 'ru'
+                  ? 'Сквозное шифрование (XChaCha20-Poly1305) и сид-фраза из 12 слов'
+                  : 'End-to-end encryption (XChaCha20-Poly1305) and 12-word recovery phrase'
+            }
+          </a>
+        </li>
+      </ul>
+      <div class="mt-6 border-t border-line pt-5">
+        <p class="typo-caption font-semibold text-muted">
+          {
+            lang === 'es'
+              ? 'Especificaciones y estándares de referencia'
+              : lang === 'ru'
+                ? 'Спецификации и первоисточники'
+                : 'Specifications & primary sources'
+          }
+        </p>
+        <ul class="mt-2.5 space-y-1.5">
+          {
+            primarySources.map((src) => (
+              <li>
+                <a class="link typo-caption" href={src.href} target="_blank" rel="noopener noreferrer">
+                  {src.label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
     </section>
     <TryCard lang={lang} />
   </Article>

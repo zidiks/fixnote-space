@@ -1,0 +1,241 @@
+---
+import Article from '../components/Article.astro'
+import QA from '../components/QA.astro'
+import TryCard from '../components/TryCard.astro'
+import { APP_URL, type Lang, localePath } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { featurePath, linkPath } from '../lib/pages'
+import { APP_ID, breadcrumbs, faqPage, ORG_ID } from '../lib/schema'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const es = lang === 'es'
+const site = Astro.site ?? new URL('https://fixnote.space')
+const url = new URL(localePath(lang, '/pricing/'), site).href
+
+const copy = es
+  ? {
+      metaTitle: 'Precios de Fixnote: Gratis en local y Pro $7/mes',
+      metaDescription:
+        'Compara Fixnote Gratis ($0 sin cuenta) y Pro ($7/mes o $60/año). Pago con tarjeta o criptomonedas, cancelación en un clic y política de reembolsos.',
+      crumb: 'Precios',
+      eyebrow: 'Precios',
+      title: 'Gratis en tu equipo. Pro cuando necesitas la nube.',
+      intro:
+        'Todo lo que ocurre en tu ordenador es gratuito y no pide cuenta ni tarjeta. Fixnote Pro ($7 al mes o $60 al año) cubre únicamente las funciones que pasan por nuestro servidor: sincronización cifrada, Fixnote AI, MCP remoto y captura en la nube.',
+      plansTitle: 'Compara Gratis y Pro',
+      colFeature: 'Función',
+      colFree: 'Gratis ($0)',
+      colPro: 'Pro ($7/mes · $60/año)',
+      rows: [
+        ['Notas locales ilimitadas en Markdown', 'Incluido (sin cuenta)', 'Incluido'],
+        ['Búsqueda por palabras, transliteración y significado', 'Incluido en local', 'Incluido'],
+        ['OCR de imágenes y PDFs escaneados', 'Incluido en local', 'Incluido'],
+        ['Dictado por voz (Whisper / GigaAM) y transcripción de llamadas', 'Incluido en local', 'Incluido'],
+        ['IA local (ONNX LLM integrado y Ollama) o tu propia clave API', 'Incluido', 'Incluido'],
+        ['Fragmentos protegidos (enmascarado ante búsqueda, IA y MCP)', 'Incluido', 'Incluido'],
+        ['MCP local (Claude Desktop, Claude Code, Cursor, Codex)', 'Incluido', 'Incluido'],
+        ['Sincronización cifrada de extremo a extremo entre dispositivos', '—', 'Incluido'],
+        ['Fixnote AI (sin configurar claves propias)', '—', 'Incluido'],
+        ['MCP remoto (ChatGPT, claude.ai y apps web)', '—', 'Incluido'],
+        ['Carpetas compartidas con 4 roles y comentarios', '—', 'Incluido'],
+        ['Enlaces de solo lectura cifrados', '—', 'Incluido'],
+        ['Captura desde Telegram, Discord y extensión web', '—', 'Incluido'],
+      ],
+      billingTitle: 'Formas de pago, criptomonedas y prueba',
+      billingText:
+        'Puedes pagar Pro de forma mensual ($7/mes) o anual ($60/año, equivalente a $5/mes). Aceptamos tarjetas bancarias y pagos con criptomonedas para quienes prefieren suscripciones sin tarjeta vinculada. Las cuentas nuevas disponen de una prueba de 7 días de Pro antes de pagar.',
+      cancelTitle: 'Cancelación y reembolsos',
+      cancelText:
+        'Cancela en cualquier momento desde Ajustes → Cuenta y suscripción con un clic. Mantienes acceso a Pro hasta el final del periodo ya pagado. Cuando termina, tus notas permanecen intactas en tu equipo y puedes seguir usando el plan gratuito o exportarlas a Markdown sin restricciones. Si tuviste un cobro accidental o un problema técnico, escríbenos a info@fixnote.space dentro de los 14 días posteriores al pago para solicitar un reembolso.',
+      faqTitle: 'Preguntas sobre precios',
+      faq: [
+        {
+          q: '¿Necesito cuenta o tarjeta para usar Fixnote Gratis?',
+          a: 'No. Instala la app en Windows o macOS (o abre app.fixnote.space) y empieza a escribir de inmediato. La búsqueda, el OCR, Whisper, la IA local y el MCP local funcionan sin cuenta.',
+        },
+        {
+          q: '¿Qué pasa con mis notas si cancelo Pro?',
+          a: 'Tus notas nunca se borran ni se bloquean. Siguen en tu dispositivo en local, puedes editarlas y buscarlas gratis, y siempre puedes exportar toda tu base a archivos Markdown.',
+        },
+        {
+          q: '¿Puedo pagar Fixnote Pro con criptomonedas?',
+          a: 'Sí. Además de tarjeta, Fixnote Pro admite pago con criptomonedas para planes mensuales y anuales.',
+        },
+        {
+          q: '¿El plan anual ahorra dinero frente al mensual?',
+          a: 'Sí. El plan anual cuesta $60 al año ($5/mes) frente a $7/mes en facturación mensual.',
+        },
+      ],
+      ctaDownload: 'Descargar Fixnote gratis',
+      ctaWeb: 'Abrir app web',
+    }
+  : {
+      metaTitle: 'Fixnote Pricing: Free on Device, Pro $7/mo or $60/yr',
+      metaDescription:
+        'Compare Fixnote Free ($0, no account) and Pro ($7/month or $60/year). Card and crypto payments, one-click cancellation, and straightforward refunds.',
+      crumb: 'Pricing',
+      eyebrow: 'Pricing',
+      title: 'Free on your device. Pro when you need the cloud.',
+      intro:
+        'Everything that runs on your computer is free with no account and no card. Fixnote Pro ($7/month or $60/year) covers only what uses our servers: end-to-end encrypted sync, Fixnote AI, Remote MCP, shared folders, and cloud capture.',
+      plansTitle: 'Free vs Pro',
+      colFeature: 'Feature',
+      colFree: 'Free ($0)',
+      colPro: 'Pro ($7/mo · $60/yr)',
+      rows: [
+        ['Unlimited local Markdown notes', 'Included (no account)', 'Included'],
+        ['Keyword, transliteration, and semantic search', 'Included on device', 'Included'],
+        ['Image and scanned PDF OCR', 'Included on device', 'Included'],
+        ['Voice dictation (Whisper / GigaAM) & call transcription', 'Included on device', 'Included'],
+        ['Local AI (built-in ONNX LLM & Ollama) or your own API key', 'Included', 'Included'],
+        ['Protected Fragments (masked from search, AI, and MCP)', 'Included', 'Included'],
+        ['Local MCP (Claude Desktop, Claude Code, Cursor, Codex)', 'Included', 'Included'],
+        ['End-to-end encrypted sync across devices', '—', 'Included'],
+        ['Fixnote AI (ready to use without your own API key)', '—', 'Included'],
+        ['Remote MCP (ChatGPT, claude.ai, and web AI apps)', '—', 'Included'],
+        ['Shared encrypted folders (4 roles + comments)', '—', 'Included'],
+        ['Encrypted read-only share links', '—', 'Included'],
+        ['Telegram bot, Discord, and synced browser capture', '—', 'Included'],
+      ],
+      billingTitle: 'Billing, crypto payments, and trial',
+      billingText:
+        'Pro is $7 billed monthly or $60 billed yearly ($5/month). We accept standard cards and cryptocurrency payments for people who prefer paying without a card on file. New accounts include a 7-day Pro trial before any charge.',
+      cancelTitle: 'Cancellation and refunds',
+      cancelText:
+        'Cancel in one click from Settings → Account & billing at any time. You keep Pro until the end of your current paid period. After that, all your notes stay on your devices and remain editable on the Free plan, or exportable to plain Markdown at any time. If you hit an accidental renewal or a technical issue, email info@fixnote.space within 14 days of payment for a refund.',
+      faqTitle: 'Pricing questions',
+      faq: [
+        {
+          q: 'Do I need an account or credit card for Fixnote Free?',
+          a: 'No. Install Fixnote on Windows or macOS (or open app.fixnote.space) and start writing immediately. Search, OCR, Whisper dictation, Local AI, Protected Fragments, and Local MCP all work without an account.',
+        },
+        {
+          q: 'What happens to my notes if I cancel Pro?',
+          a: 'Your notes stay on your devices and are never locked. You keep Pro until the end of your paid period, then continue using the Free plan or export everything to Markdown.',
+        },
+        {
+          q: 'Can I pay for Fixnote Pro with crypto?',
+          a: 'Yes. Fixnote Pro supports cryptocurrency payments in addition to bank cards.',
+        },
+        {
+          q: 'How much does yearly billing save?',
+          a: 'Yearly Pro is $60/year ($5/month) compared to $7/month billed monthly.',
+        },
+      ],
+      ctaDownload: 'Download Fixnote free',
+      ctaWeb: 'Open web app',
+    }
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: 'Fixnote',
+    description: copy.metaDescription,
+    brand: { '@id': ORG_ID },
+    isRelatedTo: { '@id': APP_ID },
+    url,
+    offers: [
+      {
+        '@type': 'Offer',
+        name: 'Fixnote Free',
+        price: '0',
+        priceCurrency: 'USD',
+        availability: 'https://schema.org/InStock',
+        url,
+      },
+      {
+        '@type': 'Offer',
+        name: 'Fixnote Pro (Monthly)',
+        price: '7',
+        priceCurrency: 'USD',
+        availability: 'https://schema.org/InStock',
+        url,
+      },
+      {
+        '@type': 'Offer',
+        name: 'Fixnote Pro (Yearly)',
+        price: '60',
+        priceCurrency: 'USD',
+        availability: 'https://schema.org/InStock',
+        url,
+      },
+    ],
+  },
+  faqPage(copy.faq),
+  breadcrumbs([
+    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
+    { name: copy.crumb, url },
+  ]),
+]
+---
+
+<Base
+  lang={lang}
+  title={copy.metaTitle}
+  description={copy.metaDescription}
+  path="/pricing/"
+  crumb={copy.crumb}
+  jsonLd={jsonLd}
+  og={{ eyebrow: copy.eyebrow, shot: `${lang}/home` }}
+>
+  <Article lang={lang} eyebrow={copy.eyebrow} title={copy.title} intro={copy.intro} cta={false}>
+    <div class="mt-8 flex flex-wrap items-center gap-x-7 gap-y-4">
+      <a href={linkPath(lang, '/download/')} class="btn btn-primary btn-lg">{copy.ctaDownload}</a>
+      <a href={APP_URL} class="link typo-body">{copy.ctaWeb}</a>
+    </div>
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{copy.plansTitle}</h2>
+      <div class="mt-6 overflow-x-auto rounded-[18px] border border-line">
+        <table class="w-full border-collapse text-left">
+          <thead>
+            <tr class="border-b border-line bg-panel">
+              <th class="typo-caption px-4 py-3.5 font-semibold text-ink">{copy.colFeature}</th>
+              <th class="typo-caption px-4 py-3.5 font-semibold text-ink">{copy.colFree}</th>
+              <th class="typo-caption px-4 py-3.5 font-semibold text-ink">{copy.colPro}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              copy.rows.map(([feat, freeVal, proVal]) => (
+                <tr class="border-b border-line last:border-b-0">
+                  <td class="typo-body px-4 py-3 text-ink">{feat}</td>
+                  <td class="typo-caption px-4 py-3 text-muted">{freeVal}</td>
+                  <td class="typo-caption px-4 py-3 font-medium text-ink">{proVal}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{copy.billingTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{copy.billingText}</p>
+    </section>
+
+    <section class="mt-14 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">{copy.cancelTitle}</h2>
+      <p class="typo-body mt-3 text-ink">{copy.cancelText}</p>
+      <p class="typo-caption mt-4 text-muted">
+        <a class="link" href={featurePath(lang, 'encryption')}>{es ? 'Cómo funciona el cifrado' : 'How encryption works'}</a>
+        {' · '}
+        <a class="link" href={featurePath(lang, 'mcp')}>{es ? 'MCP local y remoto' : 'Local and Remote MCP'}</a>
+        {' · '}
+        <a class="link" href={linkPath(lang, '/terms/')}>{es ? 'Términos de uso' : 'Terms of service'}</a>
+      </p>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{copy.faqTitle}</h2>
+      <QA items={copy.faq} />
+    </section>
+
+    <TryCard lang={lang} />
+  </Article>
+</Base>

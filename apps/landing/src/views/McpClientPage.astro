@@ -1,0 +1,125 @@
+---
+import Article from '../components/Article.astro'
+import QA from '../components/QA.astro'
+import Steps from '../components/Steps.astro'
+import TryCard from '../components/TryCard.astro'
+import { MCP_CLIENT_DATA, MCP_CLIENTS, type McpClientSlug } from '../data/mcp-clients'
+import { type SiteLang, localePath } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { featurePath, linkPath } from '../lib/pages'
+import { breadcrumbs, faqPage } from '../lib/schema'
+
+interface Props {
+  lang: SiteLang
+  slug: McpClientSlug
+}
+const { lang, slug } = Astro.props
+const es = lang === 'es'
+const data = MCP_CLIENT_DATA[slug][lang]
+const site = Astro.site ?? new URL('https://fixnote.space')
+const path = `/mcp/${slug}/`
+const url = new URL(localePath(lang, path), site).href
+
+const jsonLd = [
+  faqPage(data.faq),
+  breadcrumbs([
+    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
+    { name: 'MCP', url: new URL(featurePath(lang, 'mcp'), site).href },
+    { name: data.name, url },
+  ]),
+]
+---
+
+<Base
+  lang={lang}
+  title={data.metaTitle}
+  description={data.description}
+  path={path}
+  crumb={`MCP · ${data.name}`}
+  jsonLd={jsonLd}
+  og={{ eyebrow: data.eyebrow, shot: `${lang}/settings-ai` }}
+>
+  <Article lang={lang} eyebrow={data.eyebrow} title={data.title} intro={data.intro} cta={false}>
+    <p slot="meta" class="typo-caption mt-4 text-muted">{data.facts}</p>
+    <div class="mt-8 flex flex-wrap items-center gap-x-7 gap-y-4">
+      <a href={linkPath(lang, '/download/')} class="btn btn-primary btn-lg">
+        {es ? 'Descargar Fixnote' : 'Download Fixnote'}
+      </a>
+      <a href={featurePath(lang, 'mcp')} class="link typo-body">
+        {es ? 'Ver guía completa de MCP' : 'Full MCP overview'}
+      </a>
+    </div>
+
+    <section class="mt-12 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">{es ? 'Resumen técnico' : 'Connection at a glance'}</h2>
+      <dl class="typo-body mt-4 space-y-3 text-ink">
+        <div>
+          <dt class="typo-caption font-semibold text-muted">{es ? 'Transporte' : 'Transport'}</dt>
+          <dd>{data.transport}</dd>
+        </div>
+        <div>
+          <dt class="typo-caption font-semibold text-muted">{es ? 'Plan' : 'Plan'}</dt>
+          <dd>{data.plan}</dd>
+        </div>
+        <div>
+          <dt class="typo-caption font-semibold text-muted">
+            {es ? '¿Necesita Fixnote abierto?' : 'Open Fixnote required?'}
+          </dt>
+          <dd>{data.requiresOpenApp}</dd>
+        </div>
+        <div>
+          <dt class="typo-caption font-semibold text-muted">{es ? 'Niveles de acceso' : 'Access levels'}</dt>
+          <dd>{data.maxAccess}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{es ? 'Cómo conectarlo' : 'How to connect'}</h2>
+      <Steps items={data.steps} class="mt-6" />
+    </section>
+
+    {
+      data.sections.map((s) => (
+        <section class="mt-14">
+          <h2 class="typo-subhead text-ink">{s.title}</h2>
+          <p class="typo-body mt-4 text-ink">{s.text}</p>
+        </section>
+      ))
+    }
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{es ? 'Preguntas frecuentes' : 'Questions'}</h2>
+      <QA items={data.faq} />
+    </section>
+
+    <TryCard lang={lang} />
+
+    <nav class="mt-16 border-t border-line pt-8" aria-label={es ? 'Otros clientes MCP' : 'Other MCP clients'}>
+      <p class="typo-caption font-semibold text-muted">
+        {es ? 'Otros clientes MCP y guías' : 'Other MCP clients & guides'}
+      </p>
+      <ul class="mt-4 space-y-2.5">
+        {
+          MCP_CLIENTS.filter((other) => other !== slug).map((other) => (
+            <li>
+              <a class="link typo-body" href={localePath(lang, `/mcp/${other}/`)}>
+                Fixnote MCP · {MCP_CLIENT_DATA[other][lang].name}
+              </a>
+            </li>
+          ))
+        }
+        <li>
+          <a class="link typo-body" href={featurePath(lang, 'agent-skills')}>
+            {es ? 'Agent Skills (SKILL.md) con MCP' : 'Agent Skills (SKILL.md) over MCP'}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={featurePath(lang, 'protected-fragments')}>
+            {es ? 'Fragmentos protegidos (oculta secretos a MCP)' : 'Protected Fragments (mask secrets from MCP)'}
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </Article>
+</Base>

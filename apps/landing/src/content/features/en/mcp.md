@@ -54,8 +54,10 @@ An app connected this way can search and read notes and, if "Connected apps (MCP
 
 | Client | Transport | Plan | Open Fixnote required? | Max access |
 |---|---|---|---|---|
-| Claude Desktop, Claude Code, Cursor, Codex | Local MCP (`fixnote-mcp`) | Free (no account) | No (reads local DB) | Off / Read only / Read & write / Full |
-| ChatGPT, claude.ai and web AI apps | Remote MCP (`https://mcp.fixnote.space/mcp`) | Pro | Yes (desktop app or `app.fixnote.space` tab) | Read only / Read & write (never deletes or renames) |
+| [Claude Desktop](/mcp/claude-desktop/), [Claude Code](/mcp/claude-code/), [Cursor](/mcp/cursor/), Codex | Local MCP (`fixnote-mcp`) | Free (no account) | No (reads local DB) | Off / Read only / Read & write / Full |
+| [ChatGPT](/mcp/chatgpt/), claude.ai and web AI apps | Remote MCP (`https://mcp.fixnote.space/mcp`) | Pro | Yes (desktop app or `app.fixnote.space` tab) | Read only / Read & write (never deletes or renames) |
+
+Dedicated setup guides: [Claude Desktop](/mcp/claude-desktop/), [Claude Code](/mcp/claude-code/), [Cursor](/mcp/cursor/), and [ChatGPT Remote MCP](/mcp/chatgpt/). Also see [private AI memory for ChatGPT](/ai-memory/private-ai-memory-for-chatgpt/), [AI memory for Claude Desktop](/ai-memory/ai-memory-for-claude-desktop/), and [encrypted notes for ChatGPT](/ai-memory/encrypted-notes-for-chatgpt/).
 
 ## Agent Skills and Protected Fragments
 

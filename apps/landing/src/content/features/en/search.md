@@ -46,4 +46,4 @@ When you want a direct answer, ask the [assistant](/features/ask-your-notes/): i
 
 ## When another tool is better
 
-Fixnote searches your notes, the text in their images and notes others have shared with you. It does not look inside attached PDFs or other files. If you need one search across a knowledge base for a team of dozens, with permissions and sections, Notion fits better ([Fixnote vs Notion](/vs/notion/)).
+Fixnote searches your notes, the text in their images and scanned PDFs, and notes others have shared with you. If you need one search across a knowledge base for a team of dozens, with company-wide permissions and sections, Notion fits better ([Fixnote vs Notion](/vs/notion/)).

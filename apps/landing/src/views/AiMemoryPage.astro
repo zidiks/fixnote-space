@@ -1,0 +1,99 @@
+---
+import Article from '../components/Article.astro'
+import QA from '../components/QA.astro'
+import TryCard from '../components/TryCard.astro'
+import { AI_MEMORY_DATA, AI_MEMORY_SLUGS, type AiMemorySlug } from '../data/ai-memory'
+import { type SiteLang, localePath } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { featurePath, linkPath } from '../lib/pages'
+import { breadcrumbs, faqPage } from '../lib/schema'
+
+interface Props {
+  lang: SiteLang
+  slug: AiMemorySlug
+}
+const { lang, slug } = Astro.props
+const es = lang === 'es'
+const data = AI_MEMORY_DATA[slug][lang]
+const site = Astro.site ?? new URL('https://fixnote.space')
+const path = `/ai-memory/${slug}/`
+const url = new URL(localePath(lang, path), site).href
+
+const jsonLd = [
+  faqPage(data.faq),
+  breadcrumbs([
+    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
+    { name: 'MCP', url: new URL(featurePath(lang, 'mcp'), site).href },
+    { name: data.title, url },
+  ]),
+]
+---
+
+<Base
+  lang={lang}
+  title={data.metaTitle}
+  description={data.description}
+  path={path}
+  crumb={data.eyebrow}
+  jsonLd={jsonLd}
+  og={{ eyebrow: data.eyebrow, shot: `${lang}/settings-ai` }}
+>
+  <Article lang={lang} eyebrow={data.eyebrow} title={data.title} intro={data.intro} cta={false}>
+    <div class="mt-8 flex flex-wrap items-center gap-x-7 gap-y-4">
+      <a href={linkPath(lang, '/download/')} class="btn btn-primary btn-lg">
+        {es ? 'Descargar Fixnote' : 'Download Fixnote'}
+      </a>
+      <a href={localePath(lang, `/mcp/${data.mcpSlug}/`)} class="link typo-body">
+        {data.mcpLabel}
+      </a>
+    </div>
+
+    {
+      data.sections.map((s) => (
+        <section class="mt-14">
+          <h2 class="typo-subhead text-ink">{s.title}</h2>
+          <p class="typo-body mt-4 text-ink">{s.text}</p>
+        </section>
+      ))
+    }
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{es ? 'Preguntas frecuentes' : 'Questions'}</h2>
+      <QA items={data.faq} />
+    </section>
+
+    <TryCard lang={lang} />
+
+    <nav class="mt-16 border-t border-line pt-8" aria-label={es ? 'Guías relacionadas' : 'Related guides'}>
+      <p class="typo-caption font-semibold text-muted">
+        {es ? 'Guías relacionadas de memoria IA y MCP' : 'Related AI memory & MCP guides'}
+      </p>
+      <ul class="mt-4 space-y-2.5">
+        <li>
+          <a class="link typo-body" href={localePath(lang, `/mcp/${data.mcpSlug}/`)}>
+            {data.mcpLabel}
+          </a>
+        </li>
+        {
+          AI_MEMORY_SLUGS.filter((other) => other !== slug).map((other) => (
+            <li>
+              <a class="link typo-body" href={localePath(lang, `/ai-memory/${other}/`)}>
+                {AI_MEMORY_DATA[other][lang].title}
+              </a>
+            </li>
+          ))
+        }
+        <li>
+          <a class="link typo-body" href={featurePath(lang, 'protected-fragments')}>
+            {es ? 'Fragmentos protegidos' : 'Protected Fragments'}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={linkPath(lang, '/download/')}>
+            {es ? 'Descargar Fixnote para Windows y Mac' : 'Download Fixnote for Windows & Mac'}
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </Article>
+</Base>

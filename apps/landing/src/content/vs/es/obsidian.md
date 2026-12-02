@@ -40,9 +40,9 @@ faq:
 
 Obsidian no trae IA integrada. La añaden los plugins de la comunidad, que son muchos y cada uno con su enfoque, pero elegirlos, configurarlos y mantenerlos al día te toca a ti.
 
-El [asistente](/es/features/ask-your-notes/) de Fixnote funciona desde el principio. Busca por palabras y por significado en español, inglés y ruso, responde con enlaces a tus notas, escribe notas nuevas y las mueve entre carpetas. Borrar, o cambiar muchas notas a la vez, siempre pide confirmación, y cualquier cambio se puede deshacer desde el registro en Ajustes → IA. Tú eliges el modelo: Fixnote AI con Pro, tu propia clave u Ollama en tu ordenador.
+El [asistente](/es/features/ask-your-notes/) de Fixnote funciona desde el principio (revisado en diciembre de 2026). Busca por palabras y por significado en español, inglés y ruso, responde con enlaces a tus notas, escribe notas nuevas y las mueve entre carpetas. Borrar, o cambiar muchas notas a la vez, siempre pide confirmación, y cualquier cambio se puede deshacer desde el registro en Ajustes → IA. Tú eliges el modelo: Fixnote AI con Pro, tu propia clave o [IA local](/es/features/local-ai/) (ONNX LLM integrado u Ollama) sin enviar datos a la red.
 
-El [servidor MCP](/es/features/mcp/) también viene integrado y es gratis. Claude Desktop, Claude Code o Cursor ven solo las carpetas que permitas. Obsidian no tiene servidor MCP oficial: desde la versión 1.12 tiene una herramienta oficial de línea de comandos, y los servidores MCP los hace la comunidad.
+El [servidor MCP](/es/features/mcp/) viene integrado: MCP local gratis para Claude Desktop, Claude Code, Cursor y Codex, y MCP remoto en Pro para ChatGPT y claude.ai mediante relay zero-knowledge. Además, Fixnote incluye [Agent Skills](/es/features/agent-skills/) (`SKILL.md` con aprobación en Outbox) y [Fragmentos protegidos](/es/features/protected-fragments/) para ocultar claves API y contraseñas ante la búsqueda, la IA y MCP. Obsidian no tiene servidor MCP oficial: desde la versión 1.12 tiene una herramienta oficial de línea de comandos, y los servidores MCP los hace la comunidad.
 
 ## Sincronización y cifrado
 

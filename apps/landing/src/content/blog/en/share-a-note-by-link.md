@@ -1,8 +1,8 @@
 ---
 title: "How to create, update and revoke a note link in Fixnote"
-description: "Fixnote's read-only links: how to create and update one, why the key lives after the # so the server never sees your text, and how to stop sharing a note."
+description: "Share a note by read-only link: recipients open it in any browser with no account, you push edits to the same URL with Update, and revoke access in one click."
 date: 2026-09-29
-updated: 2026-10-11
+updated: 2026-12-02
 translationKey: share-links
 faq:
   - q: "Does the person I send the link to need a Fixnote account?"
@@ -15,7 +15,7 @@ faq:
     a: "Press Stop sharing in the Share window. The server deletes the copy and the link stops working. All your links are listed in Settings → Account & sync → Shared links."
 ---
 
-How do you send a note to someone who doesn't use your notes app, without putting the text on somebody's server in plain view? Fixnote has read-only links for that. Here is how to create and update one, where the key to the text lives, and how to turn a link off.
+Need to share a note with someone who does not use Fixnote, without exposing plain text on a server? Fixnote's read-only links open in any browser with no account required, let you push edits to the same URL whenever the note changes, and can be revoked in one click. Here is how they work.
 
 ## How to create a link to a note
 

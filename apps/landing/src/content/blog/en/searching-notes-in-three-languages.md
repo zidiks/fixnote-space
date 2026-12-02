@@ -1,8 +1,9 @@
 ---
-title: 'Search notes in several languages: how Fixnote finds them'
-description: 'How to find a note when you forget which language you wrote it in: Fixnote keyword search with transliteration, on-device search by meaning, and the assistant.'
+title: 'How multilingual note search works across three languages'
+metaTitle: 'How multilingual note search works in 3 languages | Fixnote'
+description: 'How on-device keyword search, Cyrillic-Latin transliteration, and multilingual embeddings find notes even when you search in a different language.'
 date: 2026-09-22
-updated: 2026-10-11
+updated: 2026-12-02
 translationKey: search
 faq:
   - q: Does search find a word written in Latin letters when I type it in Cyrillic?
@@ -21,7 +22,7 @@ You wrote "созвон с Олегом" and now you search for "call with Oleg"
 
 Ordinary note search compares letters. If you wrote a thought in Spanish and search in English, nothing matches. Word forms trip it up too: a note about "planning" may not show up for "planned". In notes that mix English, Spanish and Russian these misses add up, and the note seems to have vanished.
 
-Fixnote has two searches, and both run right on your device without an internet connection.
+Fixnote combines two on-device engines in its [note search](/features/search/), and both run locally without an internet connection.
 
 ## Keyword search: word starts and transliteration
 

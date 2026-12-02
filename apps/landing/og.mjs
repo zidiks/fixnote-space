@@ -76,13 +76,16 @@ async function shot(name) {
   return shots.get(name)
 }
 
-const appIcon = async (name) =>
-  dataUri(
-    await sharp(join(root, `src/assets/apps/${name}.png`))
-      .resize(300, 300)
-      .png()
-      .toBuffer(),
-  )
+const appIcon = async (name) => {
+  const file = join(root, `src/assets/apps/${name}.png`)
+  try {
+    return dataUri(await sharp(file).resize(300, 300).png().toBuffer())
+  } catch {
+    const ch = String(name).slice(0, 1).toUpperCase()
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" rx="68" fill="#f5f3ef" stroke="#dcd8d0" stroke-width="4"/><text x="150" y="192" text-anchor="middle" font-family="Inter, sans-serif" font-size="140" font-weight="600" fill="#1d1d1f">${ch}</text></svg>`
+    return dataUri(await sharp(Buffer.from(svg)).png().toBuffer())
+  }
+}
 
 /** The brand removed from a page title: "Fixnote: x", "x · Fixnote", "x | Fixnote", "x — Fixnote". */
 export function cardTitle(title) {

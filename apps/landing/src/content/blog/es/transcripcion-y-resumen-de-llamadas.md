@@ -28,9 +28,21 @@ Si no quieres guardar la llamada, pulsa «Descartar» y la grabación y su trans
 
 ## Qué oye Fixnote durante la llamada
 
-La app escucha dos fuentes. Tu micrófono aparece en la transcripción como «Yo». El sonido del ordenador, es decir, las voces de los demás en Zoom, Google Meet, Telegram o cualquier otra app, aparece como «Otros». En Windows el sonido del ordenador llega por WASAPI loopback y en Mac por un Core Audio tap del sistema. No hay que instalar drivers ni dispositivos de audio virtuales.
+La app escucha dos fuentes. Tu micrófono aparece en la transcripción como «Yo». El sonido del ordenador, es decir, las voces de los demás en Zoom, Google Meet, Microsoft Teams, Telegram, Amazon Chime, Zoho Meeting o cualquier otra app, aparece como «Otros». En Windows el sonido del ordenador llega por WASAPI loopback y en Mac por un Core Audio tap del sistema. No hay que instalar drivers ni dispositivos de audio virtuales, y ningún bot se une a la sala.
 
 Lo mejor es usar auriculares. Sin ellos, el micrófono capta los altavoces y las palabras de los demás quedan grabadas dos veces. Fixnote descarta esos ecos por su cuenta, pero con auriculares ni siquiera aparecen. Si el sonido del ordenador se corta en mitad de la llamada, la app te avisa y el micrófono sigue grabando.
+
+## Cómo grabar llamadas de Amazon Chime
+
+Amazon Chime no permite conectar bots de terceros sin permisos de administrador y su transcripción nativa suele estar desactivada en cuentas corporativas. Como Fixnote captura el audio del sistema directamente en tu equipo, funciona tanto con la app de escritorio de Amazon Chime como con Chime abierto en una pestaña del navegador.
+
+Antes de entrar a la sala, conecta los auriculares y comprueba en Amazon Chime que la salida de audio coincida con el dispositivo predeterminado de Windows o macOS. Al iniciar la reunión, abre «Resumen de llamada» desde la bandeja o la barra de menús: Fixnote registrará tu micrófono y la salida de Chime sin aparecer en la lista de participantes ni pedir permisos de host.
+
+## Cómo grabar reuniones de Zoho Meeting
+
+Zoho Meeting incluye grabación en la nube en planes de pago, pero depende de que el organizador la active y guarda el vídeo en servidores externos. Con Fixnote puedes transcribir una reunión de Zoho Meeting en local tanto desde su aplicación de escritorio como desde Chrome, Edge o Safari.
+
+Inicia la reunión en Zoho Meeting, verifica que el sonido salga por tus auriculares y pulsa «Grabar una llamada» en el icono de Fixnote. Cuando cuelgues, pulsa «Terminar la llamada» para recibir la nota con el resumen, las decisiones y las tareas en tu base cifrada, sin subir el archivo de audio a ningún servicio.
 
 ## La transcripción se hace durante la llamada
 

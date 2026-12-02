@@ -1,8 +1,11 @@
+import BookOpen from '@lucide/astro/icons/book-open'
 import CalendarCheck from '@lucide/astro/icons/calendar-check'
+import Cpu from '@lucide/astro/icons/cpu'
 import FilePenLine from '@lucide/astro/icons/file-pen-line'
 import FolderInput from '@lucide/astro/icons/folder-input'
 import FolderTree from '@lucide/astro/icons/folder-tree'
 import Headphones from '@lucide/astro/icons/headphones'
+import Inbox from '@lucide/astro/icons/inbox'
 import Link from '@lucide/astro/icons/link'
 import ListChecks from '@lucide/astro/icons/list-checks'
 import Lock from '@lucide/astro/icons/lock'
@@ -12,6 +15,7 @@ import RefreshCw from '@lucide/astro/icons/refresh-cw'
 import ScanText from '@lucide/astro/icons/scan-text'
 import Search from '@lucide/astro/icons/search'
 import Send from '@lucide/astro/icons/send'
+import ShieldAlert from '@lucide/astro/icons/shield-alert'
 import Sparkles from '@lucide/astro/icons/sparkles'
 import Users from '@lucide/astro/icons/users'
 import WandSparkles from '@lucide/astro/icons/wand-sparkles'
@@ -69,6 +73,22 @@ export const FEATURES = {
     media: 'settings-ai',
     plan: 'both',
   },
+  'agent-skills': {
+    group: 'ai',
+    icon: BookOpen,
+    from: '#ff8a3d',
+    to: '#e2531c',
+    media: 'settings-ai',
+    plan: 'both',
+  },
+  'local-ai': {
+    group: 'ai',
+    icon: Cpu,
+    from: '#34c759',
+    to: '#248a3d',
+    media: 'settings-ai',
+    plan: 'free',
+  },
   'voice-notes': {
     group: 'capture',
     icon: Mic,
@@ -83,6 +103,14 @@ export const FEATURES = {
     from: '#ff9f0a',
     to: '#ff6a00',
     media: 'note-call',
+    plan: 'both',
+  },
+  capture: {
+    group: 'capture',
+    icon: Inbox,
+    from: '#40a9ff',
+    to: '#1c7ed6',
+    media: 'settings-integrations',
     plan: 'both',
   },
   telegram: {
@@ -172,6 +200,14 @@ export const FEATURES = {
     to: '#248a3d',
     media: 'settings-general',
     plan: 'both',
+  },
+  'protected-fragments': {
+    group: 'privacy',
+    icon: ShieldAlert,
+    from: '#34c759',
+    to: '#248a3d',
+    media: 'settings-general',
+    plan: 'free',
   },
   offline: {
     group: 'privacy',

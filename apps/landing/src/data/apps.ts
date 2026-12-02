@@ -21,7 +21,19 @@ export const ROWS = [
 ] as const
 export type Row = (typeof ROWS)[number]
 
-export const RIVALS = ['notion', 'obsidian', 'evernote', 'apple-notes', 'joplin'] as const
+export const RIVALS = [
+  'notion',
+  'obsidian',
+  'evernote',
+  'apple-notes',
+  'joplin',
+  'reflect',
+  'anytype',
+  'upnote',
+  'notesnook',
+  'standard-notes',
+  'capacities',
+] as const
 export type Rival = (typeof RIVALS)[number]
 export type AppId = 'fixnote' | Rival
 
@@ -159,6 +171,117 @@ export const APPS: Record<AppId, App> = {
       telegram: 'no',
       // Built-in MCP server in the desktop app, off until you turn it on.
       mcp: 'yes',
+    },
+  },
+  reflect: {
+    name: 'Reflect',
+    paid: '$10',
+    site: 'reflect.app',
+    marks: {
+      // 14-day trial; no permanent free tier.
+      free: 'no',
+      noAccount: 'no',
+      windows: 'part',
+      web: 'yes',
+      e2ee: 'yes',
+      assistant: 'yes',
+      ownModel: 'no',
+      // Cloud Whisper voice transcription.
+      dictation: 'part',
+      calls: 'no',
+      telegram: 'no',
+      mcp: 'no',
+    },
+  },
+  anytype: {
+    name: 'Anytype',
+    paid: '$8.33',
+    site: 'anytype.io',
+    marks: {
+      free: 'yes',
+      noAccount: 'yes',
+      windows: 'yes',
+      web: 'no',
+      e2ee: 'yes',
+      assistant: 'no',
+      ownModel: 'no',
+      dictation: 'no',
+      calls: 'no',
+      telegram: 'no',
+      mcp: 'no',
+    },
+  },
+  upnote: {
+    name: 'UpNote',
+    paid: '$1.99',
+    site: 'getupnote.com',
+    marks: {
+      // Free tier capped at 50 notes.
+      free: 'part',
+      noAccount: 'no',
+      windows: 'yes',
+      web: 'no',
+      e2ee: 'no',
+      assistant: 'no',
+      ownModel: 'no',
+      dictation: 'no',
+      calls: 'no',
+      telegram: 'no',
+      mcp: 'no',
+    },
+  },
+  notesnook: {
+    name: 'Notesnook',
+    paid: '$4.49',
+    site: 'notesnook.com',
+    marks: {
+      free: 'yes',
+      noAccount: 'part',
+      windows: 'yes',
+      web: 'yes',
+      e2ee: 'yes',
+      assistant: 'no',
+      ownModel: 'no',
+      dictation: 'no',
+      calls: 'no',
+      telegram: 'no',
+      mcp: 'no',
+    },
+  },
+  'standard-notes': {
+    name: 'Standard Notes',
+    paid: '$7.50',
+    site: 'standardnotes.com',
+    marks: {
+      free: 'yes',
+      noAccount: 'part',
+      windows: 'yes',
+      web: 'yes',
+      e2ee: 'yes',
+      assistant: 'no',
+      ownModel: 'no',
+      dictation: 'no',
+      calls: 'no',
+      telegram: 'no',
+      mcp: 'no',
+    },
+  },
+  capacities: {
+    name: 'Capacities',
+    paid: '$9.99',
+    site: 'capacities.io',
+    marks: {
+      free: 'yes',
+      noAccount: 'no',
+      windows: 'yes',
+      web: 'yes',
+      e2ee: 'no',
+      assistant: 'yes',
+      ownModel: 'no',
+      dictation: 'no',
+      calls: 'no',
+      telegram: 'part',
+      mcp: 'no',
     },
   },
 }

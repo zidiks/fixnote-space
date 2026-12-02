@@ -1,0 +1,12 @@
+---
+import type { GetStaticPaths } from 'astro'
+import { MCP_CLIENTS, type McpClientSlug } from '../../data/mcp-clients'
+import McpClientPage from '../../views/McpClientPage.astro'
+
+export const getStaticPaths = (() =>
+  MCP_CLIENTS.map((slug) => ({ params: { slug } }))) satisfies GetStaticPaths
+
+const { slug } = Astro.params as { slug: McpClientSlug }
+---
+
+<McpClientPage lang="en" slug={slug} />

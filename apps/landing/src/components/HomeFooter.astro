@@ -38,7 +38,8 @@ const columns = [
       { label: d.nav.security, href: linkPath(lang, '/security/') },
       { label: d.nav.faq, href: linkPath(lang, '/faq/') },
       { label: d.nav.blog, href: linkPath(lang, '/blog/') },
-      { label: d.nav.pricing, href: `${home}#pricing` },
+      { label: d.nav.pricing, href: linkPath(lang, '/pricing/') },
+      { label: lang === 'es' ? 'Acerca de' : lang === 'ru' ? 'О Fixnote' : 'About', href: linkPath(lang, '/about/') },
     ],
   },
   {
@@ -52,8 +53,7 @@ const columns = [
     title: d.footer.download,
     links: [
       { label: 'Windows', href: linkPath(lang, '/windows/') },
-      { label: 'macOS', note: 'Apple Silicon', href: linkPath(lang, '/download/#mac') },
-      { label: 'macOS', note: 'Intel', href: linkPath(lang, '/download/#mac') },
+      { label: 'macOS', note: 'Apple Silicon & Intel', href: linkPath(lang, '/mac/') },
       { label: d.download.web.name, href: APP_URL },
       { label: d.nav.setup, href: linkPath(lang, '/setup/') },
       { label: d.nav.releaseNotes, href: linkPath(lang, '/release-notes/') },

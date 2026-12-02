@@ -5,6 +5,7 @@ import Demo from '../components/Demo.astro'
 import QA from '../components/QA.astro'
 import Steps from '../components/Steps.astro'
 import TryCard from '../components/TryCard.astro'
+import { FEATURE_FACTS } from '../data/feature-facts'
 import { FEATURES } from '../data/features'
 import { type Lang, t } from '../i18n'
 import Base from '../layouts/Base.astro'
@@ -25,6 +26,7 @@ const d = t(lang)
 const u = d.featurePage
 const f = entry.data
 const info = FEATURES[slug]
+const factsEntry = FEATURE_FACTS[slug]
 const { Content } = await render(entry)
 const all = await featuresFor(lang)
 const related = [
@@ -69,6 +71,23 @@ const jsonLd = [
     <div class="mt-12 mb-4">
       <Demo lang={lang} name={info.media} alt={f.card.title} sizes="(min-width: 735px) 692px, 90vw" eager />
     </div>
+    {
+      factsEntry && (
+        <section class="mt-12 rounded-[18px] bg-panel p-7 small:p-10">
+          <h2 class="typo-card-headline text-ink">
+            {lang === 'es' ? 'Datos clave' : lang === 'ru' ? 'Ключевые факты' : 'Key facts'}
+          </h2>
+          <dl class="typo-body mt-4 grid gap-4 small:grid-cols-2">
+            {factsEntry.facts[lang].map((item) => (
+              <div>
+                <dt class="typo-caption font-semibold text-muted">{item.label}</dt>
+                <dd class="mt-0.5 text-ink">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )
+    }
     <section class="mt-14">
       <h2 class="typo-subhead text-ink">{u.problem}</h2>
       <p class="typo-body mt-4 text-ink">{f.problem}</p>
@@ -86,6 +105,35 @@ const jsonLd = [
         {f.privacy}{' '}
         <a class="link" href={linkPath(lang, '/privacy/')}>{u.privacyLink}</a>.
       </p>
+      {
+        factsEntry && factsEntry.sources.length > 0 && (
+          <div class="mt-6 border-t border-line pt-5">
+            <p class="typo-caption font-semibold text-muted">
+              {
+                lang === 'es'
+                  ? 'Especificaciones y fuentes primarias'
+                  : lang === 'ru'
+                    ? 'Спецификации и первоисточники'
+                    : 'Specifications & primary sources'
+              }
+            </p>
+            <ul class="mt-2.5 space-y-1.5">
+              {factsEntry.sources.map((src) => (
+                <li>
+                  <a
+                    class="link typo-caption"
+                    href={src.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {src.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      }
     </section>
     <section class="mt-14">
       <h2 class="typo-subhead text-ink">{u.faq}</h2>

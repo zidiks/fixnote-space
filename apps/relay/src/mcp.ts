@@ -156,6 +156,10 @@ export async function answer(message: unknown, ctx: McpContext): Promise<JsonRpc
         return fail(id, -32602, 'Skill not found')
       }
     }
+    case 'resources/list':
+      return { jsonrpc: '2.0', id, result: { resources: [] } }
+    case 'resources/templates/list':
+      return { jsonrpc: '2.0', id, result: { resourceTemplates: [] } }
     case 'resources/read': {
       if (typeof params.uri !== 'string' || !params.uri.trim()) {
         return fail(id, -32602, 'Missing resource uri')

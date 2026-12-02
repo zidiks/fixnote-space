@@ -1,0 +1,8 @@
+---
+import type { GetStaticPaths } from 'astro'
+import Mac from '../../views/Mac.astro'
+
+export const getStaticPaths = (() => [{ params: { lang: 'es' } }]) satisfies GetStaticPaths
+---
+
+<Mac lang="es" />

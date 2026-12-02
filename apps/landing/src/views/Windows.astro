@@ -133,6 +133,24 @@ const jsonLd = [
           ))
         }
         <li>
+          <a class="link typo-body" href={featurePath(lang, 'voice-notes')}>
+            {lang === 'es' ? 'Dictado por voz sin conexión (Whisper)' : lang === 'ru' ? 'Голосовая диктовка офлайн (Whisper)' : 'Offline voice dictation (Whisper)'}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={vsPath(lang, 'apple-notes')}>
+            {fill(d.compare.vsLink, { name: APPS['apple-notes'].name })}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={localePath(lang === 'ru' ? 'en' : lang, '/mac/')}>
+            {lang === 'es' ? 'Fixnote para Mac (Apple Silicon e Intel)' : lang === 'ru' ? 'Fixnote для Mac (Apple Silicon и Intel)' : 'Fixnote for Mac (Apple Silicon & Intel)'}
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={localePath(lang, '/download/')}>{d.steps.all}</a>
+        </li>
+        <li>
           <a class="link typo-body" href={localePath(lang, '/features/')}>{d.featurePage.all}</a>
         </li>
       </ul>

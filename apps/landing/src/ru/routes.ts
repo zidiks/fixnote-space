@@ -1,6 +1,3 @@
-import { RIVALS } from '../data/apps'
-import { FEATURE_SLUGS } from '../data/features'
-
 /**
  * What exists in Russian.
  *
@@ -13,8 +10,33 @@ import { FEATURE_SLUGS } from '../data/features'
  * Blog posts are not listed: they carry a `translationKey`, which is what pairs the languages for
  * hreflang, and their links come from postPath.
  */
-export const RU_FEATURE_SLUGS: readonly string[] = [...FEATURE_SLUGS]
-export const RU_RIVALS: readonly string[] = [...RIVALS]
+export const RU_FEATURE_SLUGS: readonly string[] = [
+  'ask-your-notes',
+  'ai-edits',
+  'tidy-up',
+  'mcp',
+  'voice-notes',
+  'call-summaries',
+  'telegram',
+  'import-export',
+  'search',
+  'text-in-images',
+  'daily-notes',
+  'folders',
+  'checklists-and-tables',
+  'sync',
+  'shared-notes',
+  'share-links',
+  'encryption',
+  'offline',
+]
+export const RU_RIVALS: readonly string[] = [
+  'notion',
+  'obsidian',
+  'evernote',
+  'apple-notes',
+  'joplin',
+]
 
 /** English paths that also exist under /ru/. */
 export const RU_PAGES: ReadonlySet<string> = new Set([

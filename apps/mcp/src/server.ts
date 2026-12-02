@@ -6,7 +6,13 @@ import {
   WRITING_STYLE_SHORT,
 } from '@fixnote/core'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { ErrorCode, McpError, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import {
+  ErrorCode,
+  ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
+  McpError,
+  ReadResourceRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { NotesTools, type ToolContent } from './tools'
 
@@ -294,6 +300,10 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     if (!skill) throw new McpError(ErrorCode.InvalidParams, `Skill not found: ${req.params.uri}`)
     return { skill }
   })
+  server.server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }))
+  server.server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+    resourceTemplates: [],
+  }))
   server.server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
     const res = await tools.skillsRead(req.params.uri)
     if (!res) throw new McpError(ErrorCode.InvalidParams, `Resource not found: ${req.params.uri}`)

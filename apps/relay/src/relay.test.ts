@@ -385,6 +385,16 @@ describe('MCP answers', () => {
       c,
     )
     expect(called).toMatchObject({ result: { content: [{ text: 'ran get_note' }] } })
+    expect(await answer({ jsonrpc: '2.0', id: 4, method: 'resources/list' }, c)).toEqual({
+      jsonrpc: '2.0',
+      id: 4,
+      result: { resources: [] },
+    })
+    expect(await answer({ jsonrpc: '2.0', id: 5, method: 'resources/templates/list' }, c)).toEqual({
+      jsonrpc: '2.0',
+      id: 5,
+      result: { resourceTemplates: [] },
+    })
   })
 
   it('ignores notifications and refuses unknown methods', async () => {

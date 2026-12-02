@@ -1,0 +1,126 @@
+---
+import Article from '../components/Article.astro'
+import TryCard from '../components/TryCard.astro'
+import { CONTACT_EMAIL, type Lang, localePath } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { linkPath } from '../lib/pages'
+import { breadcrumbs, ORG_ID, SAME_AS } from '../lib/schema'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const es = lang === 'es'
+const site = Astro.site ?? new URL('https://fixnote.space')
+const url = new URL(localePath(lang, '/about/'), site).href
+
+const copy = es
+  ? {
+      metaTitle: 'Acerca de Fixnote (fixnote.space) — Quién lo construye',
+      metaDescription:
+        'Quién construye Fixnote (fixnote.space), fundado en 2026: app de notas privada con cifrado E2EE e IA local/MCP. Diferencia entre fixnote.space y fixnote.com.',
+      crumb: 'Acerca de',
+      eyebrow: 'Acerca de Fixnote',
+      title: 'Notas privadas para ti y tus agentes de IA',
+      intro:
+        'Fixnote (fixnote.space) es una aplicación independiente de notas cifradas de extremo a extremo con IA local y servidor MCP para Windows, macOS y la web, fundada en 2026.',
+      whoTitle: 'Quién construye Fixnote',
+      whoText:
+        'Fixnote está cofundado y desarrollado por Vladimir Mironov junto a un equipo pequeño e independiente centrado en software local-first y herramientas de contexto para IA. Construimos el producto sin anuncios ni venta de datos: los ingresos provienen exclusivamente de las suscripciones Fixnote Pro.',
+      authorLabel: 'Perfil del cofundador: Vladimir Mironov',
+      disambigTitle: 'fixnote.space frente a fixnote.com',
+      disambigText:
+        'El dominio oficial y único de este producto es fixnote.space (con la app web en app.fixnote.space y el servidor MCP remoto en mcp.fixnote.space). No estamos afiliados a fixnote.com ni a otros proyectos con nombres parecidos. Si buscas nuestra app de notas cifradas con MCP, comprueba siempre que la dirección sea fixnote.space.',
+      linksTitle: 'Perfiles y registros oficiales',
+      linksLead: 'Dónde verificar Fixnote y seguir las actualizaciones del producto:',
+      contactTitle: 'Contacto',
+      contactText: 'Para preguntas de soporte, prensa, seguridad o reseñas, escríbenos directamente a',
+    }
+  : {
+      metaTitle: 'About Fixnote (fixnote.space) — Team & Official Links',
+      metaDescription:
+        'Who builds Fixnote (fixnote.space), founded in 2026: an independent end-to-end encrypted AI notes app with MCP. Official profiles and fixnote.space vs fixnote.com.',
+      crumb: 'About',
+      eyebrow: 'About Fixnote',
+      title: 'Private notes for you and your AI agents',
+      intro:
+        'Fixnote (fixnote.space) is an independent, local-first, end-to-end encrypted note-taking app with built-in AI and MCP for Windows, macOS, and the web, founded in 2026.',
+      whoTitle: 'Who builds Fixnote',
+      whoText:
+        'Fixnote is co-founded and built by Vladimir Mironov and a small independent team focused on private knowledge tools and AI context workflows. We are funded directly by Fixnote Pro subscriptions — no ads, no data brokering, and no training on user notes.',
+      authorLabel: 'Co-founder profile: Vladimir Mironov',
+      disambigTitle: 'fixnote.space vs fixnote.com',
+      disambigText:
+        'The only official home of this product is fixnote.space (with the web app at app.fixnote.space and the Remote MCP server at mcp.fixnote.space). We are not affiliated with fixnote.com or other similarly named services. When downloading or connecting MCP, always check that the domain is fixnote.space.',
+      linksTitle: 'Official profiles and directories',
+      linksLead: 'Verified listings and official channels for Fixnote:',
+      contactTitle: 'Contact',
+      contactText: 'For support, press, security reports, or reviewer access, write to',
+    }
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'AboutPage',
+    url,
+    name: copy.metaTitle,
+    description: copy.metaDescription,
+    mainEntity: { '@id': ORG_ID },
+  },
+  breadcrumbs([
+    { name: 'Fixnote', url: new URL(localePath(lang, '/'), site).href },
+    { name: copy.crumb, url },
+  ]),
+]
+---
+
+<Base
+  lang={lang}
+  title={copy.metaTitle}
+  description={copy.metaDescription}
+  path="/about/"
+  crumb={copy.crumb}
+  jsonLd={jsonLd}
+  og={{ eyebrow: copy.eyebrow, shot: `${lang}/home` }}
+>
+  <Article lang={lang} eyebrow={copy.eyebrow} title={copy.title} intro={copy.intro}>
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{copy.whoTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{copy.whoText}</p>
+      <p class="typo-body mt-4">
+        <a class="link" href={linkPath(lang, '/authors/vladimir/')}>{copy.authorLabel}</a>
+      </p>
+    </section>
+
+    <section class="mt-14 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">{copy.disambigTitle}</h2>
+      <p class="typo-body mt-3 text-ink">{copy.disambigText}</p>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{copy.linksTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{copy.linksLead}</p>
+      <ul class="mt-4 space-y-2">
+        {
+          SAME_AS.map((href) => (
+            <li>
+              <a class="link typo-body break-all" href={href} target="_blank" rel="me noopener noreferrer">
+                {href}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{copy.contactTitle}</h2>
+      <p class="typo-body mt-4 text-ink">
+        {copy.contactText}{' '}
+        <a class="link" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+      </p>
+    </section>
+
+    <TryCard lang={lang} />
+  </Article>
+</Base>

@@ -76,6 +76,35 @@ const jsonLd = [
         </section>
       ))
     }
+    <section class="mt-16 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">
+        {
+          lang === 'es'
+            ? 'Gratis en tu equipo, Pro en la nube'
+            : lang === 'ru'
+              ? 'Бесплатно на устройстве, Pro в облаке'
+              : 'Free on your device, Pro in the cloud'
+        }
+      </h2>
+      <p class="typo-body mt-3 text-ink">
+        {
+          lang === 'es'
+            ? 'Todo lo que se ejecuta en tu ordenador es gratuito y no requiere cuenta: notas cifradas en local, búsqueda por palabras y significado, OCR de imágenes y PDF, dictado con Whisper, resúmenes de llamadas con modelo local, Fragmentos protegidos, IA local (ONNX y Ollama) y el servidor MCP local para Claude Desktop, Claude Code, Cursor y Codex. Pro ($7/mes o $60/año) añade únicamente las funciones que pasan por nuestro servidor: sincronización cifrada de extremo a extremo, Fixnote AI, MCP remoto para ChatGPT y claude.ai, carpetas compartidas, enlaces de solo lectura y captura desde Telegram o Discord.'
+            : lang === 'ru'
+              ? 'Всё, что работает локально на вашем компьютере, бесплатно и не требует аккаунта: зашифрованные заметки, поиск по словам и смыслу, OCR картинок и PDF, диктовка Whisper и GigaAM, расшифровка созвонов, Защищённые фрагменты, локальный ИИ (ONNX и Ollama) и локальный MCP-сервер для Claude Desktop, Claude Code, Cursor и Codex. Тариф Pro ($7/мес или $60/год) добавляет только облачные функции: сквозную синхронизацию, Fixnote AI, удалённый MCP для ChatGPT и claude.ai, общие папки, ссылки и захват из Telegram и Discord.'
+              : 'Everything that runs on your computer is free and requires no account: local encrypted notes, keyword and semantic search, image and PDF OCR, Whisper voice dictation, call transcription, Protected Fragments, local AI (built-in ONNX LLM and Ollama), and the Local MCP server for Claude Desktop, Claude Code, Cursor, and Codex. Pro ($7/month or $60/year) adds only what needs our server: end-to-end encrypted sync, Fixnote AI, Remote MCP for ChatGPT and claude.ai, shared folders, read-only share links, and Telegram or Discord capture.'
+        }
+      </p>
+      <p class="typo-body mt-4 text-ink">
+        {
+          lang === 'es'
+            ? 'Todas las notas se guardan en Markdown en tu dispositivo y se pueden exportar en cualquier momento sin bloqueo de proveedor. En el escritorio (Windows y macOS) cada función local trabaja sin conexión a internet; cuando activas la sincronización o el acceso remoto, las claves de cifrado permanecen exclusivamente en tus dispositivos bajo tu frase de recuperación de 12 palabras.'
+            : lang === 'ru'
+              ? 'Все заметки хранятся локально в Markdown на вашем устройстве и в любой момент экспортируются в обычные файлы без привязки к платформе. На компьютере (Windows и macOS) локальные функции работают полностью без интернета; при включении синхронизации или удалённого MCP ключи шифрования остаются только на ваших устройствах и восстанавливаются по фразе из 12 слов.'
+              : 'All notes stay in Markdown on your device and can be exported to plain files at any time with zero lock-in. On Windows and macOS, every local feature works completely offline; when you turn on sync or Remote MCP, encryption keys stay strictly on your own devices under your 12-word recovery phrase.'
+        }
+      </p>
+    </section>
     <TryCard lang={lang} />
   </Article>
 </Base>

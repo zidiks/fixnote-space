@@ -33,7 +33,7 @@ Text recognition is part of the Free plan and works without an account. More abo
 
 The recognized text shows up in three places:
 
-- Note search (Ctrl+K, ⌘K on a Mac) finds a note by words that appear only in an image.
+- [Note search](/features/search/) (Ctrl+K, ⌘K on a Mac) finds a note by words that appear only in an image or scanned PDF.
 - The assistant reads that text along with the note. Ask "what was my hotel booking number in Porto?" and it finds the answer in the screenshot, if the number is there.
 - Right-click an image and choose Text from image to see the recognized text and copy it.
 

@@ -1,0 +1,12 @@
+---
+import type { GetStaticPaths } from 'astro'
+import { AI_MEMORY_SLUGS, type AiMemorySlug } from '../../../data/ai-memory'
+import AiMemoryPage from '../../../views/AiMemoryPage.astro'
+
+export const getStaticPaths = (() =>
+  AI_MEMORY_SLUGS.map((slug) => ({ params: { lang: 'es', slug } }))) satisfies GetStaticPaths
+
+const { slug } = Astro.params as { slug: AiMemorySlug }
+---
+
+<AiMemoryPage lang="es" slug={slug} />
