@@ -1,0 +1,665 @@
+{
+  "page": "Social",
+  "nodes": [
+    {
+      "key": "x-article/secure-notes-app-2026",
+      "type": "FRAME",
+      "name": "X Article / secure-notes-app-2026 / 5x2",
+      "x": 0,
+      "y": 9000,
+      "w": 1500,
+      "h": 600,
+      "clip": true,
+      "fill": [
+        {
+          "type": "IMAGE",
+          "imageHash": "8e1e48a256291dde7bcb95d9bd54193c563fe1c6",
+          "scaleMode": "FILL"
+        },
+        {
+          "type": "GRADIENT_LINEAR",
+          "gradientTransform": [[1, 0, 0], [0, 1, 0]],
+          "gradientStops": [
+            {
+              "position": 0,
+              "color": {
+                "r": 0.082,
+                "g": 0.075,
+                "b": 0.071,
+                "a": 0.92
+              }
+            },
+            {
+              "position": 0.38,
+              "color": {
+                "r": 0.082,
+                "g": 0.075,
+                "b": 0.071,
+                "a": 0.6
+              }
+            },
+            {
+              "position": 0.72,
+              "color": {
+                "r": 0.082,
+                "g": 0.075,
+                "b": 0.071,
+                "a": 0
+              }
+            }
+          ]
+        }
+      ],
+      "children": [
+        {
+          "key": "x-article/secure-notes-app-2026/logo",
+          "type": "SVG",
+          "name": "Fixnote",
+          "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 339 80\" fill=\"#FDFCFB\">\n  \n  <path d=\"M21.907 26.385C21.4652 26.385 21.105 26.0265 21.1264 25.5852C21.5228 17.4401 27.9366 10.554 36.306 10.554C38.5385 10.554 40.803 10.9084 42.9924 11.3839C43.4242 11.4777 43.8536 11.21 43.953 10.7795L45.968 2.05463C46.0674 1.62407 45.799 1.1939 45.3673 1.09937C42.3796 0.445068 39.3783 0 36.306 0C22.1019 0 10.9763 11.6205 10.5648 25.5835C10.5518 26.0252 10.1948 26.385 9.753 26.385H0.8C0.358172 26.385 0 26.7432 0 27.185V36.1391C0 36.5809 0.358126 36.939 0.799924 36.9391L9.7531 36.9399C10.1949 36.94 10.553 37.2981 10.553 37.7399L10.554 78.356C10.554 78.7978 10.9122 79.156 11.354 79.156H20.308C20.7498 79.156 21.108 78.7978 21.108 78.356L21.107 37.74C21.107 37.2982 21.4652 36.94 21.907 36.94L40.361 36.939C40.8029 36.939 41.161 36.5808 41.161 36.139V27.185C41.161 26.7432 40.8028 26.385 40.361 26.385H21.907Z\"/>\n  <path d=\"M63.451 15.156C63.451 11.588 60.559 8.697 56.992 8.697C53.425 8.697 50.533 11.588 50.533 15.156C50.533 18.723 53.425 21.615 56.992 21.615C60.559 21.615 63.451 18.723 63.451 15.156Z\"/>\n  <path fill-rule=\"evenodd\" d=\"M244.604 41.2C244.444 40.8595 244.531 40.45 244.833 40.2257C247.482 38.258 250.665 37.1169 253.976 36.9582C254.418 36.937 254.776 37.2972 254.776 37.739V59.947C254.776 71.021 263.755 80 274.828 80C281.39 80 287.216 76.8468 290.874 71.9732C291.185 71.5593 291.799 71.5136 292.162 71.8823C297.101 76.8931 303.966 80 311.557 80C321.018 80 329.78 75.0913 334.728 67.0721C334.96 66.6961 334.828 66.2059 334.445 65.985L326.691 61.508C326.308 61.2871 325.82 61.4197 325.581 61.7913C322.524 66.5471 317.246 69.446 311.557 69.446C303.373 69.446 296.568 63.5538 295.151 55.7792C295.065 55.3054 295.439 54.882 295.92 54.882L337.964 54.881C338.382 54.881 338.73 54.5572 338.752 54.14C339.543 38.6411 327.177 25.541 311.557 25.541C296.52 25.541 284.327 37.734 284.327 52.77V59.947C284.327 65.195 280.076 69.446 274.828 69.446C269.581 69.446 265.33 65.195 265.33 59.947L265.329 37.739C265.329 37.2972 265.687 36.939 266.129 36.939H278.25C278.692 36.939 279.05 36.5808 279.05 36.139V27.1851C279.05 26.7432 278.692 26.385 278.25 26.3851L266.129 26.3859C265.687 26.386 265.329 26.0278 265.329 25.5859L265.33 9.24304C265.33 8.8012 264.972 8.443 264.53 8.443H255.576C255.134 8.443 254.776 8.80117 254.776 9.243V25.586C254.776 26.0278 254.418 26.3848 253.976 26.3977C248.328 26.5636 242.886 28.4825 238.397 31.8636C238.089 32.0959 237.66 32.0854 237.363 31.8384C232.643 27.9059 226.571 25.541 219.947 25.541C204.909 25.541 192.718 37.732 192.718 52.77V62.48C192.718 66.329 189.601 69.446 185.752 69.446C181.903 69.446 178.786 66.329 178.786 62.48V37.573C178.786 25.8 169.239 16.253 157.467 16.253C149.476 16.253 141.788 22.2913 136.131 28.5329C135.896 28.7927 135.521 28.8711 135.199 28.7326C131.697 27.226 127.828 26.385 123.694 26.385C116.052 26.385 108.762 29.596 103.604 35.234L96.8781 42.5885C96.5343 42.9644 95.9314 42.9276 95.636 42.5126L84.3952 26.7211C84.2451 26.5102 84.0023 26.385 83.7435 26.385H72.7516C72.1015 26.385 71.7228 27.1194 72.0999 27.649L88.5489 50.7531C88.7677 51.0604 88.7421 51.4788 88.4874 51.7572L74.374 67.182C73.055 68.624 71.19 69.446 69.235 69.446C65.386 69.446 62.269 66.329 62.269 62.48V27.185C62.269 26.7432 61.9108 26.385 61.469 26.385H52.515C52.0732 26.385 51.715 26.7432 51.715 27.185V62.48C51.715 72.155 59.561 80 69.235 80C74.151 80 78.842 77.934 82.161 74.307L94.516 60.7993C94.8598 60.4235 95.4626 60.4603 95.758 60.8753L108.534 78.82C108.684 79.0308 108.927 79.156 109.185 79.156H120.177C120.827 79.156 121.206 78.4216 120.829 77.892L102.844 52.6349C102.625 52.3276 102.651 51.9091 102.906 51.6308L111.391 42.359C114.55 38.906 119.014 36.939 123.694 36.939C125.219 36.939 126.683 37.1167 128.076 37.4506C128.593 37.5746 128.814 38.1728 128.532 38.6237C124.039 45.8051 120.106 54.7412 120.106 62.48C120.106 71.774 127.752 79.156 136.992 79.156C147.709 79.156 154.301 69.105 154.301 59.103C154.301 50.1708 150.844 41.7026 145.039 35.6214C144.741 35.3088 144.731 34.8164 145.031 34.5052C148.732 30.6643 153.516 26.807 157.467 26.807C163.414 26.807 168.232 31.626 168.232 37.573V62.48C168.232 72.155 176.078 80 185.752 80C191.61 80 196.798 77.1236 199.979 72.7061C200.28 72.2888 200.887 72.2242 201.261 72.5772C206.138 77.179 212.713 80 219.947 80C234.986 80 247.177 67.809 247.177 52.77C247.177 48.6333 246.255 44.7112 244.604 41.2ZM137.387 44.3926C137.667 43.9414 138.301 43.8933 138.633 44.3077C141.88 48.363 143.747 53.6677 143.747 59.103C143.747 63.054 141.586 68.602 136.992 68.602C133.578 68.602 130.66 65.944 130.66 62.48C130.66 57.01 133.953 49.9344 137.387 44.3926ZM236.623 52.77C236.623 61.98 229.157 69.446 219.947 69.446C210.738 69.446 203.272 61.98 203.272 52.77C203.272 43.561 210.738 36.095 219.947 36.095C229.157 36.095 236.623 43.561 236.623 52.77ZM297.021 47.071C296.466 47.071 296.081 46.5192 296.306 46.0118C298.899 40.1688 304.751 36.095 311.557 36.095C318.403 36.095 324.227 40.1991 326.809 46.0126C327.034 46.52 326.649 47.072 326.094 47.072L297.021 47.071Z\"/>\n</svg>\n",
+          "x": 48,
+          "y": 44,
+          "w": 127.13,
+          "h": 30
+        },
+        {
+          "key": "x-article/secure-notes-app-2026/head",
+          "type": "TEXT",
+          "name": "Headline",
+          "text": "How notes\nleaked in 2026.",
+          "family": "Geist",
+          "weight": "Medium",
+          "size": 104,
+          "lineHeight": 100,
+          "letterSpacing": "-4.5%",
+          "fill": "#FDFCFB",
+          "runs": [
+            {
+              "start": 10,
+              "end": 25,
+              "fill": {
+                "color": "#FFFFFF",
+                "opacity": 0.55
+              }
+            }
+          ],
+          "x": 44,
+          "y": 186
+        },
+        {
+          "key": "x-article/secure-notes-app-2026/sub",
+          "type": "TEXT",
+          "name": "Subline",
+          "text": "Six real incidents, and what a secure notes app should do about each.",
+          "family": "Geist",
+          "weight": "Regular",
+          "size": 24,
+          "lineHeight": 31,
+          "letterSpacing": "-1.5%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.78
+          },
+          "w": 620,
+          "x": 48,
+          "y": 432
+        },
+        {
+          "type": "ELLIPSE",
+          "name": "Dot 0",
+          "x": 891,
+          "y": 65,
+          "w": 6,
+          "h": 6,
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.85
+          }
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 0",
+          "text": "a9f2",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 905,
+          "y": 58
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 1",
+          "text": "7c1e",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 1010,
+          "y": 92
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 2",
+          "text": "04bd e6f0",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 1120,
+          "y": 64
+        },
+        {
+          "type": "ELLIPSE",
+          "name": "Dot 3",
+          "x": 1296,
+          "y": 65,
+          "w": 6,
+          "h": 6,
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.85
+          }
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 3",
+          "text": "93aa",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 1310,
+          "y": 58
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 4",
+          "text": "1c7d",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 975,
+          "y": 176
+        },
+        {
+          "type": "ELLIPSE",
+          "name": "Dot 5",
+          "x": 856,
+          "y": 477,
+          "w": 6,
+          "h": 6,
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.85
+          }
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 5",
+          "text": "5be8",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 870,
+          "y": 470
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 6",
+          "text": "d2f4 77a0",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 958,
+          "y": 512
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 7",
+          "text": "3e19",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 1150,
+          "y": 562
+        },
+        {
+          "type": "ELLIPSE",
+          "name": "Dot 8",
+          "x": 998,
+          "y": 427,
+          "w": 6,
+          "h": 6,
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.85
+          }
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 8",
+          "text": "c5b2",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 1012,
+          "y": 420
+        },
+        {
+          "type": "TEXT",
+          "name": "Hex 9",
+          "text": "80fd",
+          "family": "Geist Mono",
+          "weight": "Regular",
+          "size": 15,
+          "lineHeight": 20,
+          "letterSpacing": "12%",
+          "fill": {
+            "color": "#FFFFFF",
+            "opacity": 0.7
+          },
+          "x": 1440,
+          "y": 560
+        },
+        {
+          "key": "x-article/secure-notes-app-2026/ring",
+          "type": "FRAME",
+          "name": "Ring",
+          "x": 852,
+          "y": 238,
+          "w": 86,
+          "h": 86,
+          "radius": 999,
+          "stroke": {
+            "color": "#FFFFFF",
+            "opacity": 0.8
+          },
+          "strokeWidth": 1.5,
+          "layout": "row",
+          "justify": "center",
+          "align": "center",
+          "children": [
+            {
+              "type": "TEXT",
+              "name": "Hex",
+              "text": "e71a",
+              "family": "Geist Mono",
+              "weight": "Regular",
+              "size": 15,
+              "lineHeight": 20,
+              "letterSpacing": "12%",
+              "fill": "#FDFCFB"
+            }
+          ]
+        },
+        {
+          "key": "x-article/secure-notes-app-2026/card",
+          "type": "FRAME",
+          "name": "Card",
+          "x": 1060,
+          "y": 132,
+          "w": 380,
+          "layout": "col",
+          "gap": 4,
+          "pad": [22, 24],
+          "radius": 22,
+          "fill": {
+            "color": "#151312",
+            "opacity": 0.5
+          },
+          "effects": [
+            {
+              "type": "BACKGROUND_BLUR",
+              "blur": 28
+            }
+          ],
+          "children": [
+            {
+              "type": "FRAME",
+              "name": "Head",
+              "layout": "row",
+              "align": "center",
+              "gap": 10,
+              "pad": [0, 0, 10, 0],
+              "w": "fill",
+              "children": [
+                {
+                  "type": "ELLIPSE",
+                  "name": "Live",
+                  "w": 8,
+                  "h": 8,
+                  "fill": "#EC6100"
+                },
+                {
+                  "type": "TEXT",
+                  "name": "Title",
+                  "text": "Six cases, one question",
+                  "family": "Geist",
+                  "weight": "Medium",
+                  "size": 15,
+                  "lineHeight": 20,
+                  "letterSpacing": "0%",
+                  "fill": {
+                    "color": "#FFFFFF",
+                    "opacity": 0.75
+                  }
+                }
+              ]
+            },
+            {
+              "type": "FRAME",
+              "name": "Case / Notion",
+              "layout": "row",
+              "align": "center",
+              "justify": "between",
+              "pad": [11, 0],
+              "w": "fill",
+              "strokeWidth": [0, 0, 1, 0],
+              "stroke": {
+                "color": "#FFFFFF",
+                "opacity": 0.1
+              },
+              "children": [
+                {
+                  "type": "TEXT",
+                  "name": "Title",
+                  "text": "Notion",
+                  "family": "Geist",
+                  "weight": "Medium",
+                  "size": 19,
+                  "lineHeight": 24,
+                  "letterSpacing": "-1%",
+                  "fill": "#FDFCFB"
+                },
+                {
+                  "type": "TEXT",
+                  "name": "When",
+                  "text": "NOV",
+                  "family": "Geist Mono",
+                  "weight": "Regular",
+                  "size": 14,
+                  "lineHeight": 18,
+                  "letterSpacing": "4%",
+                  "fill": {
+                    "color": "#FFFFFF",
+                    "opacity": 0.6
+                  }
+                }
+              ]
+            },
+            {
+              "type": "FRAME",
+              "name": "Case / Claude, DeepSeek",
+              "layout": "row",
+              "align": "center",
+              "justify": "between",
+              "pad": [11, 0],
+              "w": "fill",
+              "strokeWidth": [0, 0, 1, 0],
+              "stroke": {
+                "color": "#FFFFFF",
+                "opacity": 0.1
+              },
+              "children": [
+                {
+                  "type": "TEXT",
+                  "name": "Title",
+                  "text": "Claude, DeepSeek",
+                  "family": "Geist",
+                  "weight": "Medium",
+                  "size": 19,
+                  "lineHeight": 24,
+                  "letterSpacing": "-1%",
+                  "fill": "#FDFCFB"
+                },
+                {
+                  "type": "TEXT",
+                  "name": "When",
+                  "text": "JUL",
+                  "family": "Geist Mono",
+                  "weight": "Regular",
+                  "size": 14,
+                  "lineHeight": 18,
+                  "letterSpacing": "4%",
+                  "fill": {
+                    "color": "#FFFFFF",
+                    "opacity": 0.6
+                  }
+                }
+              ]
+            },
+            {
+              "type": "FRAME",
+              "name": "Case / Otter.ai",
+              "layout": "row",
+              "align": "center",
+              "justify": "between",
+              "pad": [11, 0],
+              "w": "fill",
+              "strokeWidth": [0, 0, 1, 0],
+              "stroke": {
+                "color": "#FFFFFF",
+                "opacity": 0.1
+              },
+              "children": [
+                {
+                  "type": "TEXT",
+                  "name": "Title",
+                  "text": "Otter.ai",
+                  "family": "Geist",
+                  "weight": "Medium",
+                  "size": 19,
+                  "lineHeight": 24,
+                  "letterSpacing": "-1%",
+                  "fill": "#FDFCFB"
+                },
+                {
+                  "type": "TEXT",
+                  "name": "When",
+                  "text": "AUG",
+                  "family": "Geist Mono",
+                  "weight": "Regular",
+                  "size": 14,
+                  "lineHeight": 18,
+                  "letterSpacing": "4%",
+                  "fill": {
+                    "color": "#FFFFFF",
+                    "opacity": 0.6
+                  }
+                }
+              ]
+            },
+            {
+              "type": "FRAME",
+              "name": "Case / Obsidian",
+              "layout": "row",
+              "align": "center",
+              "justify": "between",
+              "pad": [11, 0],
+              "w": "fill",
+              "strokeWidth": [0, 0, 1, 0],
+              "stroke": {
+                "color": "#FFFFFF",
+                "opacity": 0.1
+              },
+              "children": [
+                {
+                  "type": "TEXT",
+                  "name": "Title",
+                  "text": "Obsidian",
+                  "family": "Geist",
+                  "weight": "Medium",
+                  "size": 19,
+                  "lineHeight": 24,
+                  "letterSpacing": "-1%",
+                  "fill": "#FDFCFB"
+                },
+                {
+                  "type": "TEXT",
+                  "name": "When",
+                  "text": "APR",
+                  "family": "Geist Mono",
+                  "weight": "Regular",
+                  "size": 14,
+                  "lineHeight": 18,
+                  "letterSpacing": "4%",
+                  "fill": {
+                    "color": "#FFFFFF",
+                    "opacity": 0.6
+                  }
+                }
+              ]
+            },
+            {
+              "type": "FRAME",
+              "name": "Case / MCP",
+              "layout": "row",
+              "align": "center",
+              "justify": "between",
+              "pad": [11, 0],
+              "w": "fill",
+              "strokeWidth": [0, 0, 1, 0],
+              "stroke": {
+                "color": "#FFFFFF",
+                "opacity": 0.1
+              },
+              "children": [
+                {
+                  "type": "TEXT",
+                  "name": "Title",
+                  "text": "MCP",
+                  "family": "Geist",
+                  "weight": "Medium",
+                  "size": 19,
+                  "lineHeight": 24,
+                  "letterSpacing": "-1%",
+                  "fill": "#FDFCFB"
+                },
+                {
+                  "type": "TEXT",
+                  "name": "When",
+                  "text": "2026",
+                  "family": "Geist Mono",
+                  "weight": "Regular",
+                  "size": 14,
+                  "lineHeight": 18,
+                  "letterSpacing": "4%",
+                  "fill": {
+                    "color": "#FFFFFF",
+                    "opacity": 0.6
+                  }
+                }
+              ]
+            },
+            {
+              "type": "FRAME",
+              "name": "Case / Perseus",
+              "layout": "row",
+              "align": "center",
+              "justify": "between",
+              "pad": [11, 0],
+              "w": "fill",
+              "strokeWidth": [0, 0, 1, 0],
+              "stroke": {
+                "color": "#FFFFFF",
+                "opacity": 0.1
+              },
+              "children": [
+                {
+                  "type": "TEXT",
+                  "name": "Title",
+                  "text": "Perseus",
+                  "family": "Geist",
+                  "weight": "Medium",
+                  "size": 19,
+                  "lineHeight": 24,
+                  "letterSpacing": "-1%",
+                  "fill": "#FDFCFB"
+                },
+                {
+                  "type": "TEXT",
+                  "name": "When",
+                  "text": "MAR",
+                  "family": "Geist Mono",
+                  "weight": "Regular",
+                  "size": 14,
+                  "lineHeight": 18,
+                  "letterSpacing": "4%",
+                  "fill": {
+                    "color": "#FFFFFF",
+                    "opacity": 0.6
+                  }
+                }
+              ]
+            },
+            {
+              "type": "TEXT",
+              "name": "Question",
+              "text": "Would it have reached notes in Fixnote?",
+              "family": "Geist",
+              "weight": "Regular",
+              "size": 15,
+              "lineHeight": 20,
+              "letterSpacing": "-0.5%",
+              "fill": {
+                "color": "#FFFFFF",
+                "opacity": 0.6
+              },
+              "w": "fill"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
