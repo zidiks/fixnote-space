@@ -35,6 +35,7 @@ import { FolderKindChips } from './FolderKindChips'
 import { NewLinkDialog, usePasteUrlToSave } from './NewLinkDialog'
 import { NoteSnippet } from './NoteCard'
 import { useGroupLabel, ViewMenu } from './NoteGrid'
+import { SectionOwnershipChips } from './SectionOwnershipChips'
 import { SelectionBar } from './SelectionBar'
 import { NewSkillDialog, SkillOutboxDialog, tryImportSkillFile } from './SkillDialogs'
 import { Snippet } from './Spotlight'
@@ -274,7 +275,17 @@ export function NoteColumn({
           ) : null}
         </label>
         {list.kind === 'folder' ? (
-          <FolderKindChips folderId={list.id} active={list.kindFilter ?? 'all'} />
+          <FolderKindChips folderId={list.id} active={list.kindFilter ?? 'notes'} />
+        ) : null}
+        {list.kind === 'links' ? (
+          <SectionOwnershipChips
+            section="links"
+            folderId={list.folder}
+            active={list.ownership ?? 'personal'}
+          />
+        ) : null}
+        {list.kind === 'skills' ? (
+          <SectionOwnershipChips section="skills" active={list.ownership ?? 'personal'} />
         ) : null}
         {list.kind === 'home' ? (
           <div className="flex gap-1">

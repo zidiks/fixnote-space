@@ -19,6 +19,7 @@ import { startOfDay } from '../lib/time'
 import { FolderKindChips } from './FolderKindChips'
 import { NewLinkDialog, usePasteUrlToSave } from './NewLinkDialog'
 import { EmptyState, NoteGrid, ViewMenu } from './NoteGrid'
+import { SectionOwnershipChips } from './SectionOwnershipChips'
 import { NewSkillDialog, SkillOutboxDialog, tryImportSkillFile } from './SkillDialogs'
 
 /**
@@ -179,7 +180,24 @@ export function ListView({ route }: { route: ListRoute }) {
       {route.kind === 'folder' ? (
         <FolderKindChips
           folderId={route.id}
-          active={route.kindFilter ?? 'all'}
+          active={route.kindFilter ?? 'notes'}
+          variant="overview"
+          className="mt-4"
+        />
+      ) : null}
+      {route.kind === 'links' ? (
+        <SectionOwnershipChips
+          section="links"
+          folderId={route.folder}
+          active={route.ownership ?? 'personal'}
+          variant="overview"
+          className="mt-4"
+        />
+      ) : null}
+      {route.kind === 'skills' ? (
+        <SectionOwnershipChips
+          section="skills"
+          active={route.ownership ?? 'personal'}
           variant="overview"
           className="mt-4"
         />

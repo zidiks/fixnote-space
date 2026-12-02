@@ -579,6 +579,8 @@ const ru: LocaleResource = {
     notes: 'Заметки',
     links: 'Ссылки',
     skills: 'Скиллы',
+    personal: 'Личные',
+    shared: 'Общие',
   },
   skills: {
     nav: 'Скиллы',

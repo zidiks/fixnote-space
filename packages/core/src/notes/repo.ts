@@ -177,6 +177,8 @@ function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } 
     where.push(`NOT ${LINK_SQL}`)
     where.push(`NOT ${SKILL_SQL}`)
   }
+  if (filter.ownership === 'personal') where.push('n.shared_id IS NULL')
+  else if (filter.ownership === 'shared') where.push('n.shared_id IS NOT NULL')
   if (filter.pinned !== undefined) {
     where.push(filter.pinned ? 'n.pinned_at IS NOT NULL' : 'n.pinned_at IS NULL')
   }
@@ -704,6 +706,34 @@ export class NotesRepo {
       notes: Number(row?.notes ?? 0),
       links: Number(row?.links ?? 0),
       skills: Number(row?.skills ?? 0),
+    }
+  }
+
+  /** Counts of personal vs shared items in the Links or Skills section (to show chips only when shared items exist). */
+  async sectionOwnership(
+    section: 'links' | 'skills',
+    folderId?: string,
+  ): Promise<{ personal: number; shared: number }> {
+    const kindSql = section === 'skills' ? SKILL_SQL : `${LINK_SQL} AND NOT ${SKILL_SQL}`
+    const params: SqlValue[] = []
+    let folderSql = ''
+    if (folderId) {
+      folderSql = ` AND n.folder_id IN (
+        WITH RECURSIVE sub(id) AS (
+          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+            WHERE f.deleted_at IS NULL)
+        SELECT id FROM sub)`
+      params.push(folderId)
+    }
+    const [row] = await this.db.query<{ personal: number; shared: number }>(
+      `SELECT coalesce(sum(n.shared_id IS NULL), 0) AS personal,
+              coalesce(sum(n.shared_id IS NOT NULL), 0) AS shared
+         FROM notes n WHERE n.deleted_at IS NULL AND ${kindSql}${folderSql}`,
+      params,
+    )
+    return {
+      personal: Number(row?.personal ?? 0),
+      shared: Number(row?.shared ?? 0),
     }
   }
 

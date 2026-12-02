@@ -580,6 +580,8 @@ const es: LocaleResource = {
     notes: 'Notas',
     links: 'Enlaces',
     skills: 'Skills',
+    personal: 'Personal',
+    shared: 'Compartido',
   },
   skills: {
     nav: 'Skills',

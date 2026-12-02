@@ -5,13 +5,13 @@ import { useUi } from '../app/store'
 import { useFolderKinds } from '../lib/queries'
 
 /**
- * Folder type filter chips (`All · Notes · Links · Skills`), rendered in both 2-column
- * `NoteColumn` and Assistant `ListView` ONLY when the folder contains 2+ distinct kinds.
- * Matches the Home `All / No folder` chip styling.
+ * Folder type filter chips (`Notes · Links · Skills`), rendered in both 2-column
+ * `NoteColumn` and Assistant `ListView` only when the folder also contains links or skills.
+ * Defaults to `Notes` so the user is not overloaded by mixed item types.
  */
 export function FolderKindChips({
   folderId,
-  active = 'all',
+  active = 'notes',
   variant = 'column',
   className,
 }: {
@@ -26,18 +26,16 @@ export function FolderKindChips({
   const { data: kinds } = useFolderKinds(folderId)
 
   if (!kinds) return null
-  const present = [kinds.notes > 0, kinds.links > 0, kinds.skills > 0].filter(Boolean).length
-  if (present < 2 && active === 'all') return null
+  const current: Exclude<NoteKindFilter, 'all'> = active === 'all' ? 'notes' : active
+  const hasSecondary = kinds.links > 0 || kinds.skills > 0
+  if (!hasSecondary && current === 'notes') return null
 
-  const items: { id: NoteKindFilter; label: string; count?: number }[] = [
-    { id: 'all', label: t('folderFilter.all'), count: kinds.notes + kinds.links + kinds.skills },
-    ...(kinds.notes > 0 || active === 'notes'
-      ? [{ id: 'notes' as const, label: t('folderFilter.notes'), count: kinds.notes }]
-      : []),
-    ...(kinds.links > 0 || active === 'links'
+  const items: { id: Exclude<NoteKindFilter, 'all'>; label: string; count: number }[] = [
+    { id: 'notes', label: t('folderFilter.notes'), count: kinds.notes },
+    ...(kinds.links > 0 || current === 'links'
       ? [{ id: 'links' as const, label: t('folderFilter.links'), count: kinds.links }]
       : []),
-    ...(kinds.skills > 0 || active === 'skills'
+    ...(kinds.skills > 0 || current === 'skills'
       ? [{ id: 'skills' as const, label: t('folderFilter.skills'), count: kinds.skills }]
       : []),
   ]
@@ -45,7 +43,7 @@ export function FolderKindChips({
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {items.map((it) => {
-        const on = active === it.id
+        const on = current === it.id
         return (
           <button
             key={it.id}
@@ -53,7 +51,7 @@ export function FolderKindChips({
             aria-pressed={on}
             onClick={() =>
               navigate(
-                it.id === 'all'
+                it.id === 'notes'
                   ? { kind: 'folder', id: folderId }
                   : { kind: 'folder', id: folderId, kindFilter: it.id },
                 { replace: true },
@@ -71,11 +69,9 @@ export function FolderKindChips({
             }
           >
             {it.label}
-            {it.count !== undefined ? (
-              <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
-                {it.count}
-              </span>
-            ) : null}
+            <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">
+              {it.count}
+            </span>
           </button>
         )
       })}

@@ -70,14 +70,19 @@ export function listFilter(list: ListRoute, midnight: number): NoteFilter {
     case 'home':
       return { scope: list.filter === 'inbox' ? 'inbox' : 'all' }
     case 'folder':
-      return list.kindFilter && list.kindFilter !== 'all'
-        ? { folderId: list.id, kind: list.kindFilter }
-        : { folderId: list.id }
+      return {
+        folderId: list.id,
+        kind: list.kindFilter && list.kindFilter !== 'all' ? list.kindFilter : 'notes',
+      }
     case 'today':
       return { updatedSince: midnight }
     case 'links':
-      return list.folder ? { links: true, folderId: list.folder } : { links: true }
+      return {
+        links: true,
+        ...(list.folder ? { folderId: list.folder } : {}),
+        ownership: list.ownership ?? 'personal',
+      }
     case 'skills':
-      return { skills: true }
+      return { skills: true, ownership: list.ownership ?? 'personal' }
   }
 }

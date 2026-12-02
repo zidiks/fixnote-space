@@ -1,4 +1,4 @@
-import type { NoteKindFilter, NoteSort } from '@fixnote/core'
+import type { NoteKindFilter, NoteSort, OwnershipFilter } from '@fixnote/core'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
@@ -21,9 +21,9 @@ export type Route =
   /** The big-card Home screen with the greeting, in the notes layout (where Home is a list). */
   | { kind: 'overview' }
   /** Saved links from every folder; `folder`: only that topic (and its subfolders). */
-  | { kind: 'links'; folder?: string }
+  | { kind: 'links'; folder?: string; ownership?: OwnershipFilter }
   /** Agent Skills (SKILL.md) across all folders and global scope. */
-  | { kind: 'skills' }
+  | { kind: 'skills'; ownership?: OwnershipFilter }
 
 /** Routes that are a list of notes: in the notes layout they fill the middle column. */
 export type ListRoute = Extract<Route, { kind: 'home' | 'folder' | 'today' | 'links' | 'skills' }>

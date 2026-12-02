@@ -3,6 +3,12 @@ import type { SkillMeta } from '../skills'
 export type NoteType = 'text' | 'daily'
 
 export type NoteKindFilter = 'all' | 'notes' | 'links' | 'skills'
+export type OwnershipFilter = 'personal' | 'shared'
+
+export interface SectionOwnershipCounts {
+  personal: number
+  shared: number
+}
 
 export interface NoteSummary {
   id: string
@@ -50,6 +56,8 @@ export interface NoteFilter {
   skills?: boolean
   /** Filter a folder or list by item kind (`all` includes notes, links, and skills). */
   kind?: NoteKindFilter
+  /** Filter by ownership: `personal` (`shared_id IS NULL`) or `shared` (`shared_id IS NOT NULL`). */
+  ownership?: OwnershipFilter
 }
 
 /** How a list of notes is ordered: last edited or created first, or by title (A to Z). */

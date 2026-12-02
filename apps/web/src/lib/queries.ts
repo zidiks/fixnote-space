@@ -89,13 +89,23 @@ export function useLinkFolders() {
   return useQuery({ queryKey: [...keys.notes, 'link-folders'], queryFn: () => repo.linkFolders() })
 }
 
-/** Counts of notes, links, and skills inside a folder (to show filter chips only when 2+ kinds exist). */
+/** Counts of notes, links, and skills inside a folder (to show filter chips only when links or skills exist). */
 export function useFolderKinds(folderId: string | null) {
   const repo = useRepo()
   return useQuery({
     queryKey: [...keys.notes, 'folder-kinds', folderId],
     queryFn: () => repo.folderKinds(folderId as string),
     enabled: Boolean(folderId),
+  })
+}
+
+/** Counts of personal vs shared items in the Links or Skills section. */
+export function useSectionOwnership(section: 'links' | 'skills' | null, folderId?: string) {
+  const repo = useRepo()
+  return useQuery({
+    queryKey: [...keys.notes, 'section-ownership', section, folderId ?? null],
+    queryFn: () => repo.sectionOwnership(section as 'links' | 'skills', folderId),
+    enabled: Boolean(section),
   })
 }
 

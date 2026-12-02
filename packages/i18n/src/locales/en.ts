@@ -578,6 +578,8 @@ const en = {
     notes: 'Notes',
     links: 'Links',
     skills: 'Skills',
+    personal: 'Personal',
+    shared: 'Shared',
   },
   skills: {
     nav: 'Skills',
