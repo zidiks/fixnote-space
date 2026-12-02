@@ -41,8 +41,9 @@ export function speechSpans(probs: ArrayLike<number>, frame = FRAME, rate = RATE
 }
 
 /**
- * The recording from a little before the first word to a little after the last; null when
- * nobody speaks in it. Pauses inside stay: they are where sentences end.
+ * Keeps only the stretches where someone speaks (padded by `padMs` on each side); null when
+ * nobody speaks in it. Short pauses inside a phrase stay, while long internal silences are
+ * squeezed to 200 ms so Whisper never hallucinates over dead air between two noises.
  */
 export function trimToSpeech(
   audio: Float32Array,
@@ -50,11 +51,34 @@ export function trimToSpeech(
   padMs = 250,
   rate = RATE,
 ): Float32Array | null {
-  const first = spans[0]
-  const last = spans.at(-1)
-  if (!first || !last) return null
+  if (!spans.length) return null
   const pad = Math.round((padMs * rate) / 1000)
-  return audio.subarray(Math.max(0, first.start - pad), Math.min(audio.length, last.end + pad))
+  const keepGap = Math.round((600 * rate) / 1000)
+  const spacer = Math.round((200 * rate) / 1000)
+  const merged: Span[] = []
+  for (const s of spans) {
+    const start = Math.max(0, s.start - pad)
+    const end = Math.min(audio.length, s.end + pad)
+    if (end <= start) continue
+    const last = merged.at(-1)
+    if (last && start - last.end <= keepGap) last.end = Math.max(last.end, end)
+    else merged.push({ start, end })
+  }
+  if (!merged.length) return null
+  if (merged.length === 1) {
+    const only = merged[0] as Span
+    return audio.subarray(only.start, only.end)
+  }
+  const total = merged.reduce((sum, s) => sum + (s.end - s.start), 0) + spacer * (merged.length - 1)
+  const out = new Float32Array(total)
+  let at = 0
+  for (let i = 0; i < merged.length; i++) {
+    const s = merged[i] as Span
+    out.set(audio.subarray(s.start, s.end), at)
+    at += s.end - s.start
+    if (i < merged.length - 1) at += spacer
+  }
+  return out
 }
 
 /** Silero VAD on the device: where people speak in a recording. */

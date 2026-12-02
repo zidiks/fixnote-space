@@ -14,7 +14,7 @@ import { useUi } from '../app/store'
 import { usePlatform } from '../lib/platform'
 import { useCounts, useCreateNote, useFolders } from '../lib/queries'
 import { startOfDay } from '../lib/time'
-import { startCall } from '../lib/voice/call'
+import { startCall, stopCall, useCall } from '../lib/voice/call'
 import { useCallSupport } from '../lib/voice/call-support'
 import { toggleVoice } from '../lib/voice/voice'
 import { AssistantAvatar } from './AssistantAvatar'
@@ -30,6 +30,7 @@ function VoiceButton() {
   const { t } = useTranslation()
   const platform = usePlatform()
   const canCall = useCallSupport()
+  const callStatus = useCall((s) => s.status)
   return (
     <div className="flex">
       <Button
@@ -57,12 +58,12 @@ function VoiceButton() {
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!canCall}
-            onSelect={() => void startCall()}
+            onSelect={() => void (callStatus === 'recording' ? stopCall() : startCall())}
             className="items-start"
           >
             <PhoneCall className="mt-0.5 shrink-0" />
             <span className="flex flex-col gap-0.5">
-              {t('call.item')}
+              {callStatus === 'recording' ? t('tray.stopCall') : t('call.item')}
               <span className="text-xs text-muted-foreground">
                 {canCall
                   ? t('call.itemHint')

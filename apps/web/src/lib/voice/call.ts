@@ -15,8 +15,10 @@ import {
   callNoteMarkdown,
   callTurns,
   dropEcho,
+  isRepeatedShortPiece,
   type Speaker,
   type SystemAudio,
+  sanitizePromptContext,
   speechPrompt,
   type Transcriber,
   transcriptText,
@@ -107,10 +109,7 @@ class CallTranscripts {
         await tr.ready()
         if (this.cancelled) return
         // What was said last, by either side: names and topic carry over.
-        const before = this.pieces
-          .slice(-3)
-          .map((p) => p.text)
-          .join(' ')
+        const before = sanitizePromptContext(this.pieces.slice(-4).map((p) => p.text))
         const prompt = speechPrompt(await this.words, before)
         const r = await tr.transcribe(pcm, {
           ...(this.language ? { language: this.language } : { prefer: this.prefer }),
@@ -118,9 +117,12 @@ class CallTranscripts {
         })
         if (this.cancelled) return
         const text = r.text.trim()
-        // The language is settled by the first real sentence, not by "hello?".
-        if (!this.language && text.split(/\s+/).length >= 5) this.language = r.language
-        if (text) this.pieces.push({ speaker, startMs, endMs, text })
+        const sameSpeaker = this.pieces.filter((p) => p.speaker === speaker).map((p) => p.text)
+        if (text && !isRepeatedShortPiece(sameSpeaker, text)) {
+          // The language is settled by the first real sentence, not by "hello?".
+          if (!this.language && text.split(/\s+/).length >= 5) this.language = r.language
+          this.pieces.push({ speaker, startMs, endMs, text })
+        }
       } catch {
         // One piece lost; the rest of the call still counts.
       } finally {
@@ -165,7 +167,10 @@ const rms = (pcm: Float32Array) => {
 export async function startCall() {
   if (!deps || session || useCall.getState().status !== 'idle') return
   const d = deps
-  if (d.dictating()) return
+  if (d.dictating()) {
+    toast(i18n.t('call.busyVoice'))
+    return
+  }
   const started = performance.now()
   const since = () => performance.now() - started
   const transcripts = new CallTranscripts(
@@ -187,7 +192,13 @@ export async function startCall() {
     await mic.start(
       (level) => set({ me: level }),
       (pcm) => transcripts.add('me', pcm, since()),
-      { keep: false, dropSilent: true },
+      {
+        keep: false,
+        dropSilent: true,
+        onEnded: () => {
+          if (session === current) toast(i18n.t('voice.micLost'))
+        },
+      },
     )
     if (d.systemAudio) {
       const them = new Segmenter({ dropSilent: true })

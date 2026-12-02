@@ -72,6 +72,88 @@ describe('tensor disposal in transcribe', () => {
     expect(encoderDispose).toHaveBeenCalledTimes(1)
     expect(featuresDispose).toHaveBeenCalledTimes(1)
   })
+
+  it('skips pieces when <|nospeech|> probability is high', async () => {
+    const encoderOutputs = { dispose: vi.fn() }
+    const inputFeatures = { dispose: vi.fn() }
+    const generate = vi.fn()
+    // Index 3 is <|nospeech|> with overwhelming logit.
+    const logitsData = new Float32Array([0, 1, 0, 12])
+    const forwardFn = vi.fn(async () => ({
+      logits: { dims: [1, 1, 4], data: logitsData, dispose: vi.fn() },
+    }))
+    const model = Object.assign(forwardFn, {
+      generation_config: {
+        decoder_start_token_id: 50258,
+        lang_to_id: { '<|en|>': 1, '<|ru|>': 2 },
+        task_to_id: { transcribe: 50359 },
+        no_timestamps_token_id: 50363,
+      },
+      _prepare_encoder_decoder_kwargs_for_generation: vi.fn(async () => ({
+        encoder_outputs: encoderOutputs,
+      })),
+      generate,
+    })
+    const fakeAsr = {
+      model,
+      processor: vi.fn(async () => ({ input_features: inputFeatures })),
+      tokenizer: {
+        convert_tokens_to_ids: (tok: string) => (tok === '<|nospeech|>' ? 3 : undefined),
+        encode: () => [],
+        batch_decode: () => ['You you you you'],
+      },
+    } as unknown as AutomaticSpeechRecognitionPipeline
+
+    const res = await transcribe(fakeAsr, new Float32Array(16_000), 'en', ['en', 'ru'])
+    expect(res).toEqual({ text: '', language: 'en' })
+    expect(generate).not.toHaveBeenCalled()
+  })
+
+  it('retries without prompt when prompt-conditioned decoding produces a hallucination loop', async () => {
+    const encoderOutputs = { dispose: vi.fn() }
+    const inputFeatures = { dispose: vi.fn() }
+    let attempt = 0
+    const generate = vi.fn(async () => {
+      attempt++
+      return {
+        tolist: () => [[50258n, 1n, 50359n, 50363n, BigInt(attempt)]],
+        dispose: vi.fn(),
+      }
+    })
+    const model = Object.assign(vi.fn(), {
+      generation_config: {
+        decoder_start_token_id: 50258,
+        lang_to_id: { '<|en|>': 1 },
+        task_to_id: { transcribe: 50359 },
+        no_timestamps_token_id: 50363,
+      },
+      _prepare_encoder_decoder_kwargs_for_generation: vi.fn(async () => ({
+        encoder_outputs: encoderOutputs,
+      })),
+      generate,
+    })
+    const fakeAsr = {
+      model,
+      processor: vi.fn(async () => ({ input_features: inputFeatures })),
+      tokenizer: {
+        convert_tokens_to_ids: (tok: string) => (tok === '<|startofprev|>' ? 50361 : undefined),
+        encode: () => [42],
+        batch_decode: () =>
+          attempt === 1 ? ['Okay. Okay. Okay. Okay. Okay.'] : ['Real speech recovered.'],
+      },
+    } as unknown as AutomaticSpeechRecognitionPipeline
+
+    const res = await transcribe(
+      fakeAsr,
+      new Float32Array(16_000),
+      'en',
+      ['en'],
+      undefined,
+      'Previous context sentence.',
+    )
+    expect(res).toEqual({ text: 'Real speech recovered.', language: 'en' })
+    expect(generate).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe.skipIf(!dir)('transcribe', () => {

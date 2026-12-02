@@ -98,7 +98,7 @@ fn start(send: impl Fn(SystemAudioEvent) + Send + 'static) -> Result<(), String>
         return Err(e.to_string());
     }
     let started = ready_rx
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(Duration::from_secs(30))
         .map_err(|_| "system audio did not start".to_string())
         .and_then(|r| r);
     if started.is_err() {
@@ -543,8 +543,10 @@ mod imp {
     }
 
     extern "C" {
+        fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     }
+    const RTLD_LAZY: i32 = 1;
     const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
 
     type CreateTap = unsafe extern "C" fn(*mut AnyObject, *mut ObjectId) -> OsStatus;
@@ -565,8 +567,25 @@ mod imp {
     }
 
     fn tap_api() -> Option<TapApi> {
+        // Ensure CoreAudio is loaded into the dynamic linker and ObjC runtime before querying
+        // CATapDescription or process-tap symbols (guards against lazy loading on newer macOS).
+        let framework = unsafe {
+            dlopen(
+                c"/System/Library/Frameworks/CoreAudio.framework/CoreAudio".as_ptr(),
+                RTLD_LAZY,
+            )
+        };
         AnyClass::get(c"CATapDescription")?;
-        let find = |name: &CStr| unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
+        let find = |name: &CStr| unsafe {
+            let sym = dlsym(RTLD_DEFAULT, name.as_ptr());
+            if !sym.is_null() {
+                sym
+            } else if !framework.is_null() {
+                dlsym(framework, name.as_ptr())
+            } else {
+                std::ptr::null_mut()
+            }
+        };
         let create = find(c"AudioHardwareCreateProcessTap");
         let destroy = find(c"AudioHardwareDestroyProcessTap");
         if create.is_null() || destroy.is_null() {
@@ -705,23 +724,32 @@ mod imp {
             let tap_uid: Retained<NSString> = msg_send![&*uuid, UUIDString];
 
             let mut format = StreamDescription::default();
-            let mut size = std::mem::size_of::<StreamDescription>() as u32;
             let address = PropertyAddress {
                 selector: TAP_FORMAT,
                 scope: SCOPE_GLOBAL,
                 element: 0,
             };
-            check(
-                AudioObjectGetPropertyData(
+            // Retry briefly: coreaudiod can take a few ms after creating a tap before its format
+            // property becomes readable (known publication race on macOS 15+).
+            let mut format_status = 0;
+            for attempt in 0..6 {
+                let mut size = std::mem::size_of::<StreamDescription>() as u32;
+                format_status = AudioObjectGetPropertyData(
                     tap,
                     &address,
                     0,
                     std::ptr::null(),
                     &mut size,
                     std::ptr::addr_of_mut!(format).cast(),
-                ),
-                "reading the tap format",
-            )?;
+                );
+                if format_status == 0 {
+                    break;
+                }
+                if attempt < 5 {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+            }
+            check(format_status, "reading the tap format")?;
             if format.format_id != FORMAT_LINEAR_PCM
                 || format.format_flags & FLAG_FLOAT == 0
                 || format.bits_per_channel != 32

@@ -1,4 +1,12 @@
-import { type ModelInfo, SPEECH_MODELS, speechPrompt, type Transcriber } from '@fixnote/core'
+import {
+  cleanTranscript,
+  isRepeatedShortPiece,
+  type ModelInfo,
+  SPEECH_MODELS,
+  sanitizePromptContext,
+  speechPrompt,
+  type Transcriber,
+} from '@fixnote/core'
 import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
@@ -87,7 +95,7 @@ let limitTimer: ReturnType<typeof setTimeout> | undefined
 class Pieces {
   private texts: string[] = []
   private chain: Promise<void> = Promise.resolve()
-  private failed = false
+  private succeeded = 0
   private cancelled = false
   private language: string | null = null
   private modelId: string | undefined
@@ -103,25 +111,28 @@ class Pieces {
     if (this.cancelled) return
     const i = this.count++
     this.chain = this.chain.then(async () => {
-      if (this.failed || this.cancelled) return
+      if (this.cancelled) return
       try {
         const tr = await this.transcriber()
         if (this.cancelled) return
         await tr.ready()
         if (this.cancelled) return
-        const prompt = speechPrompt(await this.words, this.texts.filter(Boolean).join(' '))
+        const prompt = speechPrompt(await this.words, sanitizePromptContext(this.texts))
         const r = await tr.transcribe(pcm, {
           ...(this.language ? { language: this.language } : { prefer: this.prefer }),
           ...(prompt ? { prompt } : {}),
         })
         if (this.cancelled) return
-        this.texts[i] = r.text.trim()
-        if (this.texts[i]) {
-          this.language ??= r.language
+        this.succeeded++
+        const text = r.text.trim()
+        if (text && !isRepeatedShortPiece(this.texts, text)) {
+          this.texts[i] = text
+          // Lock the language only once a real sentence was heard, never on a single hallucinated word.
+          if (!this.language && text.split(/\s+/).length >= 5) this.language = r.language
           this.modelId = r.modelId
         }
       } catch {
-        this.failed = true
+        // Keep already-transcribed pieces; only fall back to the full recording if every piece failed.
       }
     })
   }
@@ -130,12 +141,12 @@ class Pieces {
     this.cancelled = true
   }
 
-  /** The whole text; null when there were no pieces or one failed (then the recording is used). */
+  /** The whole text; null when there were no pieces or all failed (then the recording is used). */
   async done(): Promise<{ text: string; language: string; modelId?: string } | null> {
     await this.chain
-    if (this.failed || this.cancelled || !this.count) return null
+    if (this.cancelled || !this.count || !this.succeeded) return null
     return {
-      text: this.texts.filter(Boolean).join(' '),
+      text: cleanTranscript(this.texts.filter(Boolean).join(' ')),
       language: this.language ?? this.prefer,
       ...(this.modelId ? { modelId: this.modelId } : {}),
     }
@@ -207,8 +218,12 @@ export function registerVoiceSink(kind: 'note' | 'chat', sink: Sink): () => void
 export async function toggleVoice(target: VoiceTarget = 'auto') {
   const { status } = useVoice.getState()
   if (status === 'recording') return stopVoice()
+  if (status !== 'idle' || !deps) return
   // A call is being recorded: the microphone is taken.
-  if (status !== 'idle' || !deps || useCall.getState().status !== 'idle') return
+  if (useCall.getState().status !== 'idle') {
+    toast(i18n.t('voice.busyCall'))
+    return
+  }
   const d = deps
   const rec = new Recorder()
   recorder = rec
@@ -225,6 +240,13 @@ export async function toggleVoice(target: VoiceTarget = 'auto') {
         set({ level })
       },
       (pcm) => piecesNow.add(pcm),
+      {
+        onEnded: () => {
+          if (recorder !== rec) return
+          toast(i18n.t('voice.micLost'))
+          void stopVoice()
+        },
+      },
     )
   } catch (err) {
     rec.cancel()
@@ -242,7 +264,11 @@ export async function toggleVoice(target: VoiceTarget = 'auto') {
     return
   }
   clearTimeout(limitTimer)
-  limitTimer = setTimeout(() => void stopVoice(), MAX_RECORDING_MS)
+  limitTimer = setTimeout(() => {
+    if (recorder !== rec) return
+    toast(i18n.t('voice.limitReached'))
+    void stopVoice()
+  }, MAX_RECORDING_MS)
   // Fetch or warm up the model while the user speaks, so the transcript comes right after.
   void d
     .transcriber()
