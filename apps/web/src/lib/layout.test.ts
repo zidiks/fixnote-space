@@ -35,7 +35,21 @@ describe('what a list shows', () => {
   it('filters notes by the list', () => {
     expect(listFilter({ kind: 'home' }, 0)).toEqual({ scope: 'all' })
     expect(listFilter({ kind: 'home', filter: 'inbox' }, 0)).toEqual({ scope: 'inbox' })
-    expect(listFilter({ kind: 'folder', id: 'f' }, 0)).toEqual({ folderId: 'f' })
+    expect(listFilter({ kind: 'folder', id: 'f' }, 0)).toEqual({ folderId: 'f', kind: 'notes' })
+    expect(listFilter({ kind: 'folder', id: 'f', kindFilter: 'skills' }, 0)).toEqual({
+      folderId: 'f',
+      kind: 'skills',
+    })
+    expect(listFilter({ kind: 'links' }, 0)).toEqual({ links: true, ownership: 'personal' })
+    expect(listFilter({ kind: 'links', ownership: 'shared' }, 0)).toEqual({
+      links: true,
+      ownership: 'shared',
+    })
+    expect(listFilter({ kind: 'skills' }, 0)).toEqual({ skills: true, ownership: 'personal' })
+    expect(listFilter({ kind: 'skills', ownership: 'shared' }, 0)).toEqual({
+      skills: true,
+      ownership: 'shared',
+    })
     expect(listFilter({ kind: 'today' }, 123)).toEqual({ updatedSince: 123 })
   })
 
