@@ -73,25 +73,38 @@ function isRetryable(err: unknown): boolean {
 }
 
 /**
- * Tries one device (or the OS default when `deviceId` is omitted): first with echo/noise
- * cancellation and mono, then with minimal constraints because some USB webcam mics and Windows
- * WASAPI drivers reject `channelCount: 1` or browser audio processing with `NotReadableError`.
+ * Tries one device (or the OS default when `deviceId` is omitted):
+ * 1. Echo/noise cancellation + mono (best quality when supported);
+ * 2. Raw capture with all browser audio processing explicitly disabled (`echoCancellation: false`,
+ *    `noiseSuppression: false`, `autoGainControl: false`), because Chromium/WebView2 on Windows
+ *    still turns WebRTC APM / system AEC on for `{ audio: true }` and fails with `NotReadableError`
+ *    on many USB webcam mics;
+ * 3. Plain `{ audio: true }` / `{ audio: { deviceId } }` as a final fallback.
  */
 async function tryOpenDevice(deviceId?: string): Promise<MediaStream> {
-  const base: MediaTrackConstraints = {
-    echoCancellation: true,
-    noiseSuppression: true,
-    channelCount: 1,
-    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+  const id = deviceId ? { deviceId: { exact: deviceId } } : {}
+  const attempts: MediaStreamConstraints[] = [
+    { audio: { ...id, echoCancellation: true, noiseSuppression: true, channelCount: 1 } },
+    {
+      audio: {
+        ...id,
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    },
+    { audio: deviceId ? { deviceId: { exact: deviceId } } : true },
+  ]
+  let lastError: unknown
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints)
+    } catch (err) {
+      if (isDenied(err) || !isRetryable(err)) throw err
+      lastError = err
+    }
   }
-  try {
-    return await navigator.mediaDevices.getUserMedia({ audio: base })
-  } catch (err) {
-    if (isDenied(err) || !isRetryable(err)) throw err
-    return await navigator.mediaDevices.getUserMedia({
-      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
-    })
-  }
+  throw lastError
 }
 
 /**

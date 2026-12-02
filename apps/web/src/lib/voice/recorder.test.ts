@@ -17,11 +17,11 @@ describe('openMicrophone', () => {
     })
   })
 
-  it('retries with minimal constraints when mono/AEC constraints fail with NotReadableError', async () => {
+  it('retries with raw constraints when mono/AEC constraints fail with NotReadableError', async () => {
     const getUserMedia = vi
       .fn()
       .mockRejectedValueOnce(new DOMException('Could not start audio source', 'NotReadableError'))
-      .mockResolvedValueOnce(fakeStream('ok-minimal'))
+      .mockResolvedValueOnce(fakeStream('ok-raw'))
 
     Object.defineProperty(navigator, 'mediaDevices', {
       value: { getUserMedia, enumerateDevices: vi.fn().mockResolvedValue([]) },
@@ -29,17 +29,20 @@ describe('openMicrophone', () => {
     })
 
     const stream = await openMicrophone(null)
-    expect(stream.id).toBe('ok-minimal')
+    expect(stream.id).toBe('ok-raw')
     expect(getUserMedia).toHaveBeenNthCalledWith(1, {
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
     })
-    expect(getUserMedia).toHaveBeenNthCalledWith(2, { audio: true })
+    expect(getUserMedia).toHaveBeenNthCalledWith(2, {
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    })
   })
 
   it('falls back to another audioinput device when default mic fails to start', async () => {
     const getUserMedia = vi
       .fn()
-      // default (full + minimal) both fail
+      // default (full + raw + minimal) all fail
+      .mockRejectedValueOnce(new DOMException('Could not start audio source', 'NotReadableError'))
       .mockRejectedValueOnce(new DOMException('Could not start audio source', 'NotReadableError'))
       .mockRejectedValueOnce(new DOMException('Could not start audio source', 'NotReadableError'))
       // webcam mic succeeds

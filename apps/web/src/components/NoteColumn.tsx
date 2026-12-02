@@ -152,7 +152,7 @@ export function NoteColumn({
       aria-label={title}
       className={cn(
         'relative flex h-full min-h-0 flex-col bg-background [contain:layout_style]',
-        wide ? 'min-w-0 flex-1' : 'shrink-0 border-r',
+        wide ? 'min-w-0 flex-1' : 'shrink-0',
       )}
       style={wide ? undefined : { width }}
     >

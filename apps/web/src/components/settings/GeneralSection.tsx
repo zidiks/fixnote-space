@@ -199,13 +199,23 @@ function MicrophoneRow() {
               : 'voice.missingMic'
         toast.error(t(key))
       } else {
-        toast.error(t('voice.busyMic'))
+        toast.error(
+          err instanceof Error && err.message
+            ? t('voice.failed', { message: err.message })
+            : t('voice.busyMic'),
+        )
       }
     }
   }
 
   const selectedMissing = microphoneId !== null && !devices.some((d) => d.deviceId === microphoneId)
   const selectValue = microphoneId ?? DEFAULT_MIC
+  const selectedLabel =
+    microphoneId === null
+      ? t('settings.microphoneDefault')
+      : selectedMissing
+        ? t('settings.microphoneUnavailable')
+        : (devices.find((d) => d.deviceId === microphoneId)?.label ?? '')
 
   return (
     <>
@@ -225,7 +235,11 @@ function MicrophoneRow() {
               if (testing) void startTest(next)
             }}
           >
-            <SelectTrigger id="settings-microphone" className="max-w-60">
+            <SelectTrigger
+              id="settings-microphone"
+              title={selectedLabel}
+              className="w-60 max-w-full shrink-0"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
