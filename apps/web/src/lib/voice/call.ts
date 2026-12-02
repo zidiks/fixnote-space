@@ -26,6 +26,7 @@ import {
 import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
+import { useUi } from '../../app/store'
 import { llm, offlineText } from '../assistant/llm'
 import { aiRefusalText } from '../plan'
 import { MicrophoneError, Recorder } from './recorder'
@@ -229,11 +230,28 @@ export async function startCall() {
     void d.systemAudio?.stop().catch(() => undefined)
     session = null
     set({ status: 'idle', me: 0, them: 0 })
-    const message =
-      err instanceof MicrophoneError && err.reason !== 'other'
-        ? i18n.t(err.reason === 'denied' ? 'voice.noMic' : 'voice.missingMic')
-        : i18n.t('call.failed', { message: err instanceof Error ? err.message : String(err) })
-    toast.error(message)
+    if (err instanceof MicrophoneError && err.reason !== 'other') {
+      const key =
+        err.reason === 'denied'
+          ? 'voice.noMic'
+          : err.reason === 'busy'
+            ? 'voice.busyMic'
+            : 'voice.missingMic'
+      toast.error(i18n.t(key), {
+        ...(err.reason !== 'denied'
+          ? {
+              action: {
+                label: i18n.t('voice.openSettings'),
+                onClick: () => useUi.getState().openSettings('general'),
+              },
+            }
+          : {}),
+      })
+    } else {
+      toast.error(
+        i18n.t('call.failed', { message: err instanceof Error ? err.message : String(err) }),
+      )
+    }
     return
   }
   toast(i18n.t('call.started'), { duration: 10_000 })

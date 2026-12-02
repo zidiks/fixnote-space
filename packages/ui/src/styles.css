@@ -47,6 +47,38 @@
   --sidebar-accent: #ebe9e6;
   --sidebar-border: #f2f0ec;
 
+  /* Collaborator accents (collab/* in Figma FixNote Theme, Light: 20% highlight alpha). */
+  --collab-green-solid: #22a355;
+  --collab-green-highlight: rgb(34 163 85 / 0.2);
+  --collab-green-on-solid: #ffffff;
+  --collab-rose-solid: #ec4870;
+  --collab-rose-highlight: rgb(236 72 112 / 0.2);
+  --collab-rose-on-solid: #ffffff;
+  --collab-amber-solid: #f5b414;
+  --collab-amber-highlight: rgb(245 180 20 / 0.2);
+  --collab-amber-on-solid: #1a1816;
+  --collab-teal-solid: #14beaf;
+  --collab-teal-highlight: rgb(20 190 175 / 0.2);
+  --collab-teal-on-solid: #1a1816;
+  --collab-violet-solid: #7c5cf6;
+  --collab-violet-highlight: rgb(124 92 246 / 0.2);
+  --collab-violet-on-solid: #ffffff;
+
+  /* Diff tokens (diff/* in Figma FixNote Theme). */
+  --diff-added-fg: #1d7d3e;
+  --diff-added-bg: rgb(34 163 85 / 0.2);
+  --diff-removed-fg: #df2225;
+  --diff-removed-bg: rgb(236 72 112 / 0.2);
+
+  /* Illustration tokens (illustration/* in Figma FixNote Theme). */
+  --illustration-mascot-body: #211f1c;
+  --illustration-mascot-face: #ffffff;
+  --illustration-mascot-eye: #000000;
+  --illustration-mascot-signal: #2496e8;
+  --illustration-promo-bg: #ffe8ec;
+
+  --blur-sm: 8px;
+
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.04);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.1);
   --shadow-float: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -6px rgb(0 0 0 / 0.12);
@@ -155,6 +187,23 @@
   --sidebar-accent: #282624;
   --sidebar-border: #282624;
 
+  /* Collaborator highlights in Dark: 32% alpha (Figma FixNote Theme, Dark). */
+  --collab-green-highlight: rgb(34 163 85 / 0.32);
+  --collab-rose-highlight: rgb(236 72 112 / 0.32);
+  --collab-amber-highlight: rgb(245 180 20 / 0.32);
+  --collab-teal-highlight: rgb(20 190 175 / 0.32);
+  --collab-violet-highlight: rgb(124 92 246 / 0.32);
+
+  /* Diff tokens (Dark). */
+  --diff-added-fg: #62c37a;
+  --diff-added-bg: rgb(34 163 85 / 0.32);
+  --diff-removed-fg: #f14d4c;
+  --diff-removed-bg: rgb(236 72 112 / 0.32);
+
+  /* Illustration tokens (Dark). */
+  --illustration-mascot-body: #ebe9e6;
+  --illustration-mascot-eye: #1a1816;
+
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-float: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -8px rgb(0 0 0 / 0.5);
@@ -235,10 +284,12 @@
   --font-sans: var(--ui-font);
   --font-mono: var(--ui-mono);
 
+  --radius-xs: 0.25rem;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: 1.5rem;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -268,6 +319,35 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-border: var(--sidebar-border);
+
+  --color-collab-green-solid: var(--collab-green-solid);
+  --color-collab-green-highlight: var(--collab-green-highlight);
+  --color-collab-green-on-solid: var(--collab-green-on-solid);
+  --color-collab-rose-solid: var(--collab-rose-solid);
+  --color-collab-rose-highlight: var(--collab-rose-highlight);
+  --color-collab-rose-on-solid: var(--collab-rose-on-solid);
+  --color-collab-amber-solid: var(--collab-amber-solid);
+  --color-collab-amber-highlight: var(--collab-amber-highlight);
+  --color-collab-amber-on-solid: var(--collab-amber-on-solid);
+  --color-collab-teal-solid: var(--collab-teal-solid);
+  --color-collab-teal-highlight: var(--collab-teal-highlight);
+  --color-collab-teal-on-solid: var(--collab-teal-on-solid);
+  --color-collab-violet-solid: var(--collab-violet-solid);
+  --color-collab-violet-highlight: var(--collab-violet-highlight);
+  --color-collab-violet-on-solid: var(--collab-violet-on-solid);
+
+  --color-diff-added-fg: var(--diff-added-fg);
+  --color-diff-added-bg: var(--diff-added-bg);
+  --color-diff-removed-fg: var(--diff-removed-fg);
+  --color-diff-removed-bg: var(--diff-removed-bg);
+
+  --color-illustration-mascot-body: var(--illustration-mascot-body);
+  --color-illustration-mascot-face: var(--illustration-mascot-face);
+  --color-illustration-mascot-eye: var(--illustration-mascot-eye);
+  --color-illustration-mascot-signal: var(--illustration-mascot-signal);
+  --color-illustration-promo-bg: var(--illustration-promo-bg);
+
+  --blur-sm: var(--blur-sm);
 
   --shadow-xs: var(--shadow-xs);
   --shadow-sm: var(--shadow-sm);

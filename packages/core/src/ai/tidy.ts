@@ -5,11 +5,33 @@ import { containsProtectedReference } from '../privacy/reference'
 import type { AuditLog } from './audit'
 
 /** One proposed change, waiting for Accept or Reject. */
-export type TidySuggestion = { id: string; noteId: string; noteTitle: string } & (
-  | { kind: 'move'; folderId: string | null; folderName: string; newFolder: boolean }
-  | { kind: 'title'; title: string }
+export type TidySuggestion = {
+  id: string
+  noteId: string
+  noteTitle: string
+  /** Current folder of `noteId` when loaded from the database (`null` = Inbox). */
+  currentFolderId?: string | null
+} & (
+  | {
+      kind: 'move'
+      folderId: string | null
+      folderName: string
+      newFolder: boolean
+      /** Original AI recommendation, kept when the user picks another folder before accepting. */
+      suggestedFolderId?: string | null
+      suggestedFolderName?: string
+    }
+  | {
+      kind: 'title'
+      title: string
+      /** Original AI title, kept when the user edits it before accepting. */
+      suggestedTitle?: string
+    }
   | { kind: 'merge'; otherId: string; otherTitle: string }
 )
+
+/** A previously rejected suggestion, shown in Tidy history so it can be restored. */
+export type RejectedTidySuggestion = TidySuggestion & { createdAt: number }
 
 /** A suggestion before it is stored (no id yet). */
 export type NewTidySuggestion = TidySuggestion extends infer T
@@ -96,16 +118,32 @@ export function findDuplicates(
   return pairs
 }
 
-/** Lines of `other` that `keep` lacks, appended to `keep`: nothing from either is lost. */
-export function mergeContents(keep: string, other: string): string {
+/** Lines of `other` split into lines already in `keep` and unique lines that merge will add. */
+export function diffMergeLines(
+  keep: string,
+  other: string,
+): { duplicate: string[]; added: string[] } {
   const have = new Set(
     keep
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean),
   )
-  const extra = other.split('\n').filter((l) => l.trim() && !have.has(l.trim()))
-  return extra.length ? `${keep.trimEnd()}\n\n${extra.join('\n')}` : keep
+  const duplicate: string[] = []
+  const added: string[] = []
+  for (const line of other.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    if (have.has(trimmed)) duplicate.push(line)
+    else added.push(line)
+  }
+  return { duplicate, added }
+}
+
+/** Lines of `other` that `keep` lacks, appended to `keep`: nothing from either is lost. */
+export function mergeContents(keep: string, other: string): string {
+  const { added } = diffMergeLines(keep, other)
+  return added.length ? `${keep.trimEnd()}\n\n${added.join('\n')}` : keep
 }
 
 export interface TidyLabels {
@@ -224,7 +262,7 @@ export class Tidy {
     return saved
   }
 
-  /** Pending suggestions for notes that still exist, with current titles. */
+  /** Pending suggestions for notes that still exist, with current titles and folders. */
   async pending(): Promise<TidySuggestion[]> {
     const rows = await this.db.query<{
       id: string
@@ -232,8 +270,9 @@ export class Tidy {
       note_id: string
       payload: string
       title: string | null
+      folder_id: string | null
     }>(
-      `SELECT s.id, s.kind, s.note_id, s.payload, n.title FROM tidy_suggestions s
+      `SELECT s.id, s.kind, s.note_id, s.payload, n.title, n.folder_id FROM tidy_suggestions s
          LEFT JOIN notes n ON n.id = s.note_id AND n.deleted_at IS NULL
         WHERE s.status = 'pending' ORDER BY s.created_at, s.rowid`,
     )
@@ -246,9 +285,97 @@ export class Tidy {
             kind: r.kind,
             noteId: r.note_id,
             noteTitle: r.title ?? '',
+            currentFolderId: r.folder_id,
             ...JSON.parse(r.payload),
           }) as TidySuggestion,
       )
+  }
+
+  /** Recently rejected suggestions whose notes still exist, for the Tidy history panel. */
+  async rejected(limit = 60): Promise<RejectedTidySuggestion[]> {
+    const rows = await this.db.query<{
+      id: string
+      kind: TidySuggestion['kind']
+      note_id: string
+      payload: string
+      created_at: number
+      title: string | null
+      folder_id: string | null
+    }>(
+      `SELECT s.id, s.kind, s.note_id, s.payload, s.created_at, n.title, n.folder_id
+         FROM tidy_suggestions s
+         LEFT JOIN notes n ON n.id = s.note_id AND n.deleted_at IS NULL
+        WHERE s.status = 'rejected'
+        ORDER BY s.created_at DESC, s.rowid DESC LIMIT ?`,
+      [limit],
+    )
+    return rows
+      .filter((r) => r.title !== null)
+      .map(
+        (r) =>
+          ({
+            id: r.id,
+            kind: r.kind,
+            noteId: r.note_id,
+            noteTitle: r.title ?? '',
+            currentFolderId: r.folder_id,
+            createdAt: Number(r.created_at),
+            ...JSON.parse(r.payload),
+          }) as RejectedTidySuggestion,
+      )
+  }
+
+  /** Updates the target folder of a pending move suggestion while preserving the AI's original pick. */
+  async updateMove(
+    id: string,
+    next: { folderId: string | null; folderName: string; newFolder: boolean },
+  ): Promise<void> {
+    const rows = await this.db.query<{ payload: string }>(
+      `SELECT payload FROM tidy_suggestions WHERE id = ? AND kind = 'move' AND status = 'pending'`,
+      [id],
+    )
+    const row = rows[0]
+    if (!row) return
+    const prev = JSON.parse(row.payload) as {
+      folderId: string | null
+      folderName: string
+      newFolder: boolean
+      suggestedFolderId?: string | null
+      suggestedFolderName?: string
+    }
+    const payload = {
+      folderId: next.folderId,
+      folderName: next.folderName,
+      newFolder: next.newFolder,
+      suggestedFolderId:
+        prev.suggestedFolderId !== undefined ? prev.suggestedFolderId : prev.folderId,
+      suggestedFolderName: prev.suggestedFolderName ?? prev.folderName,
+    }
+    await this.db.execute(
+      `UPDATE tidy_suggestions SET payload = ? WHERE id = ? AND kind = 'move' AND status = 'pending'`,
+      [JSON.stringify(payload), id],
+    )
+  }
+
+  /** Updates the proposed title of a pending title suggestion while preserving the AI's original pick. */
+  async updateTitle(id: string, title: string): Promise<void> {
+    const clean = title.replace(/\s+/g, ' ').trim()
+    if (!clean) return
+    const rows = await this.db.query<{ payload: string }>(
+      `SELECT payload FROM tidy_suggestions WHERE id = ? AND kind = 'title' AND status = 'pending'`,
+      [id],
+    )
+    const row = rows[0]
+    if (!row) return
+    const prev = JSON.parse(row.payload) as { title: string; suggestedTitle?: string }
+    const payload = {
+      title: clean,
+      suggestedTitle: prev.suggestedTitle ?? prev.title,
+    }
+    await this.db.execute(
+      `UPDATE tidy_suggestions SET payload = ? WHERE id = ? AND kind = 'title' AND status = 'pending'`,
+      [JSON.stringify(payload), id],
+    )
   }
 
   async pendingCount(): Promise<number> {
@@ -289,6 +416,10 @@ export class Tidy {
         { kind: 'tidy.move', summary: labels.move(s.folderName, title), provider },
         [s.noteId],
         async () => {
+          if (s.folderId === null && !s.newFolder && !s.folderName) {
+            await this.repo.moveNote(s.noteId, null)
+            return {}
+          }
           let folderId = s.folderId
           if (s.newFolder || !folderId) {
             const existing = (await this.repo.listFolders()).find(

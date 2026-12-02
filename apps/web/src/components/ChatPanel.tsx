@@ -25,11 +25,13 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  Ellipsis,
   FileText,
   Folder,
   Layers,
   Mic,
   RotateCcw,
+  Settings,
   Square,
   Trash2,
   X,
@@ -238,7 +240,7 @@ function Message({
     return (
       <div
         data-selectable
-        className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-muted px-3 py-2 text-[14px] whitespace-pre-wrap"
+        className="ml-auto max-w-[85%] rounded-lg bg-muted px-3 py-2 text-right text-sm whitespace-pre-wrap"
       >
         {m.content}
       </div>
@@ -553,12 +555,21 @@ export function ChatPanel() {
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden'
   }, [draft])
 
-  const send = () => {
-    const q = draft.trim()
-    if (!q || busy) return
+  const sendPrompt = (text: string) => {
+    const q = text.trim()
+    if (!q || busy || (needsAccount && phase !== 'ready')) return
     setDraft('')
     void ask(q, scope)
   }
+
+  const send = () => sendPrompt(draft)
+
+  const suggestions = [
+    t('chat.suggestions.one'),
+    t('chat.suggestions.two'),
+    t('chat.suggestions.three'),
+  ]
+  const canSend = !busy && !(needsAccount && phase !== 'ready')
 
   const retry = (m: ChatEntry) => {
     const i = messages.findIndex((x) => x.id === m.id)
@@ -579,59 +590,99 @@ export function ChatPanel() {
   const card = (
     <aside
       className={cn(
-        'mr-2 mb-2 ml-1.5 flex min-h-0 w-[340px] flex-1 flex-col overflow-hidden rounded-xl border bg-card',
-        !platform.window && 'mt-2',
+        'mr-3 mb-3 ml-1.5 flex min-h-0 w-[340px] flex-1 flex-col overflow-hidden rounded-lg border bg-card',
+        !platform.window && 'mt-3',
         // A phone: the whole screen.
         'max-sm:m-0 max-sm:w-full max-sm:rounded-none max-sm:border-0',
       )}
       aria-label={t('chat.title')}
     >
-      <header {...drag} className="flex h-13 items-center gap-2 border-b px-3">
-        <AssistantAvatar size={24} />
-        <span className="flex-1 text-sm font-medium">{t('chat.title')}</span>
-        <IndexingHint />
-        {messages.length ? (
+      <header {...drag} className="flex h-[53px] shrink-0 items-center gap-2 border-b p-3">
+        <div className="flex w-[60px] shrink-0 items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-xs" aria-label={t('chat.menu')}>
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => openSettings('ai')}>
+                <Settings />
+                {t('settings.ai')}
+              </DropdownMenuItem>
+              {messages.length ? (
+                <DropdownMenuItem onSelect={() => setConfirmClear(true)}>
+                  <Trash2 />
+                  {t('chat.clear')}
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <IndexingHint />
+        </div>
+        <span className="flex-1 truncate text-center text-sm font-medium">{t('chat.title')}</span>
+        <div className="flex w-[60px] shrink-0 items-center justify-end gap-1">
+          {messages.length ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setConfirmClear(true)}
+                  aria-label={t('chat.clear')}
+                >
+                  <Trash2 />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('chat.clear')}</TooltipContent>
+            </Tooltip>
+          ) : null}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => setConfirmClear(true)}
-                aria-label={t('chat.clear')}
+                onClick={() => setChatOpen(false)}
+                aria-label={t('chat.close')}
               >
-                <Trash2 />
+                <X />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>{t('chat.clear')}</TooltipContent>
+            <TooltipContent>
+              {t('chat.close')}{' '}
+              <Kbd className="border-transparent bg-primary-foreground/15 text-primary-foreground">
+                {chatKeys}
+              </Kbd>
+            </TooltipContent>
           </Tooltip>
-        ) : null}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setChatOpen(false)}
-              aria-label={t('chat.close')}
-            >
-              <X />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {t('chat.close')}{' '}
-            <Kbd className="border-transparent bg-primary-foreground/15 text-primary-foreground">
-              {chatKeys}
-            </Kbd>
-          </TooltipContent>
-        </Tooltip>
+        </div>
       </header>
       <IndexStatus />
 
       {messages.length ? (
         <ChatHistory messages={messages} onRetry={retry} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-8 py-4 text-center">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-5 py-6 text-center">
           <AssistantAvatar size={48} />
-          <p className="text-sm text-muted-foreground">{t('chat.empty')}</p>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">
+            {t('chat.welcomeHeading')}
+          </h2>
+          <p className="max-w-[306px] text-[13px] leading-5 text-muted-foreground">
+            {t('chat.welcomeBody')}
+          </p>
+          <div className="flex flex-col items-center gap-2">
+            {suggestions.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                disabled={!canSend}
+                onClick={() => sendPrompt(prompt)}
+                className="inline-flex h-8 max-w-full items-center rounded-full border bg-card px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+              >
+                <span className="truncate">{prompt}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -659,7 +710,7 @@ export function ChatPanel() {
                   <button
                     type="button"
                     aria-label={t('chat.scope.pick')}
-                    className="flex max-w-[260px] min-w-0 items-center gap-1 rounded-full border bg-card px-2 py-0.5 font-medium text-foreground hover:bg-accent [&_svg]:size-3 [&_svg]:shrink-0"
+                    className="flex h-8 max-w-[260px] min-w-0 items-center gap-1.5 rounded-full border bg-card px-3 text-[13px] font-medium text-foreground hover:bg-accent [&_svg]:size-4 [&_svg]:shrink-0"
                   >
                     <ScopeIcon scope={scope} />
                     <span className="truncate">{label(scope)}</span>
@@ -687,11 +738,11 @@ export function ChatPanel() {
             </div>
             <div
               data-voice-target="chat"
-              className="flex items-end gap-1 rounded-lg border bg-card py-2.25 pr-2 pl-3 focus-within:ring-2 focus-within:ring-ring/30"
+              className="flex items-end gap-2 rounded-lg border bg-card py-[9px] pr-2 pl-3 focus-within:ring-2 focus-within:ring-ring/30"
             >
               <textarea
                 ref={input}
-                rows={2}
+                rows={1}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={onKey}
@@ -699,36 +750,40 @@ export function ChatPanel() {
                 aria-label={t('chat.placeholder')}
                 className="flex-1 resize-none overflow-y-hidden bg-transparent py-1 text-sm leading-5 outline-none placeholder:text-muted-foreground"
               />
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                className={cn('rounded-sm', voice === 'recording' && 'text-destructive')}
-                onClick={() => void toggleVoice('chat')}
-                aria-label={t('voice.message')}
-                aria-pressed={voice === 'recording'}
-                title={voiceKeys ? t('voice.dictateHint', { keys: voiceKeys }) : t('voice.message')}
-              >
-                <Mic />
-              </Button>
-              {busy ? (
+              <div className="flex shrink-0 items-center gap-1">
                 <Button
                   size="icon-xs"
-                  variant="secondary"
-                  onClick={stop}
-                  aria-label={t('chat.stop')}
+                  variant="ghost"
+                  className={cn(voice === 'recording' && 'text-destructive')}
+                  onClick={() => void toggleVoice('chat')}
+                  aria-label={t('voice.message')}
+                  aria-pressed={voice === 'recording'}
+                  title={
+                    voiceKeys ? t('voice.dictateHint', { keys: voiceKeys }) : t('voice.message')
+                  }
                 >
-                  <Square className="fill-current" />
+                  <Mic />
                 </Button>
-              ) : (
-                <Button
-                  size="icon-xs"
-                  onClick={send}
-                  disabled={!draft.trim()}
-                  aria-label={t('chat.send')}
-                >
-                  <ArrowUp />
-                </Button>
-              )}
+                {busy ? (
+                  <Button
+                    size="icon-xs"
+                    variant="secondary"
+                    onClick={stop}
+                    aria-label={t('chat.stop')}
+                  >
+                    <Square />
+                  </Button>
+                ) : (
+                  <Button
+                    size="icon-xs"
+                    onClick={send}
+                    disabled={!draft.trim()}
+                    aria-label={t('chat.send')}
+                  >
+                    <ArrowUp />
+                  </Button>
+                )}
+              </div>
             </div>
           </>
         )}

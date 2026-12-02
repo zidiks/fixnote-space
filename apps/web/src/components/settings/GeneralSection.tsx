@@ -7,10 +7,19 @@ import {
   SUPPORTED_LANGUAGES,
   useTranslation,
 } from '@fixnote/i18n'
-import { Logo, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@fixnote/ui'
+import {
+  Button,
+  Logo,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { WifiOff } from 'lucide-react'
-import { useState } from 'react'
+import { Mic, Square, WifiOff } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { FONT_MODES, type FontMode, type Theme, useUi } from '../../app/store'
 import { APP_ICON, appIconOf, setAppIcon } from '../../lib/app-icon'
 import { setLocalOnly, useLlm } from '../../lib/assistant/llm'
@@ -18,6 +27,12 @@ import { captureToDaily, VOICE_TO_DAILY } from '../../lib/daily'
 import { useDb } from '../../lib/db'
 import { kvStore } from '../../lib/kv'
 import { usePlatform } from '../../lib/platform'
+import {
+  type AudioInputDevice,
+  listMicrophones,
+  MicrophoneError,
+  Recorder,
+} from '../../lib/voice/recorder'
 import { LayoutPicker } from '../LayoutOnboarding'
 import { UpdatesSection } from './UpdatesSection'
 
@@ -96,6 +111,7 @@ export function GeneralSection() {
           </Select>
           <p className="text-xs text-muted-foreground">{t(`settings.fontHints.${fontMode}`)}</p>
         </div>
+        <MicrophoneRow />
       </div>
       <div className="max-w-lg space-y-2 pt-1">
         <p className="text-sm text-muted-foreground">{t('layout.setting')}</p>
@@ -120,6 +136,140 @@ export function GeneralSection() {
       </label>
       <UpdatesSection />
     </div>
+  )
+}
+
+const DEFAULT_MIC = '__default__'
+
+/** Settings → General: pick which microphone to use for dictation and call notes, with a live test. */
+function MicrophoneRow() {
+  const { t } = useTranslation()
+  const microphoneId = useUi((s) => s.microphoneId)
+  const setMicrophoneId = useUi((s) => s.setMicrophoneId)
+  const [devices, setDevices] = useState<AudioInputDevice[]>([])
+  const [testing, setTesting] = useState(false)
+  const [level, setLevel] = useState(0)
+  const tester = useRef<Recorder | null>(null)
+
+  const refresh = useCallback(async () => {
+    setDevices(await listMicrophones())
+  }, [])
+
+  const stopTest = useCallback(() => {
+    tester.current?.cancel()
+    tester.current = null
+    setTesting(false)
+    setLevel(0)
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+    const media = navigator.mediaDevices
+    if (!media?.addEventListener) return
+    const onChange = () => void refresh()
+    media.addEventListener('devicechange', onChange)
+    return () => {
+      media.removeEventListener('devicechange', onChange)
+      stopTest()
+    }
+  }, [refresh, stopTest])
+
+  const startTest = async (deviceId: string | null) => {
+    stopTest()
+    const rec = new Recorder()
+    tester.current = rec
+    setTesting(true)
+    try {
+      await rec.start((v) => setLevel(v), undefined, {
+        keep: false,
+        deviceId,
+        fallback: false,
+        onEnded: stopTest,
+      })
+      // Now that microphone permission is active, real device labels become visible.
+      void refresh()
+    } catch (err) {
+      stopTest()
+      if (err instanceof MicrophoneError && err.reason !== 'other') {
+        const key =
+          err.reason === 'denied'
+            ? 'voice.noMic'
+            : err.reason === 'busy'
+              ? 'voice.busyMic'
+              : 'voice.missingMic'
+        toast.error(t(key))
+      } else {
+        toast.error(t('voice.busyMic'))
+      }
+    }
+  }
+
+  const selectedMissing = microphoneId !== null && !devices.some((d) => d.deviceId === microphoneId)
+  const selectValue = microphoneId ?? DEFAULT_MIC
+
+  return (
+    <>
+      <label
+        htmlFor="settings-microphone"
+        className="self-start pt-2 text-sm text-muted-foreground"
+      >
+        {t('settings.microphone')}
+      </label>
+      <div className="min-w-0 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={selectValue}
+            onValueChange={(v) => {
+              const next = v === DEFAULT_MIC ? null : v
+              setMicrophoneId(next)
+              if (testing) void startTest(next)
+            }}
+          >
+            <SelectTrigger id="settings-microphone" className="max-w-60">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={DEFAULT_MIC}>{t('settings.microphoneDefault')}</SelectItem>
+              {devices.map((d, i) => (
+                <SelectItem key={d.deviceId} value={d.deviceId}>
+                  {d.label || t('settings.microphoneDevice', { n: i + 1 })}
+                </SelectItem>
+              ))}
+              {selectedMissing ? (
+                <SelectItem value={microphoneId}>{t('settings.microphoneUnavailable')}</SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (testing) stopTest()
+              else void startTest(microphoneId)
+            }}
+          >
+            {testing ? <Square className="size-3.5" /> : <Mic className="size-3.5" />}
+            {testing ? t('settings.microphoneStop') : t('settings.microphoneTest')}
+          </Button>
+        </div>
+        {testing ? (
+          <div
+            className="h-1.5 w-full max-w-60 overflow-hidden rounded-full bg-muted"
+            aria-hidden="true"
+          >
+            <div
+              className="h-full rounded-full bg-brand transition-[width] duration-75"
+              style={{ width: `${Math.max(4, Math.round(level * 100))}%` }}
+            />
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {devices.length === 0 ? t('settings.microphoneNone') : t('settings.microphoneHint')}
+          </p>
+        )}
+      </div>
+    </>
   )
 }
 

@@ -5,6 +5,7 @@ import type { SqlDriver } from '../platform'
 import { createMemoryDriver } from '../testing/memory-driver'
 import { AuditLog } from './audit'
 import {
+  diffMergeLines,
   findDuplicates,
   mergeContents,
   needsTitle,
@@ -149,5 +150,50 @@ describe('Tidy', () => {
     expect(await tidy.pendingCount()).toBe(0)
     await tidy.unreject(ids)
     expect(await tidy.pendingCount()).toBe(2)
+  })
+
+  it('edits pending move/title suggestions, keeps AI originals, and lists rejected history', async () => {
+    const work = await repo.createFolder('Работа')
+    const home = await repo.createFolder('Личное')
+    const n = await repo.createNote({
+      content: 'Позвонить в сервис насчёт стиральной машины, номер заявки 48213',
+    })
+    const c = await tidy.candidates()
+    const ref = c.notes.find((x) => x.id === n.id)?.ref ?? 0
+    const saved = await tidy.save(
+      suggestionsFromProposals(c, [
+        { kind: 'move', note: ref, folder: c.folders.find((f) => f.id === home.id)?.ref ?? 0 },
+        { kind: 'title', note: ref, title: 'Позвонить в сервис' },
+      ]),
+    )
+    const move = saved.find((s) => s.kind === 'move')
+    const title = saved.find((s) => s.kind === 'title')
+    if (!move || !title) throw new Error('missing suggestions')
+
+    await tidy.updateMove(move.id, { folderId: work.id, folderName: work.name, newFolder: false })
+    await tidy.updateTitle(title.id, 'Заявка 48213')
+
+    const pending = await tidy.pending()
+    const updatedMove = pending.find((s) => s.id === move.id)
+    const updatedTitle = pending.find((s) => s.id === title.id)
+    expect(updatedMove).toMatchObject({
+      kind: 'move',
+      folderId: work.id,
+      folderName: 'Работа',
+      suggestedFolderId: home.id,
+      suggestedFolderName: 'Личное',
+      currentFolderId: null,
+    })
+    expect(updatedTitle).toMatchObject({
+      kind: 'title',
+      title: 'Заявка 48213',
+      suggestedTitle: 'Позвонить в сервис',
+    })
+
+    await tidy.reject(move.id)
+    const rejected = await tidy.rejected()
+    expect(rejected).toHaveLength(1)
+    expect(rejected[0]?.id).toBe(move.id)
+    expect(diffMergeLines('a\nb', 'b\nc\n\na')).toEqual({ duplicate: ['b', 'a'], added: ['c'] })
   })
 })

@@ -135,6 +135,8 @@ interface UiState {
   settings: SettingsSection | null
   theme: Theme
   fontMode: FontMode
+  /** Preferred audio input device id on this device (`null` = system default). */
+  microphoneId: string | null
   /** Chosen once (`LayoutOnboarding`) and in Settings → General; kept on this device. */
   layout: Layout | null
   listWidth: number
@@ -160,6 +162,7 @@ interface UiState {
   openSettings: (section: SettingsSection | null) => void
   setTheme: (theme: Theme) => void
   setFontMode: (fontMode: FontMode) => void
+  setMicrophoneId: (microphoneId: string | null) => void
   /** Folders folded in the sidebar (ids), kept on this device. */
   collapsedFolders: string[]
   toggleFolder: (id: string) => void
@@ -194,6 +197,7 @@ export const useUi = create<UiState>()(
       settings: null,
       theme: 'system',
       fontMode: 'classic',
+      microphoneId: null,
       layout: null,
       listWidth: LIST_WIDTH.initial,
       setLayout: (layout) => set({ layout }),
@@ -219,6 +223,7 @@ export const useUi = create<UiState>()(
       openSettings: (settings) => set({ settings }),
       setTheme: (theme) => set({ theme }),
       setFontMode: (fontMode) => set({ fontMode }),
+      setMicrophoneId: (microphoneId) => set({ microphoneId }),
       toggleFolder: (id) =>
         set((s) => ({
           collapsedFolders: s.collapsedFolders.includes(id)
@@ -265,6 +270,7 @@ export const useUi = create<UiState>()(
         sidebarOpen,
         theme,
         fontMode,
+        microphoneId,
         noteView,
         noteSort,
         collapsedFolders,
@@ -274,6 +280,7 @@ export const useUi = create<UiState>()(
         sidebarOpen,
         theme,
         fontMode,
+        microphoneId,
         noteView,
         noteSort,
         collapsedFolders,
@@ -291,6 +298,7 @@ type Persisted = Partial<
     | 'sidebarOpen'
     | 'theme'
     | 'fontMode'
+    | 'microphoneId'
     | 'noteView'
     | 'noteSort'
     | 'collapsedFolders'
@@ -308,6 +316,13 @@ export function readPersisted(value: unknown): Persisted {
   const out = { ...(value as Persisted) }
   if (out.layout !== 'assistant' && out.layout !== 'notes') out.layout = null
   if (out.fontMode !== undefined && !FONT_MODES.includes(out.fontMode)) delete out.fontMode
+  if (
+    out.microphoneId !== undefined &&
+    out.microphoneId !== null &&
+    typeof out.microphoneId !== 'string'
+  ) {
+    out.microphoneId = null
+  }
   if (out.listWidth !== undefined) out.listWidth = clampListWidth(Number(out.listWidth))
   return out
 }

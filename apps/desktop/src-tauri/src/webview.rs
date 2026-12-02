@@ -46,16 +46,19 @@ fn is_app_origin(uri: &str) -> bool {
     is_tauri_origin || is_dev_localhost
 }
 
-/// Dictation needs the microphone. The page is the app itself, so WebView2's browser-style
-/// "allow this site?" prompt makes no sense; Windows still shows its own privacy indicator and
-/// honors the system microphone setting. Other permissions keep the default prompt.
+/// Dictation needs the microphone, and pasting from the editor context menu or New Link dialog
+/// reads the clipboard. The page is the app itself, so WebView2's browser-style "allow this site?"
+/// prompt makes no sense; Windows still shows its own microphone privacy indicator and honors the
+/// system setting. Other permissions keep the default prompt.
 #[cfg(windows)]
-pub fn grant_microphone(window: &tauri::WebviewWindow) {
+pub fn grant_permissions(window: &tauri::WebviewWindow) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+        ICoreWebView2PermissionRequestedEventArgs2, COREWEBVIEW2_PERMISSION_KIND,
+        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
         COREWEBVIEW2_PERMISSION_STATE_ALLOW,
     };
     use webview2_com::PermissionRequestedEventHandler;
+    use windows_core::Interface;
 
     let _ = window.with_webview(|webview| {
         // SAFETY: plain COM calls on the live controller Tauri hands us, on its UI thread.
@@ -67,12 +70,18 @@ pub fn grant_microphone(window: &tauri::WebviewWindow) {
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
                 args.PermissionKind(&mut kind)?;
-                if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
+                if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                    || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
+                {
                     let mut uri = windows_core::PWSTR::null();
                     args.Uri(&mut uri)?;
                     let uri = webview2_com::take_pwstr(uri);
                     if is_app_origin(&uri) {
                         args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                        if let Ok(args2) = args.cast::<ICoreWebView2PermissionRequestedEventArgs2>()
+                        {
+                            let _ = args2.SetHandled(true);
+                        }
                     }
                 }
                 Ok(())
@@ -85,7 +94,7 @@ pub fn grant_microphone(window: &tauri::WebviewWindow) {
 
 /// WebKitGTK and WKWebView ask through their own system dialogs.
 #[cfg(not(windows))]
-pub fn grant_microphone(_window: &tauri::WebviewWindow) {}
+pub fn grant_permissions(_window: &tauri::WebviewWindow) {}
 
 /// Hints WebView2 to lower its memory usage while hidden in the tray, and restores normal mode
 /// when shown again. Older runtimes without `ICoreWebView2_19` safely ignore the cast.

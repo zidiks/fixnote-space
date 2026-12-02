@@ -10,6 +10,7 @@ import {
 import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
+import { useUi } from '../../app/store'
 import { useCall } from './call'
 import { MAX_RECORDING_MS, MicrophoneError, Recorder } from './recorder'
 
@@ -255,7 +256,22 @@ export async function toggleVoice(target: VoiceTarget = 'auto') {
     pieces = null
     set({ status: 'idle' })
     if (err instanceof MicrophoneError && err.reason !== 'other') {
-      toast.error(i18n.t(err.reason === 'denied' ? 'voice.noMic' : 'voice.missingMic'))
+      const key =
+        err.reason === 'denied'
+          ? 'voice.noMic'
+          : err.reason === 'busy'
+            ? 'voice.busyMic'
+            : 'voice.missingMic'
+      toast.error(i18n.t(key), {
+        ...(err.reason !== 'denied'
+          ? {
+              action: {
+                label: i18n.t('voice.openSettings'),
+                onClick: () => useUi.getState().openSettings('general'),
+              },
+            }
+          : {}),
+      })
     } else {
       toast.error(
         i18n.t('voice.failed', { message: err instanceof Error ? err.message : String(err) }),

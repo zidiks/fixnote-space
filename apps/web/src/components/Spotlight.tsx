@@ -100,7 +100,7 @@ export function Spotlight() {
 
   return (
     <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
-      <DialogContent data-back-layer aria-describedby={undefined} className="rounded-xl p-0">
+      <DialogContent data-back-layer aria-describedby={undefined} className="rounded-lg p-0">
         <DialogTitle className="sr-only">{t('sidebar.search')}</DialogTitle>
         <Command shouldFilter={false} loop className="flex max-h-[min(70vh,520px)] flex-col">
           <div className="flex items-center gap-3 border-b px-4">
@@ -109,7 +109,10 @@ export function Spotlight() {
               value={q}
               onValueChange={setQ}
               placeholder={t('spotlight.placeholder')}
-              className="h-11 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground pointer-coarse:text-base"
+              className={cn(
+                'flex-1 bg-transparent outline-none placeholder:text-muted-foreground pointer-coarse:text-base',
+                q.length > 0 ? 'h-12 text-base' : 'h-11 text-sm',
+              )}
             />
             <Kbd>Esc</Kbd>
           </div>

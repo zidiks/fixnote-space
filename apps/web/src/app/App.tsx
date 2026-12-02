@@ -347,25 +347,29 @@ function AppShell() {
   }, [i18n.resolvedLanguage])
 
   return (
-    <div className="relative flex h-full">
+    <div className="relative flex h-full bg-background">
+      {sidebarOpen && !sidebarDrawer ? (
+        <div className="flex h-full shrink-0 py-3 pl-3">
+          <Sidebar onNewNote={newNote} />
+        </div>
+      ) : null}
+      {sidebarDrawer && drawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label={t('sidebar.collapse')}
+            className="absolute inset-0 z-30 bg-scrim"
+            onClick={toggleSidebar}
+          />
+          <div className="absolute inset-y-0 left-0 z-40 p-2 shadow-xl">
+            <Sidebar drawer onNewNote={newNote} />
+          </div>
+        </>
+      ) : null}
       <div className="flex min-w-0 flex-1 flex-col">
         <TitleBar onNewNote={newNote} />
         <StorageBanner />
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          {sidebarOpen && !sidebarDrawer ? <Sidebar /> : null}
-          {sidebarDrawer && drawerOpen ? (
-            <>
-              <button
-                type="button"
-                aria-label={t('sidebar.collapse')}
-                className="absolute inset-0 z-30 bg-scrim"
-                onClick={toggleSidebar}
-              />
-              <div className="absolute inset-y-0 left-0 z-40 shadow-xl">
-                <Sidebar drawer />
-              </div>
-            </>
-          ) : null}
           {layout === 'notes' ? (
             <NotesContent onNewNote={newNote} />
           ) : (

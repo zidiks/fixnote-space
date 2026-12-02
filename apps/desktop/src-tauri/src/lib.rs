@@ -113,7 +113,7 @@ pub fn run() {
             icon_refresh::after_update(&dir, &app.package_info().version.to_string());
             if let Some(window) = app.get_webview_window("main") {
                 webview::disable_browser_shortcuts(&window);
-                webview::grant_microphone(&window);
+                webview::grant_permissions(&window);
                 std::thread::spawn(move || {
                     std::thread::sleep(SHOW_ANYWAY);
                     window_ready(window);

@@ -1,3 +1,4 @@
+import { useUi } from '../../app/store'
 import { RATE, Resampler, Segmenter } from './segments'
 
 /** Longest voice note we keep going; prevents accidental overnight recording without cutting off long notes. */
@@ -5,7 +6,7 @@ export const MAX_RECORDING_MS = 60 * 60_000
 
 export class MicrophoneError extends Error {
   constructor(
-    readonly reason: 'denied' | 'missing' | 'other',
+    readonly reason: 'denied' | 'missing' | 'busy' | 'other',
     message: string,
   ) {
     super(message)
@@ -13,23 +14,138 @@ export class MicrophoneError extends Error {
   }
 }
 
-/** The microphone, with the browser's echo and noise filtering; a MicrophoneError if it can't. */
-export async function openMicrophone(): Promise<MediaStream> {
+export interface AudioInputDevice {
+  deviceId: string
+  label: string
+}
+
+const PSEUDO_DEVICES = new Set(['default', 'communications'])
+
+/** Lists available audio input devices, skipping Chromium's virtual default/communications aliases. */
+export async function listMicrophones(): Promise<AudioInputDevice[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return []
   try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
-    })
-  } catch (err) {
-    const name = err instanceof DOMException ? err.name : ''
-    throw new MicrophoneError(
-      name === 'NotAllowedError' || name === 'SecurityError'
-        ? 'denied'
-        : name === 'NotFoundError' || name === 'OverconstrainedError'
-          ? 'missing'
-          : 'other',
-      err instanceof Error ? err.message : String(err),
-    )
+    const all = await navigator.mediaDevices.enumerateDevices()
+    const seen = new Set<string>()
+    const inputs: AudioInputDevice[] = []
+    for (const d of all) {
+      if (d.kind !== 'audioinput') continue
+      if (!d.deviceId || PSEUDO_DEVICES.has(d.deviceId) || seen.has(d.deviceId)) continue
+      seen.add(d.deviceId)
+      inputs.push({ deviceId: d.deviceId, label: d.label.trim() })
+    }
+    return inputs
+  } catch {
+    return []
   }
+}
+
+function errorName(err: unknown): string {
+  return err instanceof DOMException ? err.name : err instanceof Error ? err.name : ''
+}
+
+function toMicrophoneError(err: unknown): MicrophoneError {
+  const name = errorName(err)
+  const reason =
+    name === 'NotAllowedError' || name === 'SecurityError'
+      ? 'denied'
+      : name === 'NotFoundError' || name === 'OverconstrainedError'
+        ? 'missing'
+        : name === 'NotReadableError' || name === 'AbortError'
+          ? 'busy'
+          : 'other'
+  return new MicrophoneError(reason, err instanceof Error ? err.message : String(err))
+}
+
+function isDenied(err: unknown): boolean {
+  const name = errorName(err)
+  return name === 'NotAllowedError' || name === 'SecurityError'
+}
+
+function isRetryable(err: unknown): boolean {
+  const name = errorName(err)
+  return (
+    name === 'NotReadableError' ||
+    name === 'OverconstrainedError' ||
+    name === 'AbortError' ||
+    name === 'NotFoundError'
+  )
+}
+
+/**
+ * Tries one device (or the OS default when `deviceId` is omitted): first with echo/noise
+ * cancellation and mono, then with minimal constraints because some USB webcam mics and Windows
+ * WASAPI drivers reject `channelCount: 1` or browser audio processing with `NotReadableError`.
+ */
+async function tryOpenDevice(deviceId?: string): Promise<MediaStream> {
+  const base: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    channelCount: 1,
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: base })
+  } catch (err) {
+    if (isDenied(err) || !isRetryable(err)) throw err
+    return await navigator.mediaDevices.getUserMedia({
+      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+    })
+  }
+}
+
+/**
+ * Opens the preferred (or default) microphone. When `fallback` is true (default), falls back to
+ * the OS default and then any other working audio input device if the preferred/default source
+ * cannot start (common on Windows when the default input is disconnected/busy while a USB webcam
+ * mic is available).
+ */
+export async function openMicrophone(
+  deviceId?: string | null,
+  opts: { fallback?: boolean } = {},
+): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new MicrophoneError('missing', 'MediaDevices API is unavailable')
+  }
+  const preferred = deviceId === undefined ? useUi.getState().microphoneId : deviceId
+  const fallback = opts.fallback !== false
+  const tried = new Set<string>()
+  let lastError: unknown
+
+  if (preferred && !PSEUDO_DEVICES.has(preferred)) {
+    tried.add(preferred)
+    try {
+      return await tryOpenDevice(preferred)
+    } catch (err) {
+      if (isDenied(err) || !fallback) throw toMicrophoneError(err)
+      lastError = err
+    }
+  }
+
+  try {
+    return await tryOpenDevice(undefined)
+  } catch (err) {
+    if (isDenied(err) || !fallback || !isRetryable(err)) {
+      throw toMicrophoneError(err)
+    }
+    lastError = err
+  }
+
+  // Last resort: try every concrete audioinput device (e.g. built-in webcam microphone when
+  // Windows' default input device is unavailable or locked in exclusive mode).
+  const devices = await listMicrophones()
+  for (const d of devices) {
+    if (tried.has(d.deviceId)) continue
+    tried.add(d.deviceId)
+    try {
+      return await tryOpenDevice(d.deviceId)
+    } catch (err) {
+      if (isDenied(err)) throw toMicrophoneError(err)
+      lastError = err
+    }
+  }
+
+  throw toMicrophoneError(lastError)
 }
 
 /**
@@ -78,10 +194,19 @@ export class Recorder {
   async start(
     onLevel: (level: number) => void,
     onPiece?: (pcm: Float32Array) => void,
-    opts: { keep?: boolean; dropSilent?: boolean; onEnded?: () => void } = {},
+    opts: {
+      keep?: boolean
+      dropSilent?: boolean
+      onEnded?: () => void
+      deviceId?: string | null
+      fallback?: boolean
+    } = {},
   ): Promise<void> {
     this.ended = false
-    this.stream = await openMicrophone()
+    this.stream = await openMicrophone(
+      opts.deviceId,
+      opts.fallback !== undefined ? { fallback: opts.fallback } : undefined,
+    )
     this.chunks = []
     if (opts.onEnded) {
       const notifyEnded = () => {

@@ -10,6 +10,7 @@ import { notifyNotesChanged } from '../lib/assistant/assistant'
 import { useDb } from '../lib/db'
 import { errorMessage } from '../lib/errors'
 import { type LinkSaveDeps, saveLinkWithToast } from '../lib/link-save'
+import { usePlatform } from '../lib/platform'
 import { useFolders } from '../lib/queries'
 
 /**
@@ -27,6 +28,7 @@ export function NewLinkDialog({
 }) {
   const { t } = useTranslation()
   const { driver, repo, links } = useDb()
+  const platform = usePlatform()
   const qc = useQueryClient()
   const navigate = useUi((s) => s.navigate)
   const folders = useFolders().data ?? []
@@ -57,15 +59,36 @@ export function NewLinkDialog({
     setFolderId(defaultFolderId ?? '__auto__')
     setClipboardUrl(null)
     requestAnimationFrame(() => inputRef.current?.focus())
-    // Offer a 1-click pill if the clipboard already holds a URL (silently ignored if blocked).
-    void navigator.clipboard
-      ?.readText()
-      .then((text) => {
+    // Offer a 1-click pill if the clipboard already holds a URL. On desktop WebView2 grants
+    // clipboard-read silently; on web only peek when already granted so opening the dialog never
+    // triggers a browser permission popup.
+    let cancelled = false
+    const peek = async () => {
+      if (!navigator.clipboard?.readText) return
+      if (platform.kind !== 'desktop') {
+        try {
+          const status = await navigator.permissions?.query({
+            name: 'clipboard-read' as PermissionName,
+          })
+          if (status?.state !== 'granted') return
+        } catch {
+          return
+        }
+      }
+      try {
+        const text = await navigator.clipboard.readText()
+        if (cancelled) return
         const u = standaloneUrl(text)
         if (u) setClipboardUrl(u)
-      })
-      .catch(() => undefined)
-  }, [open, defaultFolderId])
+      } catch {
+        // Blocked or empty clipboard.
+      }
+    }
+    void peek()
+    return () => {
+      cancelled = true
+    }
+  }, [open, defaultFolderId, platform.kind])
 
   const writableFolders = folderTree(folders.filter((f) => f.access !== 'view'))
 

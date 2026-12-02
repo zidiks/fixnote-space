@@ -125,7 +125,7 @@ function PlaceMenu() {
 let greeted = false
 
 /** The `fn` mark, always the short one (decided), first in the bar. Written once, when the app opens. */
-function Brand() {
+export function Brand() {
   const [first] = useState(!greeted)
   useEffect(() => {
     greeted = true
@@ -162,53 +162,52 @@ export function TitleBar({ onNewNote }: { onNewNote: () => void }) {
   const shown = sidebarDrawer ? drawerOpen : sidebarOpen
 
   return (
-    <header {...drag} className="flex h-11 shrink-0 select-none items-stretch">
-      <div
-        {...drag}
-        className={cn(
-          'flex shrink-0 items-center gap-0.5 pr-2 pl-3',
-          docked
-            ? 'w-[300px] border-r border-sidebar-border bg-sidebar fx-mac-sidebar'
-            : 'bg-background',
-          platform.chrome === 'mac-overlay' && 'pl-[78px]',
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => navigate({ kind: 'home' })}
-          aria-label={t('app.name')}
+    <header {...drag} className="flex h-11 shrink-0 select-none items-stretch bg-background">
+      {!docked ? (
+        <div
+          {...drag}
           className={cn(
-            '-ml-1 flex items-center rounded-md px-1 py-1 transition-colors hover:text-brand',
-            docked ? 'mr-auto' : 'mr-1',
+            'flex shrink-0 items-center gap-0.5 pr-1 pl-3',
+            platform.chrome === 'mac-overlay' && 'pl-[78px]',
           )}
         >
-          <Brand />
-        </button>
-        <Tip label={t('sidebar.newNote')} hint={keys.newNote}>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={onNewNote}
-            aria-label={t('sidebar.newNote')}
+          <button
+            type="button"
+            onClick={() => navigate({ kind: 'home' })}
+            aria-label={t('app.name')}
+            className="mr-1 -ml-1 flex items-center rounded-md px-1 py-1 transition-colors hover:text-brand"
           >
-            <SquarePen />
-          </Button>
-        </Tip>
-        <Tip label={shown ? t('sidebar.collapse') : t('sidebar.expand')} hint={keys.sidebar}>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={toggleSidebar}
-            aria-label={shown ? t('sidebar.collapse') : t('sidebar.expand')}
-          >
-            {shown ? <PanelLeftClose /> : <PanelLeftOpen />}
-          </Button>
-        </Tip>
-      </div>
+            <Brand />
+          </button>
+          <Tip label={t('sidebar.newNote')} hint={keys.newNote}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={onNewNote}
+              aria-label={t('sidebar.newNote')}
+            >
+              <SquarePen />
+            </Button>
+          </Tip>
+          <Tip label={shown ? t('sidebar.collapse') : t('sidebar.expand')} hint={keys.sidebar}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={toggleSidebar}
+              aria-label={shown ? t('sidebar.collapse') : t('sidebar.expand')}
+            >
+              {shown ? <PanelLeftClose /> : <PanelLeftOpen />}
+            </Button>
+          </Tip>
+        </div>
+      ) : null}
 
       <div
         {...drag}
-        className="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center bg-background px-2"
+        className={cn(
+          'grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center bg-background px-2',
+          docked && 'pl-3',
+        )}
       >
         <div {...drag} className="flex items-center gap-0.5">
           <Tip label={t('nav.back')} hint={keys.back}>

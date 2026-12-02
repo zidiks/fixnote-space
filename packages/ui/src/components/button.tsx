@@ -4,7 +4,7 @@ import type * as React from 'react'
 import { cn } from '../lib/utils'
 
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -18,13 +18,13 @@ export const buttonVariants = cva(
         link: 'text-brand underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-9 px-4',
-        sm: 'h-8 gap-1.5 px-3 text-[13px]',
-        xs: 'h-7 gap-1 px-2 text-[13px]',
-        lg: 'h-10 px-6',
-        icon: 'size-9',
-        'icon-sm': 'size-8',
-        'icon-xs': 'size-7',
+        default: 'h-9 rounded-sm px-4',
+        sm: 'h-8 gap-1.5 rounded-sm px-3 text-[13px]',
+        xs: 'h-7 gap-1 rounded-[6px] px-2 text-[13px]',
+        lg: 'h-10 rounded-md px-6',
+        icon: 'size-9 rounded-sm',
+        'icon-sm': 'size-8 rounded-sm',
+        'icon-xs': 'size-7 rounded-[6px]',
       },
       /** `pill`: fully rounded, for floating and toolbar buttons. */
       shape: {
@@ -32,15 +32,6 @@ export const buttonVariants = cva(
         pill: 'rounded-full',
       },
     },
-    // Small quiet icon buttons (toolbars, headers) have the kit's 8px corners.
-    compoundVariants: [
-      {
-        variant: ['outline', 'secondary', 'ghost', 'link'],
-        size: 'icon-xs',
-        shape: 'default',
-        className: 'rounded-sm',
-      },
-    ],
     defaultVariants: {
       variant: 'default',
       size: 'default',

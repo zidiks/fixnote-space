@@ -12,9 +12,11 @@ import {
   House,
   LayoutDashboard,
   Link2,
+  PanelLeftClose,
   RefreshCw,
   Search,
   Settings,
+  SquarePen,
   WandSparkles,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -29,6 +31,7 @@ import { useShortcutLabel } from '../lib/shortcuts'
 import { ProCard } from './ProCard'
 import { SidebarFolders } from './SidebarFolders'
 import { SLIDING_INDICATOR, SlidingIndicator } from './SlidingIndicator'
+import { Brand } from './TitleBar'
 
 function NavItem({
   icon: Icon,
@@ -62,12 +65,23 @@ function NavItem({
   )
 }
 
-export function Sidebar({ drawer = false }: { drawer?: boolean }) {
+export function Sidebar({
+  drawer = false,
+  onNewNote,
+}: {
+  drawer?: boolean
+  onNewNote: () => void
+}) {
   const { t } = useTranslation()
+  const platform = usePlatform()
   const navGroup = useRef<HTMLDivElement>(null)
   const [navScrolled, setNavScrolled] = useState(false)
   const searchKeys = useShortcutLabel('search')
+  const newNoteKeys = useShortcutLabel('newNote')
+  const sidebarKeys = useShortcutLabel('sidebar')
   const setSpotlightOpen = useUi((s) => s.setSpotlightOpen)
+  const toggleSidebar = useUi((s) => s.toggleSidebar)
+  const drag = platform.kind === 'desktop' && !drawer ? { 'data-tauri-drag-region': true } : {}
   const route = useUi((s) => s.route)
   const navigate = useUi((s) => s.navigate)
   const counts = useCounts().data
@@ -109,10 +123,66 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
   return (
     <aside
       className={cn(
-        'flex h-full w-[300px] shrink-0 select-none flex-col border-r border-sidebar-border bg-sidebar pt-1 [contain:layout_style]',
+        'flex h-full w-[300px] shrink-0 select-none flex-col overflow-hidden rounded-lg border border-sidebar-border bg-sidebar [contain:layout_style]',
         !drawer && 'fx-mac-sidebar',
       )}
     >
+      <div
+        {...drag}
+        className={cn(
+          'flex h-13 shrink-0 items-center gap-0.5 py-3 pr-2 pl-3',
+          !drawer && platform.chrome === 'mac-overlay' && 'pl-[72px]',
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => navigate({ kind: 'home' })}
+          aria-label={t('app.name')}
+          className="mr-auto -ml-1 flex items-center rounded-md px-1 py-1 transition-colors hover:text-brand"
+        >
+          <Brand />
+        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={onNewNote}
+              aria-label={t('sidebar.newNote')}
+            >
+              <SquarePen />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {t('sidebar.newNote')}
+            {newNoteKeys ? (
+              <Kbd className="border-transparent bg-primary-foreground/15 text-primary-foreground">
+                {newNoteKeys}
+              </Kbd>
+            ) : null}
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={toggleSidebar}
+              aria-label={t('sidebar.collapse')}
+            >
+              <PanelLeftClose />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {t('sidebar.collapse')}
+            {sidebarKeys ? (
+              <Kbd className="border-transparent bg-primary-foreground/15 text-primary-foreground">
+                {sidebarKeys}
+              </Kbd>
+            ) : null}
+          </TooltipContent>
+        </Tooltip>
+      </div>
       <div className="px-2">
         <button
           type="button"

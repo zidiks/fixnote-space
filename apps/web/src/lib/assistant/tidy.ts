@@ -17,12 +17,19 @@ import { type LlmUnavailable, llm, offlineText, useLlm } from './llm'
 interface TidyState {
   pending: number
   running: boolean
+  /** Number of notes being inspected during an active scan. */
+  scanningCount: number | null
   error: string | null
 }
 
-export const useTidy = create<TidyState>()(() => ({ pending: 0, running: false, error: null }))
+export const useTidy = create<TidyState>()(() => ({
+  pending: 0,
+  running: false,
+  scanningCount: null,
+  error: null,
+}))
 
-const LAST_RUN = 'tidy.lastRun'
+export const TIDY_LAST_RUN = 'tidy.lastRun'
 const EVERY = 3 * 24 * 3600 * 1000
 
 export const tidyLabels = (): TidyLabels => ({
@@ -84,13 +91,17 @@ export const tidyUnavailableText = (reason: LlmUnavailable) =>
   reason === 'signed-out' ? i18n.t('tidy.signIn') : i18n.t(`aiProvider.unavailable.${reason}`)
 
 /** The "Find suggestions" button. */
-export async function runTidy(tidy: Tidy, kv: { set(key: string, value: string): Promise<void> }) {
+export async function runTidy(
+  tidy: Tidy,
+  kv: { set(key: string, value: string): Promise<void> },
+  noteCount?: number,
+) {
   if (useTidy.getState().running) return
-  useTidy.setState({ running: true, error: null })
+  useTidy.setState({ running: true, error: null, scanningCount: noteCount ?? null })
   try {
     const result = await findSuggestions(tidy)
     if (typeof result === 'string') useTidy.setState({ error: tidyUnavailableText(result) })
-    else await kv.set(LAST_RUN, String(Date.now()))
+    else await kv.set(TIDY_LAST_RUN, String(Date.now()))
   } catch (err) {
     useTidy.setState({
       error:
@@ -99,7 +110,7 @@ export async function runTidy(tidy: Tidy, kv: { set(key: string, value: string):
         i18n.t('tidy.error', { message: err instanceof Error ? err.message : String(err) }),
     })
   } finally {
-    useTidy.setState({ running: false })
+    useTidy.setState({ running: false, scanningCount: null })
   }
 }
 
@@ -109,19 +120,19 @@ export async function maybeRunScheduled(
   kv: { get(key: string): Promise<string | null>; set(key: string, value: string): Promise<void> },
 ) {
   await refreshTidyCount(tidy)
-  const last = Number((await kv.get(LAST_RUN)) ?? 0)
+  const last = Number((await kv.get(TIDY_LAST_RUN)) ?? 0)
   if (Date.now() - last < EVERY || useTidy.getState().running) return
   const candidates = await tidy.candidates({ limit: 40 })
   if (candidates.notes.filter((n) => n.noFolder).length < 3) return
-  useTidy.setState({ running: true })
+  useTidy.setState({ running: true, scanningCount: candidates.notes.length })
   try {
     const result = await findSuggestions(tidy)
     // No model now (offline, signed out): the next launch tries again.
-    if (typeof result !== 'string') await kv.set(LAST_RUN, String(Date.now()))
+    if (typeof result !== 'string') await kv.set(TIDY_LAST_RUN, String(Date.now()))
   } catch {
     // Next launch tries again.
   } finally {
-    useTidy.setState({ running: false })
+    useTidy.setState({ running: false, scanningCount: null })
   }
 }
 
@@ -132,8 +143,12 @@ interface AcceptDeps {
   refresh: () => Promise<void>
 }
 
-/** Applies suggestions and offers Undo (which goes through the audit log). */
-export async function acceptWithUndo(list: TidySuggestion[], deps: AcceptDeps) {
+/** Applies suggestions and offers Undo (which goes through the audit log). Returns created action ids. */
+export async function acceptWithUndo(
+  list: TidySuggestion[],
+  deps: AcceptDeps,
+  opts: { toastText?: string; silentToast?: boolean } = {},
+): Promise<string[]> {
   const actions: string[] = []
   for (const s of list) {
     const id = await deps.tidy.accept(s, providerLabel(), tidyLabels())
@@ -141,21 +156,24 @@ export async function acceptWithUndo(list: TidySuggestion[], deps: AcceptDeps) {
   }
   await deps.refresh()
   await refreshTidyCount(deps.tidy)
-  if (!actions.length) return
-  toast(i18n.t('tidy.applied'), {
-    action: {
-      label: i18n.t('tidy.undo'),
-      onClick: async () => {
-        let blocked = false
-        for (const id of [...actions].reverse()) {
-          const res = await deps.audit.undo(id)
-          if (!res.ok && res.reason === 'changed') blocked = true
-        }
-        await deps.refresh()
-        if (blocked) toast(i18n.t('audit.changed'))
+  if (!actions.length) return actions
+  if (!opts.silentToast) {
+    toast(opts.toastText ?? i18n.t('tidy.applied'), {
+      action: {
+        label: i18n.t('tidy.undo'),
+        onClick: async () => {
+          let blocked = false
+          for (const id of [...actions].reverse()) {
+            const res = await deps.audit.undo(id)
+            if (!res.ok && res.reason === 'changed') blocked = true
+          }
+          await deps.refresh()
+          if (blocked) toast(i18n.t('audit.changed'))
+        },
       },
-    },
-  })
+    })
+  }
+  return actions
 }
 
 const suggestedThisSession = new Set<string>()
