@@ -380,6 +380,15 @@ describe('MCP answers', () => {
     expect(c.names).toEqual(['claude-ai'])
     const list = await answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, c)
     expect(list).toEqual({ jsonrpc: '2.0', id: 2, result: { tools: remoteToolList() } })
+    const readOnlyList = await answer(
+      { jsonrpc: '2.0', id: 22, method: 'tools/list' },
+      { ...c, access: () => 'read' },
+    )
+    expect(readOnlyList).toEqual({
+      jsonrpc: '2.0',
+      id: 22,
+      result: { tools: remoteToolList('read') },
+    })
     const called = await answer(
       { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_note', arguments: {} } },
       c,

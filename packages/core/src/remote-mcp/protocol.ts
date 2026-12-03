@@ -5,9 +5,11 @@
  * See docs/remote-mcp.md.
  */
 import { noteToolSpec, type ToolParameters } from '../agent/tool-specs'
+import { type McpAccess, mcpAllows } from '../mcp'
 import { WRITING_STYLE_SHORT } from '../writing'
 
 export * from './connect'
+export type { McpAccess }
 
 /** WebSocket subprotocol of the device connection. */
 export const RELAY_PROTOCOL = 'fixnote.relay.v1'
@@ -70,6 +72,8 @@ export interface DeviceState {
   syncedAt: number | null
   /** Remote access is on here. A device that says otherwise is never sent a call. */
   serving: boolean
+  /** Current MCP access level on this device; lets the relay hide disallowed tools from tools/list. */
+  access?: McpAccess
 }
 
 /** Device → relay right after connecting, and again when its state changes (`state`). */
@@ -140,12 +144,17 @@ export function parseFromDevice(text: string): FromDevice | null {
   const m = parse(text)
   if (!m) return null
   if (m.type === 'hello' || m.type === 'state') {
+    const access =
+      m.access === 'off' || m.access === 'read' || m.access === 'write' || m.access === 'full'
+        ? m.access
+        : undefined
     return {
       type: m.type,
       device: String(m.device ?? '').slice(0, 80),
       kind: m.kind === 'desktop' ? 'desktop' : 'web',
       syncedAt: typeof m.syncedAt === 'number' && Number.isFinite(m.syncedAt) ? m.syncedAt : null,
       serving: m.serving === true,
+      ...(access ? { access } : {}),
     }
   }
   if (m.type === 'scope') return { type: 'scope', scope: parseScope(m.scope) }
@@ -241,10 +250,14 @@ const REPLACES: readonly RemoteToolName[] = ['edit_note', 'update_note']
 /**
  * The tools of the remote server: those of the local one minus deleting and renaming, `daily_note`
  * only reading (so reading it never asks for a confirmation in the AI app; append_to_note adds to
- * it). The changes are listed always; the device refuses them while its access level is reading.
+ * it). When `access` is known, tools above that access level are omitted to save context tokens;
+ * the device still enforces its own access level on every call.
  */
-export function remoteToolList(): McpToolDescription[] {
-  return REMOTE_TOOLS.map((name) => {
+export function remoteToolList(access?: McpAccess): McpToolDescription[] {
+  const names = access
+    ? REMOTE_TOOLS.filter((name) => mcpAllows(access, noteToolSpec(name).level))
+    : REMOTE_TOOLS
+  return names.map((name) => {
     const spec = noteToolSpec(name)
     let { description, parameters } = spec
     if (name === 'daily_note') {

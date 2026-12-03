@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { useDb } from '../../lib/db'
 import { kvStore } from '../../lib/kv'
 import { usePlatform } from '../../lib/platform'
+import { remoteAccessChanged } from '../../lib/remote-mcp/bridge'
 import { McpScopePicker } from './McpScopePicker'
 
 const ACCESS: readonly McpAccess[] = ['off', 'read', 'write', 'full']
@@ -38,6 +39,7 @@ export function McpSection() {
 
   const setAccess = async (value: McpAccess) => {
     await kv.set(MCP_ACCESS_KEY, value)
+    remoteAccessChanged(value)
     await qc.invalidateQueries({ queryKey: KEY })
   }
   const connect = async (client: 'claude' | 'cursor' | 'codex') => {

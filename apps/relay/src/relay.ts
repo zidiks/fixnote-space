@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import {
   isReadCall,
+  type McpAccess,
   PING,
   PONG,
   parseScope,
@@ -47,6 +48,7 @@ export class UserRelay extends DurableObject<RelayEnv> {
   private readonly limiter = new RateLimiter(MCP_RATE_LIMIT, MCP_RATE_WINDOW_MS)
   private readonly hub = new Hub(() => this.ctx.getWebSockets().map((ws) => this.wrap(ws)), {
     onScope: (scope) => this.setScope(scope),
+    onAccess: (access) => this.setAccess(access),
   })
 
   constructor(ctx: DurableObjectState, env: RelayEnv) {
@@ -218,6 +220,25 @@ export class UserRelay extends DurableObject<RelayEnv> {
     } else {
       this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'scope'")
     }
+  }
+
+  /** Access level for filtering `tools/list`: online top device first, else last saved value. */
+  access(): McpAccess | undefined {
+    const live = this.hub.access()
+    if (live) return live
+    const row = this.ctx.storage.sql
+      .exec<{ value: string }>("SELECT value FROM settings WHERE key = 'access'")
+      .toArray()[0]
+    const v = row?.value
+    return v === 'off' || v === 'read' || v === 'write' || v === 'full' ? v : undefined
+  }
+
+  private setAccess(access: McpAccess) {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO settings (key, value) VALUES ('access', ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE settings.value <> excluded.value`,
+      access,
+    )
   }
 
   /** For the app's settings: connected apps and the devices online now. */

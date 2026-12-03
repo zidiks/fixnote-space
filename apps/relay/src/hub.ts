@@ -4,6 +4,7 @@ import {
   DEVICE_TIMEOUT_MESSAGE,
   type DeviceState,
   FIRST_TRY_MS,
+  type McpAccess,
   NO_DEVICE_MESSAGE,
   parseFromDevice,
   RELAY_CLOSE,
@@ -111,6 +112,8 @@ export class Hub {
       now?: () => number
       /** A device changed what remote apps may see (kept for the account). */
       onScope?: (scope: RemoteScope) => void
+      /** A serving device reported its MCP access level (kept for tools/list filtering). */
+      onAccess?: (access: McpAccess) => void
     } = {},
   ) {}
 
@@ -138,6 +141,11 @@ export class Hub {
 
   devices(): DeviceInfo[] {
     return this.liveSockets().map((s) => s.info())
+  }
+
+  /** Access level reported by the top-ranked serving device, if known. */
+  access(): McpAccess | undefined {
+    return rankDevices(this.liveSockets())[0]?.info().access
   }
 
   async call(
@@ -206,6 +214,7 @@ export class Hub {
     if (message.type === 'hello' || message.type === 'state') {
       const { type: _type, ...state } = message
       socket.setInfo({ ...socket.info(), ...state, activeAt: this.now() })
+      if (state.serving && state.access) this.opts.onAccess?.(state.access)
       return
     }
     if (message.type === 'scope') {

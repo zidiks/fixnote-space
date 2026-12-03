@@ -1,7 +1,10 @@
 import {
   type BridgeStatus,
   localRemoteScope,
+  MCP_ACCESS_KEY,
   MCP_REMOTE_KEY,
+  type McpAccess,
+  parseMcpAccess,
   type RemoteActivity,
   RemoteBridge,
   RemoteExecutor,
@@ -71,6 +74,8 @@ export function useRemoteEnabled(): boolean {
 let current: RemoteBridge | null = null
 /** A scope change waits here until this device is connected. */
 let scopeToSend = false
+/** Last known local MCP access level, included in `hello`/`state` for relay tools/list filtering. */
+let currentAccess: McpAccess = 'read'
 
 /**
  * The person changed which notes MCP apps may see here, or turned Remote access on: the relay
@@ -80,6 +85,12 @@ export async function remoteScopeChanged(driver: SqlDriver) {
   if ((await kvStore(driver).get(MCP_REMOTE_KEY)) !== '1') return
   if (current?.status === 'online') current.setScope(await localRemoteScope(driver))
   else scopeToSend = true
+}
+
+/** The person changed MCP access level (off/read/write/full): notify the relay to update tools/list. */
+export function remoteAccessChanged(access: McpAccess) {
+  currentAccess = access
+  if (current?.status === 'online') current.stateChanged()
 }
 
 const deviceLabel = () => {
@@ -146,10 +157,22 @@ export function useRemoteBridge() {
         kind: platform.kind === 'desktop' ? 'desktop' : 'web',
         syncedAt: useAccount.getState().sync.lastSyncedAt,
         serving: true,
+        access: currentAccess,
       }),
       ...(api.connect ? { connect: api.connect } : {}),
       onStatus: (status) => {
         useRemoteMcp.setState({ status })
+        if (status === 'online') {
+          void kvStore(driver)
+            .get(MCP_ACCESS_KEY)
+            .then((v) => {
+              const next = parseMcpAccess(v)
+              if (next !== currentAccess) {
+                currentAccess = next
+                bridge.stateChanged()
+              }
+            })
+        }
         if (status === 'online' && scopeToSend) {
           scopeToSend = false
           void localRemoteScope(driver).then((scope) => bridge.setScope(scope))

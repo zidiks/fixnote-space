@@ -120,6 +120,7 @@ export function Sidebar({
         navigate({ kind: 'note', id: n.id })
       },
     })
+  const macOverlay = !drawer && platform.chrome === 'mac-overlay'
   return (
     <aside
       className={cn(
@@ -130,18 +131,20 @@ export function Sidebar({
       <div
         {...drag}
         className={cn(
-          'flex h-13 shrink-0 items-center gap-0.5 py-3 pr-2 pl-3',
-          !drawer && platform.chrome === 'mac-overlay' && 'pl-[72px]',
+          'flex shrink-0 items-center gap-0.5 pr-2',
+          macOverlay ? 'h-9 justify-end pl-[76px]' : 'h-13 py-3 pl-3',
         )}
       >
-        <button
-          type="button"
-          onClick={() => navigate({ kind: 'home' })}
-          aria-label={t('app.name')}
-          className="mr-auto -ml-1 flex items-center rounded-md px-1 py-1 transition-colors hover:text-brand"
-        >
-          <Brand />
-        </button>
+        {!macOverlay ? (
+          <button
+            type="button"
+            onClick={() => navigate({ kind: 'home' })}
+            aria-label={t('app.name')}
+            className="mr-auto -ml-1 flex items-center rounded-md px-1 py-1 transition-colors hover:text-brand"
+          >
+            <Brand />
+          </button>
+        ) : null}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

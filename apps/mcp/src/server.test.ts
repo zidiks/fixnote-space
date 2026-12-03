@@ -18,15 +18,30 @@ it('serves the notes tools over MCP', async () => {
   const client = new Client({ name: 'Test client', version: '1.0.0' })
   await client.connect(clientSide)
 
-  const { tools } = await client.listTools()
-  expect(tools.map((t) => t.name).sort()).toEqual([
+  // Default access is read-only: only read tools are listed.
+  const { tools: readTools } = await client.listTools()
+  expect(readTools.map((t) => t.name).sort()).toEqual([
+    'daily_note',
+    'get_attachment',
+    'get_note',
+    'get_skill',
+    'list_folders',
+    'list_recent',
+    'list_skills',
+    'search_notes',
+  ])
+  const denied = await client.callTool({ name: 'create_note', arguments: { content: 'x' } })
+  expect(denied.isError).toBe(true)
+
+  // Write access exposes write tools, still hiding delete tools.
+  await db.execute("INSERT INTO kv (key, value) VALUES ('mcp.access', 'write')")
+  const { tools: writeTools } = await client.listTools()
+  expect(writeTools.map((t) => t.name).sort()).toEqual([
     'append_to_note',
     'attach_file',
     'create_folder',
     'create_note',
     'daily_note',
-    'delete_folder',
-    'delete_note',
     'edit_note',
     'get_attachment',
     'get_note',
@@ -40,9 +55,14 @@ it('serves the notes tools over MCP', async () => {
     'search_notes',
     'update_note',
   ])
-  const denied = await client.callTool({ name: 'create_note', arguments: { content: 'x' } })
-  expect(denied.isError).toBe(true)
-  await db.execute("INSERT INTO kv (key, value) VALUES ('mcp.access', 'write')")
+
+  // Full access lists all 19 tools; off lists none.
+  await db.execute("UPDATE kv SET value = 'full' WHERE key = 'mcp.access'")
+  const { tools: fullTools } = await client.listTools()
+  expect(fullTools).toHaveLength(19)
+  await db.execute("UPDATE kv SET value = 'off' WHERE key = 'mcp.access'")
+  expect((await client.listTools()).tools).toEqual([])
+  await db.execute("UPDATE kv SET value = 'write' WHERE key = 'mcp.access'")
   const created = await client.callTool({
     name: 'create_note',
     arguments: { content: '# Встреча\n\nобсудить бота #work' },

@@ -30,6 +30,12 @@ describe('remote MCP protocol', () => {
     expect(replaces).toEqual(['edit_note', 'update_note'])
     const daily = tools.find((t) => t.name === 'daily_note')
     expect(Object.keys(daily?.inputSchema.properties ?? {})).toEqual(['date'])
+
+    // Filtering by access level hides disallowed tools from tools/list.
+    expect(remoteToolList('off')).toEqual([])
+    expect(remoteToolList('read').map((t) => t.name)).toEqual(reads)
+    expect(remoteToolList('write').map((t) => t.name)).toEqual([...REMOTE_TOOLS])
+    expect(remoteToolList('full').map((t) => t.name)).toEqual([...REMOTE_TOOLS])
   })
 
   it('parses only well-formed messages', () => {

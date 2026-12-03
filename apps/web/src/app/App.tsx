@@ -1,6 +1,6 @@
 import { parseConnectLink } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
-import { isApple, TooltipProvider } from '@fixnote/ui'
+import { cn, isApple, TooltipProvider } from '@fixnote/ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react'
 import { Toaster } from 'sonner'
@@ -349,7 +349,12 @@ function AppShell() {
   return (
     <div className="relative flex h-full bg-background">
       {sidebarOpen && !sidebarDrawer ? (
-        <div className="flex h-full shrink-0 py-3 pl-3">
+        <div
+          className={cn(
+            'flex h-full shrink-0',
+            platform.chrome === 'mac-overlay' ? 'py-2 pl-2' : 'py-3 pl-3',
+          )}
+        >
           <Sidebar onNewNote={newNote} />
         </div>
       ) : null}

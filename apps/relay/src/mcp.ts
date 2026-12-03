@@ -1,4 +1,9 @@
-import { negotiateProtocol, REMOTE_INSTRUCTIONS, remoteToolList } from '@fixnote/core/remote-mcp'
+import {
+  type McpAccess,
+  negotiateProtocol,
+  REMOTE_INSTRUCTIONS,
+  remoteToolList,
+} from '@fixnote/core/remote-mcp'
 import type { ToolAnswer } from './hub'
 
 export const SERVER_VERSION = '0.2.0'
@@ -73,6 +78,8 @@ export interface McpContext {
   call(tool: string, args: Record<string, unknown>): Promise<ToolAnswer>
   /** The client said who it is (`initialize`): its name shows in the app and in Fixnote's log. */
   hello(name: string): Promise<void>
+  /** Current MCP access level for filtering `tools/list` (omitted → full remote tool list). */
+  access?(): Promise<McpAccess | undefined> | McpAccess | undefined
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -128,8 +135,10 @@ export async function answer(message: unknown, ctx: McpContext): Promise<JsonRpc
     }
     case 'ping':
       return { jsonrpc: '2.0', id, result: {} }
-    case 'tools/list':
-      return { jsonrpc: '2.0', id, result: { tools: remoteToolList() } }
+    case 'tools/list': {
+      const access = await ctx.access?.()
+      return { jsonrpc: '2.0', id, result: { tools: remoteToolList(access) } }
+    }
     case 'tools/call': {
       if (typeof params.name !== 'string') return fail(id, -32602, 'Missing tool name')
       const args = isRecord(params.arguments) ? params.arguments : {}

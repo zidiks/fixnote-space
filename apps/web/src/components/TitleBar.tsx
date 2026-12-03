@@ -168,7 +168,7 @@ export function TitleBar({ onNewNote }: { onNewNote: () => void }) {
           {...drag}
           className={cn(
             'flex shrink-0 items-center gap-0.5 pr-1 pl-3',
-            platform.chrome === 'mac-overlay' && 'pl-[78px]',
+            platform.chrome === 'mac-overlay' && 'pl-[84px]',
           )}
         >
           <button

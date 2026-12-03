@@ -1,7 +1,9 @@
 import {
   type BlobStore,
+  mcpAllows,
   noteToolSpec,
   type SqlDriver,
+  type ToolLevel,
   WRITING_STYLE,
   WRITING_STYLE_SHORT,
 } from '@fixnote/core'
@@ -10,8 +12,10 @@ import {
   ErrorCode,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
+  ListToolsRequestSchema,
   McpError,
   ReadResourceRequestSchema,
+  type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { NotesTools, type ToolContent } from './tools'
@@ -63,8 +67,38 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     }
   }
 
-  server.registerTool(
+  const toolEntries: Array<{ level: ToolLevel; tool: Tool }> = []
+  const register = <S extends z.ZodRawShape>(
+    name: string,
+    level: ToolLevel,
+    config: {
+      title: string
+      description: string
+      inputSchema: S
+      annotations?: Tool['annotations']
+    },
+    cb: (args: z.infer<z.ZodObject<S>>) => Promise<{
+      content: ToolContent[]
+      isError?: boolean
+    }>,
+  ) => {
+    const schema = z.toJSONSchema(z.object(config.inputSchema)) as Tool['inputSchema']
+    toolEntries.push({
+      level,
+      tool: {
+        name,
+        title: config.title,
+        description: config.description,
+        inputSchema: schema,
+        ...(config.annotations ? { annotations: config.annotations } : {}),
+      },
+    })
+    server.registerTool(name, config, cb as never)
+  }
+
+  register(
     'search_notes',
+    'read',
     {
       title: 'Search notes',
       description: noteToolSpec('search_notes').description,
@@ -80,8 +114,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ query, limit, folder }) => run(() => tools.search(query, limit, folder)),
   )
-  server.registerTool(
+  register(
     'get_note',
+    'read',
     {
       title: 'Get a note',
       description: `${noteToolSpec('get_note').description} Attachments are listed with ids for get_attachment.`,
@@ -90,8 +125,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ id }) => run(() => tools.get(id)),
   )
-  server.registerTool(
+  register(
     'list_recent',
+    'read',
     {
       title: 'Recent notes',
       description: noteToolSpec('list_recent').description,
@@ -106,8 +142,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ limit, folder }) => run(() => tools.recent(limit, folder)),
   )
-  server.registerTool(
+  register(
     'list_folders',
+    'read',
     {
       title: 'Folders',
       description: noteToolSpec('list_folders').description,
@@ -116,8 +153,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     () => run(() => tools.folders()),
   )
-  server.registerTool(
+  register(
     'create_note',
+    'write',
     {
       title: 'Create a note',
       description: noteToolSpec('create_note').description,
@@ -128,8 +166,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ content, folder }) => run(() => tools.create(content, folder)),
   )
-  server.registerTool(
+  register(
     'append_to_note',
+    'write',
     {
       title: 'Append to a note',
       description: noteToolSpec('append_to_note').description,
@@ -137,8 +176,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ id, content }) => run(() => tools.append(id, content)),
   )
-  server.registerTool(
+  register(
     'edit_note',
+    'write',
     {
       title: 'Edit part of a note',
       description: noteToolSpec('edit_note').description,
@@ -150,8 +190,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ id, find, replace }) => run(() => tools.edit(id, find, replace)),
   )
-  server.registerTool(
+  register(
     'update_note',
+    'write',
     {
       title: 'Rewrite a note',
       description: noteToolSpec('update_note').description,
@@ -159,8 +200,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ id, content }) => run(() => tools.update(id, content)),
   )
-  server.registerTool(
+  register(
     'get_attachment',
+    'read',
     {
       title: 'Open an image or file',
       description:
@@ -170,8 +212,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ id }) => run(() => tools.getAttachment(id)),
   )
-  server.registerTool(
+  register(
     'attach_file',
+    'write',
     {
       title: 'Attach a file to a note',
       description:
@@ -186,8 +229,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ note, path, data, name, mime }) => run(() => tools.attach(note, { path, data, name, mime })),
   )
-  server.registerTool(
+  register(
     'move_note',
+    'write',
     {
       title: 'Move a note',
       description: noteToolSpec('move_note').description,
@@ -198,8 +242,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ id, folder }) => run(() => tools.move(id, folder ?? null)),
   )
-  server.registerTool(
+  register(
     'delete_note',
+    'full',
     {
       title: 'Delete a note',
       description: noteToolSpec('delete_note').description,
@@ -208,8 +253,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ id }) => run(() => tools.remove(id)),
   )
-  server.registerTool(
+  register(
     'create_folder',
+    'write',
     {
       title: 'Create a folder',
       description: noteToolSpec('create_folder').description,
@@ -220,8 +266,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ name, parent }) => run(() => tools.createFolder(name, parent)),
   )
-  server.registerTool(
+  register(
     'rename_folder',
+    'write',
     {
       title: 'Rename a folder',
       description: noteToolSpec('rename_folder').description,
@@ -232,8 +279,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ folder, name }) => run(() => tools.renameFolder(folder, name)),
   )
-  server.registerTool(
+  register(
     'delete_folder',
+    'full',
     {
       title: 'Delete a folder',
       description: noteToolSpec('delete_folder').description,
@@ -242,8 +290,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ folder }) => run(() => tools.deleteFolder(folder)),
   )
-  server.registerTool(
+  register(
     'daily_note',
+    'read',
     {
       title: 'Daily note',
       description: noteToolSpec('daily_note').description,
@@ -254,8 +303,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ date, append }) => run(() => tools.daily(date, append)),
   )
-  server.registerTool(
+  register(
     'list_skills',
+    'read',
     {
       title: 'List Agent Skills',
       description: noteToolSpec('list_skills').description,
@@ -266,8 +316,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ folder }) => run(() => tools.listSkills(folder)),
   )
-  server.registerTool(
+  register(
     'get_skill',
+    'read',
     {
       title: 'Get an Agent Skill',
       description: noteToolSpec('get_skill').description,
@@ -276,8 +327,9 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ slug }) => run(() => tools.getSkill(slug)),
   )
-  server.registerTool(
+  register(
     'propose_skill_edit',
+    'write',
     {
       title: 'Propose a skill edit (Outbox)',
       description: noteToolSpec('propose_skill_edit').description,
@@ -289,6 +341,15 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     },
     ({ slug, content, reason }) => run(() => tools.proposeSkillEdit(slug, content, reason)),
   )
+
+  // Dynamically hide tools above the user's current `mcp.access` level (e.g. read-only omits
+  // write/delete schemas to cut startup context tokens in half). Every call still checks the gate.
+  server.server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const access = await tools.access()
+    return {
+      tools: toolEntries.filter((entry) => mcpAllows(access, entry.level)).map((e) => e.tool),
+    }
+  })
 
   // SEP-2640 (`io.modelcontextprotocol/skills`): skills/list, skills/get, and resources/read.
   server.server.setRequestHandler(SkillsListRequestSchema, async () => {

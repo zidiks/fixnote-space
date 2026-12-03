@@ -132,6 +132,7 @@ async function mcp(req: Request, env: Env): Promise<Response> {
   }
   const out = await answerBody(body, {
     hello: (name) => relay.hello(clientId, name),
+    access: () => relay.access(),
     call: async (tool, args) =>
       caller.pro
         ? relay.call(clientId, tool, args, isDemo(env, caller.userId) ? caller.userId : null)
