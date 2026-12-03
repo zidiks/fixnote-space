@@ -46,7 +46,7 @@ function loadTokenizer(): Tokenizer {
         cl100k = null
       }
       return {
-        name: 'gpt-tokenizer (o200k_base: GPT-4o / GPT-5 / Codex)',
+        name: 'gpt-tokenizer (OpenAI o200k_base BPE)',
         exact: true,
         count: (text) => o200k.encode(text).length,
         ...(cl100k ? { countCl100k: (text: string) => cl100k.encode(text).length } : {}),

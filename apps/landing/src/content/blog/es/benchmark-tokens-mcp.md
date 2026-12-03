@@ -8,7 +8,7 @@ translationKey: mcp-token-benchmark
 author: vladimir
 faq:
   - q: '¿Cuántos tokens consume Fixnote MCP al iniciar una sesión?'
-    a: 'Medido el 3 de diciembre de 2026 con o200k_base (GPT-4o, GPT-5, Codex): 1.190 tokens en Local MCP en modo solo lectura por defecto (8 herramientas), 2.278 en escritura (17 herramientas), 1.152 en Remote MCP en solo lectura (7 herramientas) y 1.969 en Remote escritura (14 herramientas).'
+    a: 'Medido el 3 de diciembre de 2026 con el tokenizador BPE o200k_base de OpenAI: 1.190 tokens en Local MCP en modo solo lectura por defecto (8 herramientas), 2.278 en escritura (17 herramientas), 1.152 en Remote MCP en solo lectura (7 herramientas) y 1.969 en Remote escritura (14 herramientas).'
   - q: '¿Fixnote MCP sigue ahorrando tokens cuando hay caché de prompts?'
     a: 'Sí, a partir de un proyecto con notas o varias instrucciones. En nuestra simulación semanal de 10 sesiones y 60 turnos con 90% de descuento en caché y relación de precio entrada:salida 1:4, Local MCP redujo el coste con caché en un 22,7% en escritura, un 33,3% en solo lectura y hasta un 41,0% en un espacio de trabajo con 15 skills.'
   - q: '¿Cuándo cuesta MÁS tokens usar un servidor MCP que copiar y pegar?'
@@ -17,7 +17,7 @@ faq:
     a: 'Fixnote filtra tools/list según tu nivel de acceso actual, devuelve Markdown limpio en lugar de JSON anidado de bloques, entrega fragmentos relevantes en la búsqueda, edita párrafos exactos con edit_note, carga Agent Skills bajo demanda e incluye el texto OCR local dentro de get_note.'
 ---
 
-Cuando ves afirmaciones como «hasta un 91% menos de tokens» en páginas de servidores MCP, conviene comprobar qué pasa en una semana real de trabajo con un agente. El 3 de diciembre de 2026 ejecutamos dos benchmarks sintéticos reproducibles contra los servidores Local y Remote MCP de Fixnote usando el tokenizador BPE `o200k_base` (GPT-4o, GPT-5 y Codex).
+Cuando ves afirmaciones como «hasta un 91% menos de tokens» en páginas de servidores MCP, conviene comprobar qué pasa en una semana real de trabajo con un agente. El 3 de diciembre de 2026 ejecutamos dos benchmarks sintéticos reproducibles contra los servidores Local y Remote MCP de Fixnote usando el tokenizador BPE `o200k_base` de OpenAI.
 
 La respuesta corta: en una semana realista de 10 sesiones (60 turnos) con un 90% de descuento por caché de prompts, Fixnote MCP reduce el contexto bruto de entrada entre un **27% y un 52%** y el coste ajustado con caché entre un **23% y un 41%** en un proyecto activo. En un proyecto pequeño o con una sola nota corta, copiar y pegar sigue siendo más barato.
 

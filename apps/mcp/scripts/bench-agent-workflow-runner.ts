@@ -34,7 +34,7 @@ function loadTokenizer(): Tokenizer {
     try {
       const o200k = req(modPath) as GptTokenizerModule
       return {
-        name: 'gpt-tokenizer (o200k_base: GPT-4o / GPT-5 / Codex)',
+        name: 'gpt-tokenizer (OpenAI o200k_base BPE)',
         exact: true,
         count: (text) => o200k.encode(text).length,
       }
