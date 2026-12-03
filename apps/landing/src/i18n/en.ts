@@ -1323,7 +1323,8 @@ export const en = {
         text: [
           'There are no ads, analytics or trackers in the app. We do not sell data or share it for advertising.',
           'Cloudflare, which serves the fixnote.space website, counts visits without cookies (Cloudflare Web Analytics): which pages are read, the site people come from, their country and browser. It does not identify you, so it needs no consent. Clicks on Download are counted from the requests to our download links.',
-          'If you allow it in the banner, Google Analytics counts visits too and sets cookies for this. Without your consent it is not loaded. You can change your choice with "Cookies" at the bottom of any page. Your notes and anything you do in the app never reach either of them.',
+          'We also send cookieless, anonymous page-view and download-button events from fixnote.space through our own server to PostHog EU to measure site funnels. It sets no cookies, stores nothing in your browser, never forwards your IP address, and rotates the anonymous session hash every day.',
+          'If you allow it in the banner, Google Analytics counts visits too and sets cookies for this. Without your consent it is not loaded. You can change your choice with "Cookies" at the bottom of any page. Your notes and anything you do in the app never reach any of them.',
         ],
       },
       {

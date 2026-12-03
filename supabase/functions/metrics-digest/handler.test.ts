@@ -3,9 +3,7 @@ import {
   type Cohort,
   type DayStats,
   type DigestDeps,
-  downloadTotals,
   formatDigest,
-  growth,
   HELP,
   handle,
   reportDay,
@@ -60,20 +58,18 @@ const MONDAY = Date.UTC(2026, 10, 16, 6)
 
 function deps(over: Partial<DigestDeps> = {}) {
   const sent: string[] = []
+  const photos: { bytes: number; caption: string }[] = []
   const claimed = new Set<string>()
-  const saved: [string, Record<string, number>][] = []
   const d: DigestDeps = {
     now: TUESDAY,
     claim: async (day) => {
-      if (claimed.has(day)) return null
+      if (claimed.has(day)) return false
       claimed.add(day)
-      return { windows: 100, mac: 10, macUpdates: 0, updateChecks: 500 }
+      return true
     },
     release: async (day) => void claimed.delete(day),
-    saveTotals: async (day, totals) => void saved.push([day, totals]),
     day: async () => stats,
     cohorts: async () => [cohort],
-    downloads: async () => ({ windows: 119, mac: 14, macUpdates: 2, updateChecks: 557 }),
     site: async () => ({
       visits: 412,
       pageviews: 980,
@@ -84,13 +80,22 @@ function deps(over: Partial<DigestDeps> = {}) {
       countries: [['United States', 120]],
       downloads: { windows: 19, 'mac-arm': 3, 'mac-intel': 1 },
     }),
-    lastTotals: async () => ({ windows: 110, mac: 12, macUpdates: 1, updateChecks: 540 }),
+    series: async () => [
+      { day: '2026-11-15', signups: 6, active_day: 80 },
+      { day: '2026-11-16', signups: 9, active_day: 88 },
+    ],
+    siteSeries: async () => [
+      { day: '2026-11-15', visits: 350, downloads: 15 },
+      { day: '2026-11-16', visits: 412, downloads: 23 },
+    ],
+    renderChart: async () => new Uint8Array([137, 80, 78, 71]),
     send: async (text) => void sent.push(text),
+    sendPhoto: async (photo, caption) => void photos.push({ bytes: photo.length, caption }),
     chatId: '493608410',
     webhookSecret: 'hook-secret',
     ...over,
   }
-  return { d, sent, claimed, saved }
+  return { d, sent, photos, claimed }
 }
 
 const message = (text: string, chat: number | string = 493608410, secret = 'hook-secret') =>
@@ -100,40 +105,39 @@ const message = (text: string, chat: number | string = 493608410, secret = 'hook
     body: JSON.stringify({ update_id: 1, message: { chat: { id: chat }, text } }),
   })
 
-Deno.test('a command sends a report and leaves the daily one alone', async () => {
-  const { d, sent, claimed, saved } = deps()
+Deno.test('a command sends a photo report and leaves the daily one alone', async () => {
+  const { d, photos, claimed } = deps()
   assertEquals((await handle(message('/today'), d)).status, 200)
   // 06:00 UTC on Tuesday is 09:00 in Minsk: today so far.
-  assertStringIncludes(sent[0] ?? '', '📊 Fixnote · вт, 17 ноября (до 09:00)')
-  assertStringIncludes(sent[0] ?? '', 'Скачивания (GitHub, с утреннего отчёта)')
-  assertStringIncludes(sent[0] ?? '', 'Windows 9 (с обновлениями) · Mac 2')
+  assertStringIncludes(photos[0]?.caption ?? '', '📊 Fixnote · вт, 17 ноября (до 09:00)')
+  assertStringIncludes(photos[0]?.caption ?? '', '23 скачать (5.6% · Win 19 / Mac 4)')
   assertEquals(claimed.size, 0)
-  assertEquals(saved, [])
 
   // The daily report still goes out afterwards.
   await handle(post(), d)
-  assertEquals(sent.length, 2)
-  assertStringIncludes(sent[1] ?? '', 'пн, 16 ноября')
+  assertEquals(photos.length, 2)
+  assertStringIncludes(photos[1]?.caption ?? '', 'пн, 16 ноября')
 })
 
-Deno.test('/yesterday, /week with cohorts, help for anything else', async () => {
-  const { d, sent } = deps()
+Deno.test('/yesterday, /week sends cohorts as a second message, help for anything else', async () => {
+  const { d, sent, photos } = deps()
   await handle(message('/yesterday@fixnote_metrics_bot'), d)
-  assertStringIncludes(sent[0] ?? '', '📊 Fixnote · пн, 16 ноября')
-  assertEquals(sent[0]?.includes('Недели регистрации'), false)
+  assertStringIncludes(photos[0]?.caption ?? '', '📊 Fixnote · пн, 16 ноября')
+  assertEquals(sent.length, 0)
   await handle(message('/week'), d)
-  assertStringIncludes(sent[1] ?? '', 'Недели регистрации')
+  assertEquals(photos.length, 2)
+  assertStringIncludes(sent[0] ?? '', 'Когорты по неделям')
   await handle(message('hello'), d)
-  assertEquals(sent[2], HELP)
+  assertEquals(sent[1], HELP)
 })
 
 Deno.test('commands only from the report chat, only with the webhook secret', async () => {
-  const { d, sent } = deps()
+  const { d, sent, photos } = deps()
   assertEquals((await handle(message('/today', 111), d)).status, 200)
   assertEquals((await handle(message('/today', 493608410, 'wrong'), d)).status, 403)
   const off = deps({ webhookSecret: null })
   assertEquals((await handle(message('/today'), off.d)).status, 403)
-  assertEquals(sent.length + off.sent.length, 0)
+  assertEquals(sent.length + photos.length + off.sent.length + off.photos.length, 0)
 })
 
 Deno.test('a command that fails says so and still answers Telegram with 200', async () => {
@@ -152,27 +156,33 @@ Deno.test('the report is about yesterday in Minsk', () => {
   assertEquals(reportDay(MONDAY), { day: '2026-11-15', monday: true })
 })
 
-Deno.test('sends the day once, with how much the downloads grew', async () => {
-  const { d, sent, saved } = deps()
+Deno.test('sends the day once with chart photo, skips duplicate', async () => {
+  const { d, photos } = deps()
   assertEquals((await handle(post(), d)).status, 200)
-  assertEquals(sent.length, 1)
-  assertStringIncludes(sent[0] ?? '', '📊 Fixnote · пн, 16 ноября')
-  assertStringIncludes(sent[0] ?? '', 'Windows 19 (с обновлениями) · Mac 4 · обновления Mac 2')
-  assertStringIncludes(sent[0] ?? '', 'проверок обновлений 57')
-  assertStringIncludes(sent[0] ?? '', 'визиты 412 · просмотры 980')
-  assertStringIncludes(sent[0] ?? '', 'откуда: напрямую 200, x.com 40')
-  assertStringIncludes(sent[0] ?? '', 'страны: United States 120')
-  assertStringIncludes(sent[0] ?? '', '«Скачать»: Windows 19 · Mac 4 (Apple 3, Intel 1)')
-  assertEquals(saved, [['2026-11-16', { windows: 119, mac: 14, macUpdates: 2, updateChecks: 557 }]])
+  assertEquals(photos.length, 1)
+  assertStringIncludes(photos[0]?.caption ?? '', '📊 Fixnote · пн, 16 ноября')
+  assertStringIncludes(
+    photos[0]?.caption ?? '',
+    '🌐 Сайт: 412 визитов → 23 скачать (5.6% · Win 19 / Mac 4)',
+  )
+  assertStringIncludes(photos[0]?.caption ?? '', 'топ: напрямую 200, x.com 40')
 
   assertEquals(await (await handle(post(), d)).json(), { skipped: true })
-  assertEquals(sent.length, 1)
+  assertEquals(photos.length, 1)
 })
 
-Deno.test('cohorts only on Mondays', async () => {
+Deno.test('falls back to text when chart rendering fails', async () => {
+  const { d, sent, photos } = deps({ renderChart: async () => null })
+  assertEquals((await handle(post(), d)).status, 200)
+  assertEquals(photos.length, 0)
+  assertEquals(sent.length, 1)
+  assertStringIncludes(sent[0] ?? '', '👤 Продукт: +9 акк (1 204)')
+})
+
+Deno.test('cohorts only on Mondays (separate message)', async () => {
   const tuesday = deps()
   await handle(post(), tuesday.d)
-  assertEquals(tuesday.sent[0]?.includes('Недели регистрации'), false)
+  assertEquals(tuesday.sent.length, 0)
 
   const empty = { ...cohort, week: '2026-11-02', signups: 0, trial: 0, paid: 0, retention: [] }
   const monday = deps({ now: MONDAY, cohorts: async () => [cohort, empty] })
@@ -180,36 +190,33 @@ Deno.test('cohorts only on Mondays', async () => {
   // A week nobody signed up in is left out.
   assertEquals(monday.sent[0]?.includes('02.11'), false)
   assertStringIncludes(monday.sent[0] ?? '', '09.11: 40 → триал 18 (45%) → оплата 5 (13%)')
-  assertStringIncludes(monday.sent[0] ?? '', 'активны: 1-я 60%')
+  assertStringIncludes(monday.sent[0] ?? '', 'retention: W1 60%')
 })
 
-Deno.test('leaves out a source that failed or is not set up', async () => {
-  const { d, sent } = deps({
-    downloads: async () => {
-      throw new Error('GitHub 403')
-    },
+Deno.test('leaves out site block when Cloudflare failed or is not set up', async () => {
+  const { d, photos } = deps({
     site: async () => {
       throw new Error('Cloudflare 401')
     },
+    siteSeries: async () => [],
   })
   assertEquals((await handle(post(), d)).status, 200)
-  assertEquals(sent[0]?.includes('Скачивания'), false)
-  assertEquals(sent[0]?.includes('Сайт'), false)
-  assertStringIncludes(sent[0] ?? '', 'новых 9 · всего 1 204')
+  assertEquals(photos[0]?.caption.includes('Сайт'), false)
+  assertStringIncludes(photos[0]?.caption ?? '', '👤 Продукт: +9 акк (1 204)')
 })
 
 Deno.test('a message that did not go out can be sent again', async () => {
   let fail = true
-  const { d, sent } = deps({
-    send: async (text) => {
+  const { d, photos } = deps({
+    sendPhoto: async (photo, caption) => {
       if (fail) throw new Error('Telegram 502')
-      sent.push(text)
+      photos.push({ bytes: photo.length, caption })
     },
   })
   assertEquals((await handle(post(), d)).status, 500)
   fail = false
   assertEquals((await handle(post(), d)).status, 200)
-  assertEquals(sent.length, 1)
+  assertEquals(photos.length, 1)
 })
 
 Deno.test('does nothing without the bot, and only on POST', async () => {
@@ -219,29 +226,10 @@ Deno.test('does nothing without the bot, and only on POST', async () => {
   assertEquals((await handle(get, deps().d)).status, 405)
 })
 
-Deno.test('formats the day without names, only counts', () => {
-  const text = formatDigest('2026-11-16', stats, null, null, null)
-  assertStringIncludes(text, 'активны за день 88 · за 7 дней 146 (+6% к прошлым 7)')
-  assertStringIncludes(text, 'триалов +4 · сейчас в триале 12 · Pro сейчас 37')
-  assertStringIncludes(text, 'платежи: картой 2 (15.98 USD) · Suby 1')
-  assertStringIncludes(text, 'запросов 1 240 (hard 138) · у 54 аккаунтов')
-  assertStringIncludes(text, 'подключили: Telegram +2 (30), Discord 0 (0), расширение 0 (4)')
-})
-
-Deno.test('sorts GitHub assets by platform; growth needs an earlier report', () => {
-  const totals = downloadTotals([
-    { name: 'FixNote-Windows-x64-setup.exe', download_count: 40 },
-    { name: 'FixNote-Windows-x64-en-US.msi', download_count: 1 },
-    { name: 'FixNote-macOS-arm64.dmg', download_count: 3 },
-    { name: 'FixNote-macOS-arm64.app.tar.gz', download_count: 2 },
-    { name: 'latest.json', download_count: 19 },
-  ])
-  assertEquals(totals, { windows: 41, mac: 3, macUpdates: 2, updateChecks: 19 })
-  assertEquals(growth(totals, {}), null)
-  assertEquals(growth(totals, { windows: 40 }), {
-    windows: 1,
-    mac: 0,
-    macUpdates: 0,
-    updateChecks: 0,
-  })
+Deno.test('formats the day compactly without names, only counts', () => {
+  const text = formatDigest('2026-11-16', stats, null, null)
+  assertStringIncludes(text, '👤 Продукт: +9 акк (1 204) · DAU 88 · WAU 146 (+6%)')
+  assertStringIncludes(text, '⭐ Pro: 37 · триал 12 (+4) · оплат 2+1 · отмен 0')
+  assertStringIncludes(text, 'выручка: 15.98 USD (2) · Suby 1')
+  assertStringIncludes(text, 'заметки +312 · AI 1 240 (54 акк)')
 })

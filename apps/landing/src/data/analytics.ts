@@ -15,6 +15,8 @@
  */
 export const CLOUDFLARE_BEACON: string | null = '484ff12e866c4d4b83a289e17d55290d'
 export const GA4_ID: string | null = 'G-D3V577XS4T'
+/** Cookieless 1 KB PostHog EU proxy on POST /e (apps/landing/worker.ts). No cookies, no PII. */
+export const POSTHOG_BEACON = true
 
 /** Analytics that need consent: the banner shows only then. */
 export const ANALYTICS = GA4_ID !== null

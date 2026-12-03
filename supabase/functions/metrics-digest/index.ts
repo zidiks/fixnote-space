@@ -1,12 +1,13 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { renderChartPng } from './chart.ts'
 import {
   type Cohort,
   type DayStats,
   type DigestDeps,
-  downloadTotals,
   handle,
+  type ProductSeriesPoint,
+  type SiteSeriesPoint,
   type SiteStats,
-  type Totals,
 } from './handler.ts'
 
 // Service role: the counts cover every account (security definer functions in *_metrics.sql).
@@ -22,29 +23,6 @@ const rpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => 
   const { data, error } = await db.rpc(fn, args)
   if (error) throw new Error(`${fn}: ${error.message}`)
   return data as T
-}
-
-async function downloads(): Promise<Totals | null> {
-  const repo = env('GITHUB_REPO') ?? 'zidiks/fixnote-space'
-  const token = env('GITHUB_TOKEN')
-  const assets: { name: string; download_count: number }[] = []
-  for (let page = 1; page <= 10; page++) {
-    const res = await fetch(
-      `https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'User-Agent': 'fixnote-metrics',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-      },
-    )
-    if (!res.ok) throw new Error(`GitHub ${res.status}`)
-    const releases = (await res.json()) as { assets: { name: string; download_count: number }[] }[]
-    for (const r of releases) assets.push(...r.assets)
-    if (releases.length < 100) break
-  }
-  return downloadTotals(assets)
 }
 
 // The site's numbers from Cloudflare's GraphQL Analytics API. The token needs only
@@ -89,14 +67,57 @@ const VISITS = `query ($account: string!, $site: string!, $from: Time!, $to: Tim
   } }
 }`
 
-const DOWNLOADS = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
+const DOWNLOADS_WITH_REFERER = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
   viewer { zones(filter: { zoneTag: $zone }) {
     httpRequestsAdaptiveGroups(limit: 10, filter: {
-      datetime_geq: $from, datetime_lt: $to, clientRequestHTTPHost: $host,
+      datetime_geq: $from, datetime_lt: $to,
+      requestSource: "eyeball",
+      clientRequestHTTPMethodName: "GET",
+      edgeResponseStatus: 302,
+      clientRequestHTTPHost: $host,
+      clientRefererHost: $host,
       clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
     }) { count dimensions { clientRequestPath } }
   } }
 }`
+
+// Fallback for Cloudflare plans where filtering by clientRefererHost is unavailable.
+const DOWNLOADS_BASIC = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
+  viewer { zones(filter: { zoneTag: $zone }) {
+    httpRequestsAdaptiveGroups(limit: 10, filter: {
+      datetime_geq: $from, datetime_lt: $to,
+      requestSource: "eyeball",
+      clientRequestHTTPMethodName: "GET",
+      edgeResponseStatus: 302,
+      clientRequestHTTPHost: $host,
+      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
+    }) { count dimensions { clientRequestPath } }
+  } }
+}`
+
+interface DownloadsResponse {
+  viewer: {
+    zones: {
+      httpRequestsAdaptiveGroups: {
+        count: number
+        dimensions: { clientRequestPath: string }
+      }[]
+    }[]
+  }
+}
+
+async function siteDownloads(range: { from: string; to: string }): Promise<DownloadsResponse> {
+  const vars = { zone: cf.zone, host: cf.host, ...range }
+  try {
+    return await cloudflare<DownloadsResponse>(DOWNLOADS_WITH_REFERER, vars)
+  } catch (err) {
+    console.warn(
+      'DOWNLOADS_WITH_REFERER failed, falling back to basic filter',
+      err instanceof Error ? err.message : String(err),
+    )
+    return await cloudflare<DownloadsResponse>(DOWNLOADS_BASIC, vars)
+  }
+}
 
 interface VisitRow {
   count?: number
@@ -120,18 +141,7 @@ async function site(day: string): Promise<SiteStats | null> {
           }
         }>(VISITS, { account: cf.account, site: cf.site, ...range })
       : Promise.reject(new Error('no Web Analytics site')),
-    cf.zone
-      ? cloudflare<{
-          viewer: {
-            zones: {
-              httpRequestsAdaptiveGroups: {
-                count: number
-                dimensions: { clientRequestPath: string }
-              }[]
-            }[]
-          }
-        }>(DOWNLOADS, { zone: cf.zone, host: cf.host, ...range })
-      : Promise.reject(new Error('no zone')),
+    cf.zone ? siteDownloads(range) : Promise.reject(new Error('no zone')),
   ])
   if (visits.status === 'rejected' && clicks.status === 'rejected') {
     throw new Error(`site: ${String(visits.reason)}; ${String(clicks.reason)}`)
@@ -157,6 +167,120 @@ async function site(day: string): Promise<SiteStats | null> {
   }
 }
 
+const VISITS_SERIES = `query ($account: string!, $site: string!, $from: Time!, $to: Time!) {
+  viewer { accounts(filter: { accountTag: $account }) {
+    rumPageloadEventsAdaptiveGroups(limit: 400, orderBy: [datetimeHour_ASC],
+      filter: { siteTag: $site, datetime_geq: $from, datetime_lt: $to }) {
+      sum { visits } dimensions { datetimeHour }
+    }
+  } }
+}`
+
+const DOWNLOADS_SERIES_WITH_REFERER = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
+  viewer { zones(filter: { zoneTag: $zone }) {
+    httpRequestsAdaptiveGroups(limit: 400, orderBy: [datetimeHour_ASC], filter: {
+      datetime_geq: $from, datetime_lt: $to,
+      requestSource: "eyeball",
+      clientRequestHTTPMethodName: "GET",
+      edgeResponseStatus: 302,
+      clientRequestHTTPHost: $host,
+      clientRefererHost: $host,
+      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
+    }) { count dimensions { datetimeHour } }
+  } }
+}`
+
+const DOWNLOADS_SERIES_BASIC = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
+  viewer { zones(filter: { zoneTag: $zone }) {
+    httpRequestsAdaptiveGroups(limit: 400, orderBy: [datetimeHour_ASC], filter: {
+      datetime_geq: $from, datetime_lt: $to,
+      requestSource: "eyeball",
+      clientRequestHTTPMethodName: "GET",
+      edgeResponseStatus: 302,
+      clientRequestHTTPHost: $host,
+      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
+    }) { count dimensions { datetimeHour } }
+  } }
+}`
+
+const MINSK_OFFSET_MS = 3 * 3600_000
+const toMinskDay = (iso: string) =>
+  new Date(new Date(iso).getTime() + MINSK_OFFSET_MS).toISOString().slice(0, 10)
+
+async function siteSeries(day: string, days: number): Promise<SiteSeriesPoint[]> {
+  if (!cf.token) return []
+  const end = new Date(`${day}T00:00:00+03:00`)
+  const start = new Date(end.getTime() - (days - 1) * 86_400_000)
+  const range = {
+    from: start.toISOString(),
+    to: new Date(end.getTime() + 86_400_000).toISOString(),
+  }
+
+  const downloadSeries = async () => {
+    const vars = { zone: cf.zone, host: cf.host, ...range }
+    type Res = {
+      viewer: {
+        zones: {
+          httpRequestsAdaptiveGroups: { count: number; dimensions: { datetimeHour: string } }[]
+        }[]
+      }
+    }
+    try {
+      return await cloudflare<Res>(DOWNLOADS_SERIES_WITH_REFERER, vars)
+    } catch {
+      return await cloudflare<Res>(DOWNLOADS_SERIES_BASIC, vars)
+    }
+  }
+
+  const [visitsRes, clicksRes] = await Promise.allSettled([
+    cf.account && cf.site
+      ? cloudflare<{
+          viewer: {
+            accounts: {
+              rumPageloadEventsAdaptiveGroups: {
+                sum: { visits: number }
+                dimensions: { datetimeHour: string }
+              }[]
+            }[]
+          }
+        }>(VISITS_SERIES, { account: cf.account, site: cf.site, ...range })
+      : Promise.reject(new Error('no Web Analytics site')),
+    cf.zone ? downloadSeries() : Promise.reject(new Error('no zone')),
+  ])
+
+  const hasVisits = visitsRes.status === 'fulfilled'
+  const hasClicks = clicksRes.status === 'fulfilled'
+  if (!hasVisits && !hasClicks) return []
+
+  const visitsMap = new Map<string, number>()
+  if (hasVisits) {
+    for (const row of visitsRes.value.viewer.accounts[0]?.rumPageloadEventsAdaptiveGroups ?? []) {
+      const d = toMinskDay(row.dimensions.datetimeHour)
+      visitsMap.set(d, (visitsMap.get(d) ?? 0) + row.sum.visits)
+    }
+  }
+  const clicksMap = new Map<string, number>()
+  if (hasClicks) {
+    for (const row of clicksRes.value.viewer.zones[0]?.httpRequestsAdaptiveGroups ?? []) {
+      const d = toMinskDay(row.dimensions.datetimeHour)
+      clicksMap.set(d, (clicksMap.get(d) ?? 0) + row.count)
+    }
+  }
+
+  const out: SiteSeriesPoint[] = []
+  for (let i = 0; i < days; i++) {
+    const d = new Date(start.getTime() + i * 86_400_000 + MINSK_OFFSET_MS)
+      .toISOString()
+      .slice(0, 10)
+    out.push({
+      day: d,
+      visits: hasVisits ? (visitsMap.get(d) ?? 0) : null,
+      downloads: hasClicks ? (clicksMap.get(d) ?? 0) : null,
+    })
+  }
+  return out
+}
+
 const botToken = env('METRICS_BOT_TOKEN')
 const chatId = env('METRICS_CHAT_ID')
 
@@ -169,20 +293,34 @@ async function send(text: string) {
   if (!res.ok) throw new Error(`Telegram ${res.status}`)
 }
 
+async function sendPhoto(photo: Uint8Array, caption: string) {
+  const form = new FormData()
+  form.set('chat_id', chatId ?? '')
+  form.set('caption', caption)
+  form.set('photo', new Blob([photo], { type: 'image/png' }), 'fixnote-metrics.png')
+  const res = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+    method: 'POST',
+    body: form,
+  })
+  if (!res.ok) throw new Error(`Telegram photo ${res.status}`)
+}
+
 Deno.serve((req) => {
   const deps: DigestDeps = {
     now: Date.now(),
-    claim: (day) => rpc<Totals | null>('metrics_claim', { p_day: day }),
+    claim: async (day) => (await rpc<unknown>('metrics_claim', { p_day: day })) !== null,
     async release(day) {
       await db.from('metrics_runs').delete().eq('day', day)
     },
-    saveTotals: (day, totals) => rpc('metrics_save_totals', { p_day: day, p_totals: totals }),
     day: (day) => rpc<DayStats>('metrics_day', { p_day: day }),
     cohorts: (day) => rpc<Cohort[]>('metrics_cohorts', { p_day: day }),
-    downloads,
+    series: (day, days) =>
+      rpc<ProductSeriesPoint[]>('metrics_series', { p_day: day, p_days: days }),
     site,
-    lastTotals: () => rpc<Totals>('metrics_last_totals', {}),
+    siteSeries,
+    renderChart: renderChartPng,
     send: botToken && chatId ? send : null,
+    sendPhoto: botToken && chatId ? sendPhoto : null,
     chatId,
     webhookSecret: env('METRICS_WEBHOOK_SECRET'),
   }

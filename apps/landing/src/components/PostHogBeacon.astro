@@ -1,0 +1,65 @@
+---
+import { POSTHOG_BEACON } from '../data/analytics'
+
+/**
+ * Lightweight (<1 KB) cookieless PostHog EU beacon for funnels on fixnote.space.
+ * Sends $pageview and key CTA/download events to same-origin POST /e (worker.ts),
+ * which hashes a daily anonymous distinct_id and forwards to PostHog EU without cookies or PII.
+ */
+---
+
+{
+  POSTHOG_BEACON && (
+    <script is:inline>
+      ;(() => {
+        const send = (event, properties) => {
+          const body = JSON.stringify({ event, properties })
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon('/e', new Blob([body], { type: 'text/plain' }))
+          } else {
+            fetch('/e', { method: 'POST', body, keepalive: true }).catch(() => {})
+          }
+        }
+        const q = new URLSearchParams(location.search)
+        const base = {
+          $current_url: location.href,
+          $pathname: location.pathname,
+          lang: document.documentElement.lang || 'en',
+        }
+        for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+          const v = q.get(k)
+          if (v) base[k] = v
+        }
+        let refDomain = ''
+        if (document.referrer) {
+          try {
+            refDomain = new URL(document.referrer).hostname
+          } catch {}
+        }
+        send('$pageview', {
+          ...base,
+          $referrer: document.referrer || '$direct',
+          $referring_domain: refDomain || '$direct',
+          $screen_width: screen.width,
+          $screen_height: screen.height,
+        })
+        document.addEventListener('click', (e) => {
+          const a = e.target instanceof Element ? e.target.closest('a[href]') : null
+          if (!a) return
+          const href = a.getAttribute('href') || ''
+          const dl = href.match(/^\/download\/(windows|mac-arm|mac-intel)$/)
+          if (dl) {
+            send('download_click', { ...base, platform: dl[1], cta_id: a.id || '' })
+          } else if (/^(\/(es|ru))?\/download\/(#.*)?$/.test(href)) {
+            send('download_page_click', { ...base, cta_id: a.id || '' })
+          } else if (a.href.startsWith('https://app.fixnote.space')) {
+            send('open_web_app', { ...base, cta_id: a.id || '' })
+          }
+        })
+        document.getElementById('plans-yearly')?.addEventListener('change', (e) => {
+          send('pricing_toggle', { ...base, plan: e.target.checked ? 'yearly' : 'monthly' })
+        })
+      })()
+    </script>
+  )
+}

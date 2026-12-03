@@ -4,6 +4,7 @@ import Consent from '../components/Consent.astro'
 import ConsentScript from '../components/ConsentScript.astro'
 import Header from '../components/Header.astro'
 import HomeFooter from '../components/HomeFooter.astro'
+import PostHogBeacon from '../components/PostHogBeacon.astro'
 import { ANALYTICS, CLOUDFLARE_BEACON } from '../data/analytics'
 import {
   type AlternateLang,
@@ -163,6 +164,7 @@ const graph = [
         </>
       )
     }
+    <PostHogBeacon />
     <script is:inline>
       // Blocks below the first screen fade in as they arrive.
       ;(() => {
