@@ -61,9 +61,4 @@ We ran the same 60-turn week across four workspace sizes to see where MCP pays o
 
 The same holds for a single short 200-word note in a one-turn chat: pasting it manually takes **178 tokens**, while waking Local MCP, searching, and reading takes **2,748 tokens**.
 
-## Honest limits of Fixnote today
-
-- **Local MCP search is keyword-based today.** Fixnote's built-in assistant runs hybrid semantic + full-text search, while the local `fixnote-mcp` binary currently uses SQLite FTS5 with stemming and transliteration. Local vector search for `apps/mcp` is on our roadmap.
-- **No native mobile app yet.** Phones use Fixnote in the browser; Local MCP is free on Windows and macOS without an account, and Remote MCP (`mcp.fixnote.space`) is part of Pro with end-to-end decryption on your own device.
-
 Connect [Fixnote's MCP server](/features/mcp/) for free on desktop in read-only mode on a single folder, or follow the setup guide for [Claude, ChatGPT, Cursor and Codex](/blog/mcp-server-for-notes/).

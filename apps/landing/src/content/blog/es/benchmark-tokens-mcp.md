@@ -59,9 +59,4 @@ Fixnote mantiene el arranque ligero filtrando `tools/list` según tu nivel de ac
 
 En un chat de un turno sobre una nota corta de 200 palabras ocurre lo mismo: pegarla a mano cuesta **178 tokens**, frente a **2.748 tokens** pasando por Local MCP.
 
-## Límites actuales
-
-- **La búsqueda de Local MCP hoy es por palabras clave.** El asistente integrado combina búsqueda semántica y texto completo, mientras que el binario local `fixnote-mcp` usa SQLite FTS5 con lematización y transliteración; el índice vectorial local para `apps/mcp` está en nuestra hoja de ruta.
-- **Aún no hay app nativa móvil.** En teléfonos se abre en el navegador; Local MCP es gratis en Windows y macOS sin cuenta, y Remote MCP (`mcp.fixnote.space`) va incluido en Pro con descifrado en tu propio dispositivo.
-
 Prueba el [servidor MCP de Fixnote](/es/features/mcp/) gratis en escritorio en modo solo lectura sobre una carpeta, o sigue la guía para [conectar tus notas a Claude, ChatGPT, Cursor y Codex](/es/blog/servidor-mcp-para-notas/).
