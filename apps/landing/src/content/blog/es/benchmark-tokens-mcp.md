@@ -1,43 +1,43 @@
 ---
-title: 'Por qué el «91% menos de tokens» de Notion MCP engaña — y cuánto ahorra MCP de verdad'
-metaTitle: 'Notion MCP «91% menos tokens» vs ahorro real semanal | Fixnote'
-description: 'El 91% de Notion compara contra su propio JSON antiguo. Medimos 60 turnos reales sin Fixnote frente a Fixnote MCP: 23-41% menos coste con caché y hasta 52% menos contexto.'
+title: 'Cómo ahorrar hasta un 41% en tokens de IA con un servidor MCP de notas'
+metaTitle: 'Cómo ahorrar hasta un 41% en tokens de IA con MCP | Fixnote'
+description: 'Cuatro hábitos diarios disparan tu gasto de tokens en Codex, Cursor, Claude y ChatGPT. Benchmark semanal de 60 turnos (90% caché): Fixnote MCP ahorra 23-41% en coste y hasta 52% en contexto.'
 date: 2026-12-03
 updated: 2026-12-03
 translationKey: mcp-token-benchmark
 author: vladimir
 faq:
-  - q: '¿De dónde sale el «hasta un 91% menos de tokens» de Notion MCP?'
-    a: 'La API REST antigua de Notion y los primeros conectores OpenAPI devolvían cada párrafo envuelto en JSON de bloques con IDs, fechas y metadatos. Pasar a Markdown reduce una lectura aislada en ~85-91%, pero eso mide una mejora frente a la propia API vieja de Notion, no frente a trabajar sin MCP.'
-  - q: '¿Cuánto ahorra Fixnote MCP frente a trabajar con un agente sin Fixnote?'
+  - q: '¿Cuánto ahorra de verdad un servidor MCP de notas en tokens de IA?'
     a: 'Medido el 3 de diciembre de 2026 con el tokenizador BPE o200k_base de OpenAI en una semana de 10 sesiones (60 turnos, 90% de descuento en caché, relación entrada:salida 1:4): entre un 22,7% y un 41,0% menos de coste con caché y entre un 27,3% y un 52,1% menos de contexto bruto en proyectos activos.'
+  - q: '¿Qué hábitos gastan más tokens cuando trabajas sin un MCP de notas?'
+    a: 'Cuatro hábitos: reescribir planes largos en lugar de parches puntuales (-97,8% tokens de salida con edit_note), enviar capturas a visión en lugar de OCR local (-85,8% a -89,7%), llevar todos los skills en un AGENTS.md fijo (-77,2%) y pegar carpetas o hilos de ChatGPT en cada chat nuevo (-59,7% desde el primer turno).'
   - q: '¿Cuándo cuesta MÁS usar Fixnote MCP que trabajar sin él?'
     a: 'En un proyecto diminuto con un AGENTS.md de 400 tokens y casi sin notas (+33,7% de coste semanal con caché), o en una consulta única sobre una nota corta de 200 palabras (178 tokens pegados a mano frente a 2.748 con Local MCP).'
   - q: '¿Cuántos tokens consume Fixnote MCP al arrancar una sesión?'
     a: '1.190 tokens en Local MCP en modo solo lectura por defecto (8 herramientas), 2.278 en escritura local (17 herramientas), 1.152 en Remote MCP en solo lectura (7 herramientas) y 1.969 en escritura remota (14 herramientas).'
 ---
 
-La página de Notion MCP promete «hasta un 91% menos de tokens». La cifra impresiona hasta que miras contra qué compara: **contra la propia API antigua de bloques JSON de Notion**, donde cada párrafo viene envuelto en IDs, fechas y metadatos. Pasar de JSON inflado a Markdown ahorra un 85–91% en una sola lectura, pero eso solo demuestra lo pesada que era su API vieja.
+Si usas Codex, Cursor, Claude o ChatGPT a diario, la mayor parte de tu factura de tokens no viene del código ni de las preguntas. Viene del contexto repetido: archivos `AGENTS.md` enormes en cada chat, pegar decisiones viejas o hilos de ChatGPT en sesiones nuevas, reescribir planes largos por un solo cambio y subir capturas de pantalla a modelos de visión.
 
-Quien trabaja hoy con Codex, Cursor, Claude o ChatGPT sin un MCP de notas no pega JSON crudo de Notion en el chat. Guarda reglas en `AGENTS.md`, pega notas o transcripciones en cada chat nuevo, reescribe planes largos y sube capturas de pantalla a modelos de visión.
+El 3 de diciembre de 2026 ejecutamos un benchmark semanal reproducible de 60 turnos (tokenizador BPE `o200k_base` de OpenAI, 90% de descuento en caché y relación de precio entrada:salida 1:4) comparando trabajar sin Fixnote frente a usar Fixnote MCP. En proyectos activos y de equipo, Fixnote MCP reduce **el coste con caché entre un 23% y un 41%** y **el contexto bruto entre un 27% y un 52%**.
 
-El 3 de diciembre de 2026 ejecutamos un benchmark reproducible de 60 turnos semanales (tokenizador BPE `o200k_base` de OpenAI, 90% de descuento por caché y precio entrada:salida 1:4) comparando **trabajar sin Fixnote frente a trabajar con Fixnote MCP**. El ahorro real en proyectos activos: **entre un 23% y un 41% menos de coste con caché** y **entre un 27% y un 52% menos de contexto bruto**.
+## Cuatro hábitos que queman tokens y cómo recortarlos
 
-## 1. Por qué el «91% menos de tokens» no refleja una semana real
+| Hábito diario sin Fixnote | Qué hace Fixnote MCP en su lugar | Ahorro medido (`o200k_base`) |
+|---|---|---|
+| Reescribir un plan de 2.400 palabras para cambiar un párrafo | Parche exacto con `edit_note` (`find`/`replace`) | **98 vs 4.457 tokens de salida (-97,8% salida, -78,4% coste ponderado)** |
+| Subir capturas 1280×900 de errores o facturas a visión | OCR local (Tesseract) incluido dentro de `get_note` | **160 vs 1.127 OpenAI / 1.558 Claude (-85,8% / -89,7%)** |
+| Llevar los 8 skills del equipo en `AGENTS.md` en cada chat | Catálogo `list_skills` + 1 `get_skill` solo si hace falta | **966 vs 4.236 tokens (-77,2%)** |
+| Pegar una carpeta de 12 notas o un hilo de ChatGPT al empezar | Fragmentos exactos con `search_notes` (1.er turno con arranque) | **3.422 vs 8.492 tokens (-59,7%)** |
 
-Los benchmarks aislados de JSON frente a Markdown ocultan tres realidades de tu factura:
+1. **Deja de reescribir planes enteros.** Los tokens de salida suelen costar cuatro veces más que los de entrada. Editar un párrafo en una hoja de ruta de 2.400 palabras con `edit_note` gastó 98 tokens de salida en lugar de 4.457, bajando el coste ponderado de la edición un **78,4%**.
+2. **Deja de enviar capturas a visión si solo necesitas el texto.** Fixnote ejecuta OCR localmente en tu equipo e incluye el texto dentro de `get_note`. En una sesión de depuración con tres capturas, el contexto pico cayó un **44,4%** y el coste con caché un **35,8%**.
+3. **Deja de meter todas las reglas en `AGENTS.md`.** Con Fixnote Agent Skills, tu `AGENTS.md` ocupa una sola línea y el agente carga únicamente el skill que corresponde a la tarea.
+4. **Deja de copiar carpetas e hilos enteros de ChatGPT.** `search_notes` devuelve solo los fragmentos relevantes (~800–1.200 caracteres por nota). En el traspaso de ChatGPT a Codex, la entrada bruta bajó un **36,8%** y el coste con caché un **24,3%**.
 
-1. **Nadie pega bloques JSON en el chat.** Convertir una especificación de 1.600 palabras de JSON estilo Notion (27.636 tokens) a Markdown de Fixnote (4.275 tokens) da **-84,5%** (y **-97,0%** buscando fragmentos frente a ocho páginas JSON). Es una mejora de formato, no un ahorro frente a tu flujo real.
-2. **Todo servidor MCP cobra un coste de arranque.** Antes de tu primer mensaje, el modelo carga `tools/list` y las instrucciones. Los conectores OpenAPI clásicos gastan 12.000–21.000 tokens al inicio. Fixnote filtra `tools/list` según tu nivel de acceso (`solo lectura` por defecto): **1.190 tokens** en local (8 herramientas) y **1.152** en remoto (7 herramientas), o **2.278 / 1.969 tokens** con escritura activada.
-3. **La caché de prompts cambia el cálculo.** Las API modernas descuentan alrededor de un 90% en prefijos repetidos, mientras que los tokens de salida cuestan unas cuatro veces más que los de entrada.
+## Benchmark de una semana completa (60 turnos con 90% de caché)
 
-## 2. Ahorro real: agente sin Fixnote frente a agente con Fixnote MCP
-
-Simulamos una semana laboral de 10 sesiones (6 turnos cada una, 60 turnos en total): tres correcciones rápidas que no tocan notas, tres sesiones de producto/hoja de ruta, dos tareas con skills, una depuración con tres capturas y un traspaso de ChatGPT a Codex.
-
-**Sin Fixnote:** ocho instrucciones de equipo (~4.236 tokens) fijas en `AGENTS.md` en cada chat; decisiones y chats de ChatGPT pegados a mano; reescritura completa del plan al marcar tareas; tres capturas 1280×900 enviadas a visión.
-
-**Con Fixnote MCP:** una sola línea en `AGENTS.md` apuntando a `list_skills`; el agente recupera solo párrafos relevantes con `search_notes`, carga un skill bajo demanda con `get_skill`, edita líneas puntuales con `edit_note` y lee el OCR local integrado en `get_note`.
+Simulamos 10 sesiones semanales (6 turnos cada una, 60 turnos en total): tres correcciones rápidas que no tocan notas, tres sesiones de producto/hoja de ruta, dos tareas con skills, una depuración con tres capturas y un traspaso de ChatGPT a Codex.
 
 | Configuración semanal (10 sesiones / 60 turnos) | Entrada bruta | Entrada con caché | Salida | Coste (90% caché) | Ahorro frente a sin Fixnote |
 |---|---:|---:|---:|---:|---:|
@@ -46,20 +46,9 @@ Simulamos una semana laboral de 10 sesiones (6 turnos cada una, 60 turnos en tot
 | Con Fixnote Remote MCP (escritura, 14 herramientas) | 250.872 | 61.826 | 13.281 | 114.951 uds. | **-25,7%** (-32,3% contexto) |
 | Con Fixnote Local MCP (solo lectura, 8 herramientas) | 204.132 | 50.142 | 13.281 | 103.267 uds. | **-33,3%** (-44,9% contexto) |
 
-## 3. De dónde sale exactamente ese 23%–41% de ahorro
+Fixnote mantiene el arranque ligero filtrando `tools/list` según tu nivel de acceso (`solo lectura` por defecto): **1.190 tokens** en local (8 herramientas) y **1.152** en remoto (7 herramientas), o **2.278 / 1.969 tokens** con escritura activada.
 
-Cuatro hábitos diarios desperdician tokens cuando trabajas sin Fixnote MCP:
-
-| Hábito diario sin Fixnote | Qué hace Fixnote MCP en su lugar | Diferencia medida (`o200k_base`) |
-|---|---|---|
-| Reescribir un plan de 2.400 palabras para cambiar un párrafo | Parche exacto con `edit_note` (`find`/`replace`) | **98 vs 4.457 tokens de salida (-97,8% salida, -78,4% coste ponderado)** |
-| Enviar capturas 1280×900 de errores o facturas a visión | OCR local (Tesseract) incluido dentro de `get_note` | **160 vs 1.127 OpenAI / 1.558 Claude (-85,8% / -89,7%)** |
-| Llevar los 8 skills del equipo en `AGENTS.md` en cada chat | Catálogo `list_skills` + 1 `get_skill` solo si hace falta | **966 vs 4.236 tokens (-77,2%)** |
-| Pegar una carpeta de 12 notas o un hilo de ChatGPT al empezar | Fragmentos exactos con `search_notes` (1.er turno con arranque) | **3.422 vs 8.492 tokens (-59,7%)** |
-
-Solo en la sesión de depuración con tres capturas, el contexto pico cayó un **44,4%** y el coste con caché un **35,8%**. En el traspaso de ChatGPT a Codex, la entrada bruta bajó un **36,8%** y el coste con caché un **24,3%**.
-
-## 4. Cuándo Fixnote MCP NO ahorra (punto de equilibrio)
+## Cuándo Fixnote MCP NO ahorra (punto de equilibrio)
 
 | Perfil de proyecto | Contexto bruto | Coste con caché | Resultado |
 |---|---:|---:|---|
