@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024;
-const REPLY_TIMEOUT: Duration = Duration::from_millis(2500);
+const REPLY_TIMEOUT: Duration = Duration::from_millis(6000);
 
 #[derive(Clone, Serialize)]
 struct BridgeRequestEvent {
@@ -120,8 +120,8 @@ fn handle_client(
     pending: &Arc<Mutex<HashMap<String, mpsc::SyncSender<EmbedReply>>>>,
     seq: &AtomicU64,
 ) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(7)));
 
     let mut buf = vec![0u8; MAX_REQUEST_BYTES];
     let mut filled = 0usize;

@@ -4,7 +4,7 @@ import { type Embedder, Indexer, type SqlDriver } from '@fixnote/core'
 
 const DEFAULT_MODEL_ID = 'Xenova/multilingual-e5-small@q8'
 const BRIDGE_FILE = 'embed-bridge.json'
-const TIMEOUT_MS = 2000
+const TIMEOUT_MS = 6500
 
 interface BridgeInfo {
   port: number
