@@ -1,8 +1,15 @@
 import { WRITING_STYLE } from '@fixnote/core'
 import type { ChatMessage } from './client'
 
-/** Quick actions in the selection popover; `custom` carries the user's own instruction. */
-export type EditAction = 'rewrite' | 'shorten' | 'reformat' | 'fix' | 'structure' | 'custom'
+/** Quick actions in the selection popover; `custom` carries the user's own instruction, `translate` carries the target language. */
+export type EditAction =
+  | 'rewrite'
+  | 'shorten'
+  | 'reformat'
+  | 'fix'
+  | 'translate'
+  | 'structure'
+  | 'custom'
 
 export interface EditInput {
   action: EditAction
@@ -32,7 +39,7 @@ Rules:
 
 ${WRITING_STYLE}`
 
-const TASKS: Record<Exclude<EditAction, 'custom'>, string> = {
+const TASKS: Record<Exclude<EditAction, 'custom' | 'translate'>, string> = {
   rewrite: 'Rewrite the fragment so it reads clearly and naturally. Same meaning, similar length.',
   shorten: 'Make the fragment shorter: keep every point that matters, drop filler and repetition.',
   reformat:
@@ -46,7 +53,9 @@ export function buildEditMessages(input: EditInput): ChatMessage[] {
   const task =
     input.action === 'custom'
       ? `Do what the user asks with the fragment: ${input.instruction?.trim() || 'improve it'}`
-      : TASKS[input.action]
+      : input.action === 'translate'
+        ? `Translate the fragment into ${input.instruction?.trim() || 'English'}. Keep the original meaning, tone, Markdown formatting, links, code and #tags.`
+        : TASKS[input.action]
   const context = [
     input.noteTitle ? `Note title: ${input.noteTitle}` : '',
     input.before?.trim() ? `Text before (context):\n${input.before.trim().slice(-600)}` : '',

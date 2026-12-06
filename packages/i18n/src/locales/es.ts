@@ -182,6 +182,9 @@ const es: LocaleResource = {
     declined: 'Invitación rechazada',
     folderEdit: '{{from}} te invita a editar una carpeta',
     folderView: '{{from}} te invita a ver una carpeta',
+    invitesTitle: 'Invitaciones',
+    invitesEmpty: 'No hay invitaciones pendientes.',
+    invitesSignIn: 'Inicia sesión para ver y aceptar tu invitación.',
   },
 
   spotlight: {
@@ -407,6 +410,10 @@ const es: LocaleResource = {
     shorten: 'Acortar',
     reformat: 'Reformatear',
     fix: 'Corregir errores',
+    translate: 'Traducir a…',
+    translateSearch: 'Buscar o escribir un idioma…',
+    translateRecent: 'Recientes',
+    translateCustom: 'Traducir a «{{language}}»',
     structure: 'Ordenar la nota',
     newNote: 'Nueva nota con esto',
     delete: 'Eliminar',
@@ -1406,6 +1413,10 @@ const es: LocaleResource = {
     badEmail: 'Introduce un correo válido.',
     badCode: 'El código es incorrecto o ha caducado.',
     sendFailed: 'No se pudo enviar el código. Inténtalo en un minuto.',
+    sendCooldown: 'Espera {{time}} antes de pedir otro código.',
+    sendFrozen: 'Se enviaron demasiados códigos sin usar a este correo. Inténtalo más tarde.',
+    sendBlocked: 'No se pueden enviar códigos de acceso a este correo.',
+    sendBusy: 'Hay demasiadas solicitudes de acceso ahora mismo. Inténtalo en unos minutos.',
     newTitle: 'Tu frase de recuperación',
     newBody:
       'Estas 12 palabras son la única llave de tus notas. Anótalas y guárdalas sin conexión. No podemos recuperarlas.',

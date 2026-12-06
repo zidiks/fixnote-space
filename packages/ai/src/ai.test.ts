@@ -219,6 +219,18 @@ describe('edit prompts', () => {
     expect(user?.content).toContain('<<<\nмолоко, хлеб\n>>>')
   })
 
+  it('builds a translation prompt for the target language', async () => {
+    const { buildEditMessages, EDIT_MARKER } = await import('./edit')
+    const [system, user] = buildEditMessages({
+      action: 'translate',
+      instruction: 'Spanish',
+      text: 'Hello **world** #tag',
+    })
+    expect(system?.content).toContain(EDIT_MARKER)
+    expect(user?.content).toContain('Translate the fragment into Spanish.')
+    expect(user?.content).toContain('<<<\nHello **world** #tag\n>>>')
+  })
+
   it('strips a wrapping code fence and markers from the reply', async () => {
     const { cleanEditOutput } = await import('./edit')
     expect(cleanEditOutput('```markdown\n- a\n- b\n```')).toBe('- a\n- b')

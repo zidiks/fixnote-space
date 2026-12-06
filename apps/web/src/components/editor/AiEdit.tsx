@@ -19,9 +19,12 @@ import {
 import type { Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import {
+  ArrowLeft,
   ArrowUp,
   CheckCheck,
+  ChevronRight,
   FilePlus2,
+  Languages,
   LayoutList,
   MessageSquarePlus,
   Scissors,
@@ -30,7 +33,15 @@ import {
   Trash2,
   WandSparkles,
 } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
@@ -284,11 +295,13 @@ export function DiffView({ parts, className }: { parts: DiffPart[]; className?: 
 function ActionButton({
   icon: Icon,
   label,
+  trailing,
   onClick,
   danger,
 }: {
   icon: typeof Sparkles
   label: string
+  trailing?: ReactNode
   onClick: () => void
   danger?: boolean
 }) {
@@ -302,18 +315,269 @@ function ActionButton({
       )}
     >
       <Icon />
-      {label}
+      <span className="flex-1 truncate">{label}</span>
+      {trailing}
     </button>
+  )
+}
+
+interface TranslateLanguage {
+  /** Sent to the model as the target language name. */
+  name: string
+  /** Native label shown in the list. */
+  label: string
+  /** Multilingual aliases for quick filtering in EN / RU / ES. */
+  aliases: string
+}
+
+const TRANSLATE_LANGUAGES: readonly TranslateLanguage[] = [
+  { name: 'English', label: 'English', aliases: 'english английский англ inglés ingles en' },
+  { name: 'Russian', label: 'Русский', aliases: 'russian русский рус ruso ru' },
+  { name: 'Spanish', label: 'Español', aliases: 'spanish español espanol испанский исп es' },
+  { name: 'German', label: 'Deutsch', aliases: 'german deutsch немецкий нем alemán aleman de' },
+  {
+    name: 'French',
+    label: 'Français',
+    aliases: 'french français francais французский франц francés frances fr',
+  },
+  {
+    name: 'Portuguese',
+    label: 'Português',
+    aliases: 'portuguese português portugues португальский порт pt',
+  },
+  { name: 'Italian', label: 'Italiano', aliases: 'italian italiano итальянский итал it' },
+  {
+    name: 'Ukrainian',
+    label: 'Українська',
+    aliases: 'ukrainian українська украинский укр ucraniano uk ua',
+  },
+  { name: 'Chinese', label: '中文', aliases: 'chinese 中文 китайский кит chino zh' },
+  {
+    name: 'Japanese',
+    label: '日本語',
+    aliases: 'japanese 日本語 японский япон japonés japones ja jp',
+  },
+  { name: 'Korean', label: '한국어', aliases: 'korean 한국어 корейский кор coreano ko kr' },
+  { name: 'Polish', label: 'Polski', aliases: 'polish polski польский пол polaco pl' },
+  { name: 'Turkish', label: 'Türkçe', aliases: 'turkish türkçe turkce турецкий тур turco tr' },
+]
+
+const RECENT_LANGS_KEY = 'fixnote.ai-translate-recent'
+const MAX_RECENT_LANGS = 3
+
+function readRecentLanguages(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_LANGS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function rememberRecentLanguage(name: string) {
+  const trimmed = name.trim()
+  if (!trimmed) return
+  try {
+    const lower = trimmed.toLowerCase()
+    const next = [trimmed, ...readRecentLanguages().filter((x) => x.toLowerCase() !== lower)].slice(
+      0,
+      MAX_RECENT_LANGS,
+    )
+    localStorage.setItem(RECENT_LANGS_KEY, JSON.stringify(next))
+  } catch {
+    // Storage unavailable (private mode).
+  }
+}
+
+function languageLabel(name: string): string {
+  const found = TRANSLATE_LANGUAGES.find((l) => l.name.toLowerCase() === name.toLowerCase())
+  return found ? found.label : name
+}
+
+function TranslatePicker({
+  onBack,
+  onSelect,
+}: {
+  onBack: () => void
+  onSelect: (language: string) => void
+}) {
+  const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const [activeIndex, setActiveIndex] = useState(0)
+  const recent = useMemo(() => readRecentLanguages(), [])
+
+  const q = query.trim()
+  const lower = q.toLowerCase()
+
+  const { recentItems, mainItems, customOption } = useMemo(() => {
+    if (!lower) {
+      const recentSet = new Set(recent.map((r) => r.toLowerCase()))
+      return {
+        recentItems: recent.map((name) => ({ name, label: languageLabel(name) })),
+        mainItems: TRANSLATE_LANGUAGES.filter((l) => !recentSet.has(l.name.toLowerCase())).map(
+          (l) => ({ name: l.name, label: l.label }),
+        ),
+        customOption: null as { name: string; label: string } | null,
+      }
+    }
+    const matched = TRANSLATE_LANGUAGES.filter(
+      (l) =>
+        l.label.toLowerCase().includes(lower) ||
+        l.name.toLowerCase().includes(lower) ||
+        l.aliases.includes(lower),
+    ).map((l) => ({ name: l.name, label: l.label }))
+    const exactMatch = matched.some(
+      (m) => m.label.toLowerCase() === lower || m.name.toLowerCase() === lower,
+    )
+    return {
+      recentItems: [] as { name: string; label: string }[],
+      mainItems: matched,
+      customOption: exactMatch
+        ? null
+        : { name: q, label: t('ai.translateCustom', { language: q }) },
+    }
+  }, [lower, q, recent, t])
+
+  const allItems = useMemo(
+    () => [...recentItems, ...mainItems, ...(customOption ? [customOption] : [])],
+    [recentItems, mainItems, customOption],
+  )
+  const safeActiveIndex = Math.min(activeIndex, Math.max(0, allItems.length - 1))
+
+  const pick = (name: string) => {
+    const clean = name.trim()
+    if (!clean) return
+    rememberRecentLanguage(clean)
+    onSelect(clean)
+  }
+
+  return (
+    <div className="p-1.5">
+      <div className="flex items-center gap-1.5 rounded-lg px-1">
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          onClick={onBack}
+          aria-label={t('nav.back')}
+          className="shrink-0"
+        >
+          <ArrowLeft />
+        </Button>
+        <input
+          // biome-ignore lint/a11y/noAutofocus: opened on demand to filter or type a target language
+          autoFocus
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setActiveIndex(0)
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'ArrowDown' && allItems.length) {
+              e.preventDefault()
+              setActiveIndex((safeActiveIndex + 1) % allItems.length)
+            } else if (e.key === 'ArrowUp' && allItems.length) {
+              e.preventDefault()
+              setActiveIndex((safeActiveIndex - 1 + allItems.length) % allItems.length)
+            } else if (e.key === 'Enter') {
+              e.preventDefault()
+              const target = allItems[safeActiveIndex]?.name ?? q
+              if (target) pick(target)
+            }
+          }}
+          placeholder={t('ai.translateSearch')}
+          aria-label={t('ai.translateSearch')}
+          className="h-10 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        />
+        {q ? (
+          <Button
+            size="icon-xs"
+            variant="default"
+            onClick={() => pick(allItems[safeActiveIndex]?.name ?? q)}
+            aria-label={t('ai.translate')}
+          >
+            <ArrowUp />
+          </Button>
+        ) : null}
+      </div>
+      <div className="mt-1 max-h-60 overflow-y-auto border-t pt-1">
+        {recentItems.length ? (
+          <>
+            <p className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
+              {t('ai.translateRecent')}
+            </p>
+            {recentItems.map((item, idx) => (
+              <button
+                key={`recent:${item.name}`}
+                type="button"
+                onMouseEnter={() => setActiveIndex(idx)}
+                onClick={() => pick(item.name)}
+                className={cn(
+                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none',
+                  safeActiveIndex === idx
+                    ? 'bg-accent text-accent-foreground'
+                    : 'hover:bg-accent/60',
+                )}
+              >
+                <Languages className="size-4 text-muted-foreground" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            ))}
+            <div className="my-1 border-t" />
+          </>
+        ) : null}
+        {mainItems.map((item, i) => {
+          const idx = recentItems.length + i
+          return (
+            <button
+              key={item.name}
+              type="button"
+              onMouseEnter={() => setActiveIndex(idx)}
+              onClick={() => pick(item.name)}
+              className={cn(
+                'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none',
+                safeActiveIndex === idx ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
+              )}
+            >
+              <Languages className="size-4 text-muted-foreground" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          )
+        })}
+        {customOption ? (
+          <button
+            type="button"
+            onMouseEnter={() => setActiveIndex(recentItems.length + mainItems.length)}
+            onClick={() => pick(customOption.name)}
+            className={cn(
+              'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none',
+              safeActiveIndex === recentItems.length + mainItems.length
+                ? 'bg-accent text-accent-foreground'
+                : 'hover:bg-accent/60',
+            )}
+          >
+            <Languages className="size-4 text-brand" />
+            <span className="truncate">{customOption.label}</span>
+          </button>
+        ) : null}
+      </div>
+    </div>
   )
 }
 
 /** What the popover shows in each phase; shared by the selection popover and the note dialog. */
 function AiEditBody({
   ai,
+  pickingLang,
+  setPickingLang,
   onNewNote,
   onDelete,
 }: {
   ai: AiEdit
+  pickingLang: boolean
+  setPickingLang: (open: boolean) => void
   onNewNote: () => void
   onDelete: () => void
 }) {
@@ -326,10 +590,22 @@ function AiEditBody({
   const retry = () => (s.last ? void ai.run(s.last.action, s.last.instruction) : undefined)
 
   if (phase.kind === 'ask') {
+    if (pickingLang) {
+      return (
+        <TranslatePicker
+          onBack={() => setPickingLang(false)}
+          onSelect={(lang) => {
+            setPickingLang(false)
+            void ai.run('translate', lang)
+          }}
+        />
+      )
+    }
     const submit = () => {
       const text = instruction.trim()
       if (text) void ai.run('custom', text)
     }
+    const lastLang = readRecentLanguages()[0]
     return (
       <div className="p-1.5">
         <div className="flex items-center gap-2 rounded-lg px-2">
@@ -385,6 +661,17 @@ function AiEditBody({
             />
           ) : null}
           <ActionButton icon={SpellCheck} label={t('ai.fix')} onClick={() => void ai.run('fix')} />
+          <ActionButton
+            icon={Languages}
+            label={t('ai.translate')}
+            trailing={
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                {lastLang ? <span>{languageLabel(lastLang)}</span> : null}
+                <ChevronRight className="size-3.5" />
+              </span>
+            }
+            onClick={() => setPickingLang(true)}
+          />
         </div>
         {s.target === 'selection' ? (
           <div className="mt-1 border-t pt-1">
@@ -554,8 +841,16 @@ export function AiEditLayer({
   const invalidate = useInvalidateNotes()
   const navigate = useUi((s) => s.navigate)
   const s = ai.session
+  const [pickingLang, setPickingLang] = useState(false)
   const activeRef = useRef(false)
   activeRef.current = s !== null || hideBubble
+
+  // Esc and Mod+Enter work wherever focus is while the popover is open: after an action button
+  // disappears, focus falls back to the page.
+  const phaseKind = s?.phase.kind
+  useEffect(() => {
+    if (phaseKind !== 'ask') setPickingLang(false)
+  }, [phaseKind])
 
   const newNote = async () => {
     const content = s?.original.trim()
@@ -575,16 +870,14 @@ export function AiEditLayer({
     if (range) editor.chain().focus().deleteRange(range).run()
   }
 
-  // Esc and Mod+Enter work wherever focus is while the popover is open: after an action button
-  // disappears, focus falls back to the page.
-  const phaseKind = s?.phase.kind
   useEffect(() => {
     if (!phaseKind) return
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        if (phaseKind === 'running') ai.stop()
+        if (pickingLang) setPickingLang(false)
+        else if (phaseKind === 'running') ai.stop()
         else ai.close()
       } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && phaseKind === 'review') {
         e.preventDefault()
@@ -593,7 +886,7 @@ export function AiEditLayer({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [phaseKind, ai.stop, ai.close, ai.accept])
+  }, [phaseKind, pickingLang, ai.stop, ai.close, ai.accept])
 
   return (
     <>
@@ -638,7 +931,13 @@ export function AiEditLayer({
 
       {s?.target === 'selection' ? (
         <FloatingPanel editor={editor}>
-          <AiEditBody ai={ai} onNewNote={() => void newNote()} onDelete={deleteSelection} />
+          <AiEditBody
+            ai={ai}
+            pickingLang={pickingLang}
+            setPickingLang={setPickingLang}
+            onNewNote={() => void newNote()}
+            onDelete={deleteSelection}
+          />
         </FloatingPanel>
       ) : null}
 
@@ -646,7 +945,13 @@ export function AiEditLayer({
         <DialogContent className="max-w-2xl p-0" onEscapeKeyDown={(e) => e.preventDefault()}>
           <DialogTitle className="sr-only">{t('ai.title')}</DialogTitle>
           <DialogDescription className="sr-only">{t('ai.hint')}</DialogDescription>
-          <AiEditBody ai={ai} onNewNote={() => void newNote()} onDelete={deleteSelection} />
+          <AiEditBody
+            ai={ai}
+            pickingLang={pickingLang}
+            setPickingLang={setPickingLang}
+            onNewNote={() => void newNote()}
+            onDelete={deleteSelection}
+          />
         </DialogContent>
       </Dialog>
     </>

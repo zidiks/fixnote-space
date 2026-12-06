@@ -132,6 +132,7 @@ interface UiState {
   setWidth: (width: number) => void
   chatOpen: boolean
   spotlightOpen: boolean
+  invitesDialogOpen: boolean
   settings: SettingsSection | null
   theme: Theme
   fontMode: FontMode
@@ -159,6 +160,7 @@ interface UiState {
   setChatOpen: (open: boolean) => void
   toggleChat: () => void
   setSpotlightOpen: (open: boolean) => void
+  setInvitesDialogOpen: (open: boolean) => void
   openSettings: (section: SettingsSection | null) => void
   setTheme: (theme: Theme) => void
   setFontMode: (fontMode: FontMode) => void
@@ -194,6 +196,7 @@ export const useUi = create<UiState>()(
         ),
       chatOpen: false,
       spotlightOpen: false,
+      invitesDialogOpen: false,
       settings: null,
       theme: 'system',
       fontMode: 'classic',
@@ -220,6 +223,7 @@ export const useUi = create<UiState>()(
       setChatOpen: (chatOpen) => set({ chatOpen }),
       toggleChat: () => set((s) => ({ chatOpen: !s.chatOpen })),
       setSpotlightOpen: (spotlightOpen) => set({ spotlightOpen }),
+      setInvitesDialogOpen: (invitesDialogOpen) => set({ invitesDialogOpen }),
       openSettings: (settings) => set({ settings }),
       setTheme: (theme) => set({ theme }),
       setFontMode: (fontMode) => set({ fontMode }),

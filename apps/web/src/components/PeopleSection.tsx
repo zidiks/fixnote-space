@@ -9,6 +9,7 @@ import {
 import { useTranslation } from '@fixnote/i18n'
 import {
   Button,
+  cn,
   Input,
   Select,
   SelectContent,
@@ -18,7 +19,8 @@ import {
 } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FolderOpen, UserPlus, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { requestSync, sharedContext } from '../lib/account/account'
@@ -27,6 +29,104 @@ import { isFree, showProPrompt } from '../lib/plan'
 import { useFolders, useInvalidateNotes } from '../lib/queries'
 
 const MEMBERS = 'shared-members'
+const KNOWN_EMAILS = 'shared-known-emails'
+const LOCAL_EMAILS_PREFIX = 'fixnote.share-emails:'
+const MAX_LOCAL_EMAILS = 50
+
+function readLocalEmails(userId: string): string[] {
+  try {
+    const raw = localStorage.getItem(`${LOCAL_EMAILS_PREFIX}${userId}`)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function rememberLocalEmail(userId: string, email: string) {
+  const trimmed = email.trim()
+  if (!trimmed) return
+  try {
+    const key = trimmed.toLowerCase()
+    const next = [
+      trimmed,
+      ...readLocalEmails(userId).filter((e) => e.trim().toLowerCase() !== key),
+    ].slice(0, MAX_LOCAL_EMAILS)
+    localStorage.setItem(`${LOCAL_EMAILS_PREFIX}${userId}`, JSON.stringify(next))
+  } catch {
+    // Storage unavailable (private mode).
+  }
+}
+
+/**
+ * Autocomplete dropdown for known collaborator emails, rendered in a portal so the modal's
+ * overflow container never clips it.
+ */
+function EmailSuggestions({
+  anchorRef,
+  listId,
+  items,
+  activeIndex,
+  onHover,
+  onPick,
+}: {
+  anchorRef: React.RefObject<HTMLDivElement | null>
+  listId: string
+  items: string[]
+  activeIndex: number
+  onHover: (index: number) => void
+  onPick: (email: string) => void
+}) {
+  const [rect, setRect] = useState<{ left: number; top: number; width: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = anchorRef.current
+      if (!el) return
+      const box = el.getBoundingClientRect()
+      setRect({ left: box.left, top: box.bottom + 4, width: box.width })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [anchorRef])
+
+  if (!rect || !items.length) return null
+
+  return createPortal(
+    <div
+      id={listId}
+      role="listbox"
+      style={{ left: rect.left, top: rect.top, width: rect.width }}
+      // Keep focus on the email input while clicking an option.
+      onMouseDown={(e) => e.preventDefault()}
+      className="fixed z-[60] max-h-48 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-float"
+    >
+      {items.map((addr, i) => (
+        <button
+          key={addr}
+          type="button"
+          role="option"
+          aria-selected={i === activeIndex}
+          onMouseEnter={() => onHover(i)}
+          onClick={() => onPick(addr)}
+          className={cn(
+            'flex w-full items-center truncate rounded-md px-2.5 py-1.5 text-left text-sm transition-colors',
+            i === activeIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
+          )}
+        >
+          <span className="truncate">{addr}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  )
+}
 
 /** What is shared: a note, or a folder (with all its notes). */
 export type PeopleTarget = { kind: 'note'; note: Note } | { kind: 'folder'; folderId: string }
@@ -101,6 +201,50 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
   const [role, setRole] = useState<FolderRole>('edit')
   // The action running now (its button shows a spinner; the others wait).
   const [busy, setBusy] = useState<string | null>(null)
+  const [focused, setFocused] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [localEmails, setLocalEmails] = useState<string[]>(() =>
+    ctx ? readLocalEmails(ctx.userId) : [],
+  )
+  const inputWrapRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
+
+  const knownEmailsQuery = useQuery({
+    queryKey: [KNOWN_EMAILS, ctx?.userId ?? ''],
+    queryFn: () => (ctx ? ctx.shared.knownEmails() : []),
+    enabled: Boolean(ctx),
+    staleTime: 30_000,
+  })
+
+  useEffect(() => {
+    setLocalEmails(ctx ? readLocalEmails(ctx.userId) : [])
+  }, [ctx])
+
+  const suggestions = useMemo(() => {
+    if (!ctx) return []
+    const excluded = new Set<string>([ctx.email.toLowerCase()])
+    for (const m of members.data ?? []) excluded.add(m.email.toLowerCase())
+    const seen = new Set<string>()
+    const merged: string[] = []
+    for (const raw of [...(knownEmailsQuery.data ?? []), ...localEmails]) {
+      const clean = raw.trim()
+      if (!clean) continue
+      const lower = clean.toLowerCase()
+      if (excluded.has(lower) || seen.has(lower)) continue
+      seen.add(lower)
+      merged.push(clean)
+    }
+    const q = email.trim().toLowerCase()
+    const filtered = q ? merged.filter((addr) => addr.toLowerCase().includes(q)) : merged
+    // Hide exact match once the user already finished typing or picked it.
+    if (q && filtered.length === 1 && filtered[0]?.toLowerCase() === q) return []
+    return filtered.slice(0, 8)
+  }, [ctx, members.data, knownEmailsQuery.data, localEmails, email])
+
+  const showSuggestions = focused && !dismissed && suggestions.length > 0
+  const safeActiveIndex = Math.min(activeIndex, Math.max(0, suggestions.length - 1))
+
   if (!ctx || !info.data) return null
   const isFolder = target.kind === 'folder'
   const roleLabel = (r: SharedRole) => {
@@ -150,6 +294,9 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
         if (address.toLowerCase() === ctx.email.toLowerCase()) throw new Error(t('people.self'))
         const id = sharedId ?? (await calls.share())
         await calls.invite(id, address, as)
+        rememberLocalEmail(ctx.userId, address)
+        setLocalEmails(readLocalEmails(ctx.userId))
+        void qc.invalidateQueries({ queryKey: [KNOWN_EMAILS] })
         setEmail('')
       },
       target.kind === 'folder'
@@ -178,14 +325,62 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
             if (email.includes('@') && !busy) void invite(email.trim(), role)
           }}
         >
-          <Input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.currentTarget.value)}
-            placeholder={t('people.emailPlaceholder')}
-            aria-label={t('people.emailPlaceholder')}
-            className="h-9 min-w-0 flex-1 basis-48"
-          />
+          <div ref={inputWrapRef} className="relative min-w-0 flex-1 basis-48">
+            <Input
+              type="email"
+              role="combobox"
+              aria-expanded={showSuggestions}
+              aria-controls={showSuggestions ? listId : undefined}
+              aria-autocomplete="list"
+              autoComplete="off"
+              value={email}
+              onFocus={() => {
+                setFocused(true)
+                setDismissed(false)
+                setActiveIndex(0)
+              }}
+              onBlur={() => setFocused(false)}
+              onChange={(e) => {
+                setEmail(e.currentTarget.value)
+                setDismissed(false)
+                setActiveIndex(0)
+              }}
+              onKeyDown={(e) => {
+                if (!showSuggestions) return
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  setActiveIndex((safeActiveIndex + 1) % suggestions.length)
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  setActiveIndex((safeActiveIndex - 1 + suggestions.length) % suggestions.length)
+                } else if (e.key === 'Enter' && suggestions[safeActiveIndex]) {
+                  e.preventDefault()
+                  setEmail(suggestions[safeActiveIndex])
+                  setDismissed(true)
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setDismissed(true)
+                }
+              }}
+              placeholder={t('people.emailPlaceholder')}
+              aria-label={t('people.emailPlaceholder')}
+              className="h-9 w-full"
+            />
+            {showSuggestions ? (
+              <EmailSuggestions
+                anchorRef={inputWrapRef}
+                listId={listId}
+                items={suggestions}
+                activeIndex={safeActiveIndex}
+                onHover={setActiveIndex}
+                onPick={(picked) => {
+                  setEmail(picked)
+                  setDismissed(true)
+                }}
+              />
+            ) : null}
+          </div>
           <Select value={role} onValueChange={(v) => setRole(v as FolderRole)}>
             <SelectTrigger className="h-9 w-auto" aria-label={t('people.role')}>
               <SelectValue />

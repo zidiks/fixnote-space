@@ -12,6 +12,7 @@ import { DeleteKey } from '../components/DeleteKey'
 import { DesktopTray } from '../components/DesktopTray'
 import { DropLayer } from '../components/DropLayer'
 import { Home } from '../components/Home'
+import { InvitesDialog } from '../components/InvitesDialog'
 import { LayoutOnboarding } from '../components/LayoutOnboarding'
 import { LinkMoveDialog } from '../components/LinksBar'
 import { ListView } from '../components/ListView'
@@ -32,6 +33,7 @@ import { AssistantProvider } from '../lib/assistant/provider'
 import { DbProvider, useDb } from '../lib/db'
 import { askExtension, parseExtensionLink, takeExtensionParam } from '../lib/extension-connect'
 import { useExternalChanges } from '../lib/external-changes'
+import { isInvitesLink, takeInvitesParam } from '../lib/invites-link'
 import { kvStore } from '../lib/kv'
 import { currentListRoute, listKey, useDocking, useLayout, useOpenNoteId } from '../lib/layout'
 import { useNativeFeel } from '../lib/native'
@@ -210,6 +212,10 @@ function AppShell() {
     const id = takeExtensionParam()
     if (id) askExtension(id)
   }, [])
+  // Invite email link (`/?invites=1`): open the invitations modal directly.
+  useEffect(() => {
+    if (takeInvitesParam()) useUi.getState().setInvitesDialogOpen(true)
+  }, [])
   // The desktop app: the page after paying hands back with fixnote://billing/…, the connect page
   // asks with fixnote://connect?authorization_id=… (`?dev-backend`: from another tab).
   useEffect(() => {
@@ -226,6 +232,7 @@ function AppShell() {
           if (connect) askToConnect(connect)
           const extension = parseExtensionLink(link)
           if (extension) askExtension(extension)
+          if (isInvitesLink(link)) useUi.getState().setInvitesDialogOpen(true)
         }),
       )
       .then((unlisten) => {
@@ -426,6 +433,7 @@ function AppShell() {
       <DeleteKey />
       <LinkMoveDialog />
       <PairingRequestDialog />
+      <InvitesDialog />
       <ConnectDialog />
       <ExtensionConnectDialog />
       <LayoutOnboarding />

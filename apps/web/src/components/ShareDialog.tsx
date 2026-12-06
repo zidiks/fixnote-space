@@ -2,7 +2,7 @@ import type { Note } from '@fixnote/core'
 import { i18n, useTranslation } from '@fixnote/i18n'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Input } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Link2 } from 'lucide-react'
+import { Copy, Link2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
@@ -77,7 +77,18 @@ export function ShareDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-lg space-y-4 overflow-y-auto p-6">
-        <DialogTitle className="font-semibold">{t('share.title')}</DialogTitle>
+        <div className="flex items-start justify-between gap-2">
+          <DialogTitle className="font-semibold">{t('share.title')}</DialogTitle>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="-mt-1 -mr-1 shrink-0"
+            onClick={() => onOpenChange(false)}
+            aria-label={t('window.close')}
+          >
+            <X />
+          </Button>
+        </div>
         <DialogDescription className="sr-only">{t('share.title')}</DialogDescription>
 
         {phase === 'ready' ? (

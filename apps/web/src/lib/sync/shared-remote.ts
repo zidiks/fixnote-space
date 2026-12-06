@@ -299,5 +299,47 @@ export function supabaseSharedRemote(client: SupabaseClient, userId: string): Sh
       })
       if (error && error.code !== '42883' && error.code !== 'PGRST202') throw toError(error)
     },
+    async knownEmails() {
+      const [noteRows, folderRows] = await Promise.all([
+        client
+          .from('shared_note_members')
+          .select('email, invited_at')
+          .neq('user_id', userId)
+          .order('invited_at', { ascending: false })
+          .limit(200),
+        client
+          .from('shared_folder_members')
+          .select('email, invited_at')
+          .neq('user_id', userId)
+          .order('invited_at', { ascending: false })
+          .limit(200),
+      ])
+      type Row = { email: string; invited_at: string }
+      const rows: Row[] = [
+        ...((noteRows.error ? [] : (noteRows.data ?? [])) as Row[]),
+        ...((folderRows.error ? [] : (folderRows.data ?? [])) as Row[]),
+      ]
+      rows.sort((a, b) => Date.parse(b.invited_at) - Date.parse(a.invited_at))
+      const seen = new Set<string>()
+      const out: string[] = []
+      for (const r of rows) {
+        const email = r.email?.trim()
+        if (!email) continue
+        const key = email.toLowerCase()
+        if (seen.has(key)) continue
+        seen.add(key)
+        out.push(email)
+      }
+      return out
+    },
+    async notifyInvite(kind, sharedId, recipientUserId) {
+      try {
+        await client.functions.invoke('notify-invite', {
+          body: { kind, sharedId, recipientUserId },
+        })
+      } catch {
+        // Best-effort email notification: never fail the invite itself.
+      }
+    },
   }
 }

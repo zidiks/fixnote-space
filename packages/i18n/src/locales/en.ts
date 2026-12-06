@@ -180,6 +180,9 @@ const en = {
     declined: 'Invitation declined',
     folderEdit: '{{from}} invites you to edit a folder',
     folderView: '{{from}} invites you to view a folder',
+    invitesTitle: 'Invitations',
+    invitesEmpty: 'No pending invitations.',
+    invitesSignIn: 'Sign in to view and accept your invitation.',
   },
 
   spotlight: {
@@ -405,6 +408,10 @@ const en = {
     shorten: 'Shorten',
     reformat: 'Reformat',
     fix: 'Fix mistakes',
+    translate: 'Translate to…',
+    translateSearch: 'Search or type a language…',
+    translateRecent: 'Recent',
+    translateCustom: 'Translate to “{{language}}”',
     structure: 'Tidy up the note',
     newNote: 'New note from this',
     delete: 'Delete',
@@ -1392,6 +1399,10 @@ const en = {
     badEmail: 'Enter a valid email.',
     badCode: 'The code is wrong or expired.',
     sendFailed: 'Could not send the code. Try again in a minute.',
+    sendCooldown: 'Please wait {{time}} before requesting another code.',
+    sendFrozen: 'Too many unused codes sent to this email. Try again later.',
+    sendBlocked: 'This email address can’t receive sign-in codes.',
+    sendBusy: 'Too many sign-in requests right now. Try again in a few minutes.',
     newTitle: 'Your recovery phrase',
     newBody:
       'These 12 words are the only key to your notes. Write them down and keep them offline. We can’t recover them.',

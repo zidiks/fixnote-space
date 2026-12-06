@@ -15,7 +15,7 @@ export async function proposeEdit(
   for await (const delta of streamChat({
     ...reach.route,
     messages: buildEditMessages(input),
-    temperature: input.action === 'fix' ? 0 : 0.4,
+    temperature: input.action === 'fix' ? 0 : input.action === 'translate' ? 0.2 : 0.4,
     maxTokens: 2048,
     signal: opts.signal,
   })) {

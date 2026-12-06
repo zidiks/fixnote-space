@@ -198,6 +198,10 @@ export interface SharedRemote {
   ): Promise<void>
   /** Mark unread comment notifications as read (all, per note, or per thread). */
   markCommentsRead?(sharedId?: string, threadId?: string): Promise<void>
+  /** Emails of people this account already shares notes or folders with (either direction). */
+  knownEmails?(): Promise<string[]>
+  /** Best-effort email notification to an invited user (zero-knowledge: no titles or content). */
+  notifyInvite?(kind: 'note' | 'folder', sharedId: string, recipientUserId: string): Promise<void>
 }
 
 /** Markdown ⇄ the editor's Yjs document. Needs the editor schema, so the app provides it. */
@@ -536,6 +540,13 @@ export class SharedNotes {
       role,
       sealToPublicKey(person.publicKey, doc.noteKey),
     )
+    void this.remote.notifyInvite?.('note', sharedId, person.userId).catch(() => undefined)
+  }
+
+  /** Known collaborator emails from notes and folders shared in either direction. */
+  async knownEmails(): Promise<string[]> {
+    if (!this.remote.knownEmails) return []
+    return this.remote.knownEmails()
   }
 
   private async findPerson(email: string) {
@@ -728,6 +739,7 @@ export class SharedNotes {
       role,
       sealToPublicKey(person.publicKey, row.folder_key),
     )
+    void this.remote.notifyInvite?.('folder', folderId, person.userId).catch(() => undefined)
   }
 
   folderMembers(folderId: string): Promise<SharedMember[]> {

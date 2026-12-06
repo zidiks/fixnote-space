@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { renderChartPng } from './chart.ts'
 import {
+  type AuthOtpDayStats,
   type Cohort,
   type DayStats,
   type DigestDeps,
@@ -314,6 +315,7 @@ Deno.serve((req) => {
     },
     day: (day) => rpc<DayStats>('metrics_day', { p_day: day }),
     cohorts: (day) => rpc<Cohort[]>('metrics_cohorts', { p_day: day }),
+    authOtp: (day) => rpc<AuthOtpDayStats>('auth_otp_day_stats', { p_day: day }),
     series: (day, days) =>
       rpc<ProductSeriesPoint[]>('metrics_series', { p_day: day, p_days: days }),
     site,

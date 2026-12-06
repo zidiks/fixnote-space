@@ -1,5 +1,5 @@
 import { secretToPhrase } from '@fixnote/core'
-import { useTranslation } from '@fixnote/i18n'
+import { i18n, useTranslation } from '@fixnote/i18n'
 import {
   Button,
   ConfirmDialog,
@@ -87,6 +87,49 @@ function useBusy() {
   return { busy, error, setError, run }
 }
 
+const NEXT_COOLDOWN_SEC = [30, 60, 300] as const
+
+function cooldownForAttempt(attempt: number): number {
+  return NEXT_COOLDOWN_SEC[Math.min(attempt, NEXT_COOLDOWN_SEC.length - 1)] ?? 300
+}
+
+function formatWait(seconds: number): string {
+  const s = Math.max(1, Math.ceil(seconds))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  const rem = s % 60
+  return rem ? `${m}:${String(rem).padStart(2, '0')}` : `${m}:00`
+}
+
+function parseOtpSendError(err: unknown): { message: string; retryAfter?: number } {
+  const raw = err instanceof Error ? err.message : String(err ?? '')
+  const cooldown = raw.match(/otp_cooldown:(\d+)/)
+  if (cooldown) {
+    const sec = Number(cooldown[1])
+    return { message: i18n.t('account.sendCooldown', { time: formatWait(sec) }), retryAfter: sec }
+  }
+  const frozen = raw.match(/otp_frozen:(\d+)/)
+  if (frozen) {
+    return { message: i18n.t('account.sendFrozen'), retryAfter: Math.min(300, Number(frozen[1])) }
+  }
+  const budget = raw.match(/otp_budget:(\d+)/)
+  if (budget) {
+    return { message: i18n.t('account.sendBusy'), retryAfter: Math.min(300, Number(budget[1])) }
+  }
+  if (/otp_disposable|otp_suppressed/.test(raw)) {
+    return { message: i18n.t('account.sendBlocked') }
+  }
+  const builtIn = raw.match(/after\s+(\d+)\s+seconds/i)
+  if (builtIn) {
+    const sec = Number(builtIn[1])
+    return { message: i18n.t('account.sendCooldown', { time: formatWait(sec) }), retryAfter: sec }
+  }
+  if (/rate.?limit|too many/i.test(raw)) {
+    return { message: i18n.t('account.sendBusy') }
+  }
+  return { message: i18n.t('account.sendFailed') }
+}
+
 function SignIn() {
   const { t } = useTranslation()
   const [email, setEmail] = useState('')
@@ -96,7 +139,7 @@ function SignIn() {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(t('account.badEmail'))
     void run(
       () => sendCode(email),
-      () => t('account.sendFailed'),
+      (err) => parseOtpSendError(err).message,
     )
   }
   return (
@@ -124,7 +167,8 @@ function EnterCode() {
   const { t } = useTranslation()
   const email = useAccount((s) => s.email)
   const [code, setCode] = useState('')
-  const [cooldown, setCooldown] = useState(30)
+  const [attempt, setAttempt] = useState(0)
+  const [cooldown, setCooldown] = useState(cooldownForAttempt(0))
   const { busy, error, run } = useBusy()
   const resend = useBusy()
 
@@ -176,13 +220,23 @@ function EnterCode() {
             void resend.run(
               async () => {
                 await sendCode(email)
-                setCooldown(30)
+                const next = attempt + 1
+                setAttempt(next)
+                setCooldown(cooldownForAttempt(next))
               },
-              () => t('account.sendFailed'),
+              (err) => {
+                const parsed = parseOtpSendError(err)
+                if (parsed.retryAfter) setCooldown(parsed.retryAfter)
+                return parsed.message
+              },
             )
           }
         >
-          {cooldown > 0 ? t('account.resendIn', { seconds: cooldown }) : t('account.resend')}
+          {cooldown > 0
+            ? cooldown >= 60
+              ? t('account.resendIn', { seconds: formatWait(cooldown) }).replace(/\s*[sс]$/, '')
+              : t('account.resendIn', { seconds: cooldown })
+            : t('account.resend')}
         </Button>
         <Button
           type="button"
@@ -405,7 +459,11 @@ function RecoveryPhrase({ email, secret }: { email: string; secret: Uint8Array |
         setCooldown(30)
         setStep('code')
       },
-      () => t('account.sendFailed'),
+      (err) => {
+        const parsed = parseOtpSendError(err)
+        if (parsed.retryAfter) setCooldown(parsed.retryAfter)
+        return parsed.message
+      },
     )
 
   const submit = (e: FormEvent) => {

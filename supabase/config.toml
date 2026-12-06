@@ -44,7 +44,9 @@ authorization_url_path = "/oauth/consent"
 allow_dynamic_registration = true
 
 [auth.rate_limit]
-email_sent = 30
+# Separate existing (150/h) and new (30/h) budgets are enforced in auth-send-email / auth-before-signup;
+# keep GoTrue's global ceiling high enough so new-signup floods never block existing users here.
+email_sent = 200
 token_verifications = 30
 
 # Passwordless: email + 6-digit code. See docs/CONCEPT.md section 6.3.
@@ -165,5 +167,31 @@ verify_jwt = false
 # `pnpm sb secrets set REVIEW_ACCOUNTS=review@fixnote.space REVIEW_CODE=<8-10 digits>`
 # (docs/mcp-directories.md, "Reviewer account"). Without them it does nothing.
 [functions.review-login]
+enabled = true
+verify_jwt = false
+
+# Zero-knowledge email notifications for shared note/folder invitations via Resend.
+# Secret: `pnpm sb secrets set RESEND_API_KEY=re_...` (same Resend account as Auth SMTP).
+[functions.notify-invite]
+enabled = true
+verify_jwt = true
+
+# Supabase Auth Send Email Hook: progressive OTP backoff, unverified streak freeze (> 5),
+# soft canonical inbox caps, separate existing/new budgets, Resend delivery, Telegram anomaly alerts.
+# Secrets: SEND_EMAIL_HOOK_SECRET (v1,whsec_...), RESEND_API_KEY, METRICS_BOT_TOKEN, METRICS_CHAT_ID.
+[functions.auth-send-email]
+enabled = true
+verify_jwt = false
+
+# Supabase Auth Before User Created Hook: blocks disposable domains, suppressed emails, and
+# new-signup floods before inserting into auth.users.
+# Secrets: BEFORE_USER_CREATED_HOOK_SECRET (v1,whsec_...), METRICS_BOT_TOKEN, METRICS_CHAT_ID.
+[functions.auth-before-signup]
+enabled = true
+verify_jwt = false
+
+# Resend delivery webhook (email.bounced / email.complained): populates email_suppressions.
+# Secrets: RESEND_WEBHOOK_SECRET (whsec_...), METRICS_BOT_TOKEN, METRICS_CHAT_ID.
+[functions.resend-webhook]
 enabled = true
 verify_jwt = false

@@ -80,6 +80,14 @@ export interface SiteStats {
   downloads: Record<string, number> | null
 }
 
+export interface AuthOtpDayStats {
+  sent_existing: number
+  sent_new: number
+  blocked: number
+  bounces: number
+  complaints: number
+}
+
 export interface DigestDeps {
   now: number
   /** False when the report of that day was already sent; true when claimed for this run. */
@@ -89,6 +97,8 @@ export interface DigestDeps {
   day(day: string): Promise<DayStats>
   cohorts(day: string): Promise<Cohort[]>
   site(day: string): Promise<SiteStats | null>
+  /** Daily Auth OTP volume, blocks & bounces (optional; omitted if migration not applied yet). */
+  authOtp?(day: string): Promise<AuthOtpDayStats | null>
   /** Last N Minsk days of product signups & DAU for the trend chart (optional). */
   series?: (day: string, days: number) => Promise<ProductSeriesPoint[]>
   /** Last N Minsk days of site visits & download clicks for the trend chart (optional). */
@@ -170,16 +180,17 @@ async function sendReport(
   options: FormatOptions,
 ): Promise<void> {
   const send = deps.send as (text: string) => Promise<void>
-  const [stats, cohorts, site, productSeries, siteSeries] = await Promise.all([
+  const [stats, cohorts, site, productSeries, siteSeries, authOtp] = await Promise.all([
     deps.day(day),
     withCohorts ? deps.cohorts(day) : Promise.resolve(null),
     deps.site(day).catch(() => null),
     deps.series ? deps.series(day, TREND_DAYS).catch(() => []) : Promise.resolve([]),
     deps.siteSeries ? deps.siteSeries(day, TREND_DAYS).catch(() => []) : Promise.resolve([]),
+    deps.authOtp ? deps.authOtp(day).catch(() => null) : Promise.resolve(null),
   ])
 
   const trend = mergeSeries(productSeries, siteSeries)
-  const summary = formatDigest(day, stats, site, null, { ...options, trend })
+  const summary = formatDigest(day, stats, site, null, { ...options, trend, authOtp })
 
   let photoSent = false
   if (deps.sendPhoto && deps.renderChart && trend.length >= 2 && summary.length <= MAX_CAPTION) {
@@ -287,6 +298,8 @@ export interface FormatOptions {
   until?: string
   /** Optional 14-day trend points for computing 7-day average deltas. */
   trend?: TrendPoint[]
+  /** Optional daily Auth OTP stats (shown when any blocks/bounces/sends occurred). */
+  authOtp?: AuthOtpDayStats | null
 }
 
 export function formatCohorts(cohorts: Cohort[]): string | null {
@@ -373,6 +386,23 @@ export function formatDigest(
     `⭐ Pro: ${num(s.pro)} · триал ${num(s.trialing)} (${signed(s.trials)}) · оплат ${num(s.first_paid)}+${num(s.renewed)} · отмен ${num(s.canceled)}`,
   )
   if (paymentParts.length) out.push(`   выручка: ${paymentParts.join(' · ')}`)
+
+  const otp = options.authOtp
+  if (
+    otp &&
+    (otp.sent_existing + otp.sent_new > 0 ||
+      otp.blocked > 0 ||
+      otp.bounces > 0 ||
+      otp.complaints > 0)
+  ) {
+    const otpParts = [
+      `${num(otp.sent_existing + otp.sent_new)} отпр (${num(otp.sent_existing)}/${num(otp.sent_new)})`,
+    ]
+    if (otp.blocked > 0) otpParts.push(`блок ${num(otp.blocked)}`)
+    if (otp.bounces > 0) otpParts.push(`bounce ${num(otp.bounces)}`)
+    if (otp.complaints > 0) otpParts.push(`spam ${num(otp.complaints)}`)
+    out.push(`🔐 OTP: ${otpParts.join(' · ')}`)
+  }
 
   if (cohorts) {
     const cohortsText = formatCohorts(cohorts)

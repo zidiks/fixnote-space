@@ -1032,4 +1032,31 @@ describe('shared folders', () => {
     expect(threads[0]?.quote).toBe('[protected fragment]')
     expect(threads[0]?.messages[0]?.body).toBe('Rotate [protected fragment] soon')
   })
+
+  it('lists known collaborator emails across outgoing and incoming shares and fires invite notifications', async () => {
+    const ann = await (await account('ann', 'ann@x.io')).device()
+    const bob = await (await account('bob', 'bob@x.io')).device()
+    const cara = await (await account('cara', 'cara@x.io')).device()
+
+    // Ann invites Bob to a note.
+    const note = await ann.repo.createNote({ content: '# Draft' })
+    const sharedNoteId = await ann.shared.share(note.id)
+    await ann.shared.invite(sharedNoteId, 'bob@x.io', 'edit')
+
+    // Cara invites Ann to a folder.
+    offset += 5_000
+    const folder = await cara.repo.createFolder('Team')
+    const sharedFolderId = await cara.shared.shareFolder(folder.id)
+    await cara.shared.inviteToFolder(sharedFolderId, 'ann@x.io', 'edit')
+
+    // Ann sees both Bob (outgoing note share) and Cara (incoming folder share), newest first, without herself.
+    expect(await ann.shared.knownEmails()).toEqual(['cara@x.io', 'bob@x.io'])
+    // Bob sees Ann from the incoming note share.
+    expect(await bob.shared.knownEmails()).toEqual(['ann@x.io'])
+
+    expect(server.inviteNotifications).toEqual([
+      { kind: 'note', sharedId: sharedNoteId, fromUserId: 'ann', recipientUserId: 'bob' },
+      { kind: 'folder', sharedId: sharedFolderId, fromUserId: 'cara', recipientUserId: 'ann' },
+    ])
+  })
 })

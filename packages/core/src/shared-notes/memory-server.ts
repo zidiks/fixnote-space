@@ -64,6 +64,13 @@ export class MemorySharedServer {
   readonly files = new Map<string, string>()
   /** Unread & read comment notifications (`comment_events`). */
   readonly commentEvents: StoredCommentEvent[] = []
+  /** Best-effort invite email notifications recorded in memory (for tests). */
+  readonly inviteNotifications: {
+    kind: 'note' | 'folder'
+    sharedId: string
+    fromUserId: string
+    recipientUserId: string
+  }[] = []
   private seq = 0
   /** How often documents were read: syncs must not fetch the ones that did not change. */
   readonly calls = { state: 0, versions: 0, folderLayout: 0 }
@@ -495,6 +502,26 @@ export class MemorySharedServer {
           if (threadId && ev.threadId !== threadId) continue
           ev.readAt = now
         }
+      },
+      knownEmails: async () => {
+        const seen = new Map<string, { email: string; at: number }>()
+        const collect = (membersMap: Map<string, Member>) => {
+          if (!membersMap.has(userId)) return
+          for (const [uid, m] of membersMap) {
+            if (uid === userId) continue
+            const email = this.users.get(uid)?.email?.trim()
+            if (!email) continue
+            const key = email.toLowerCase()
+            const prev = seen.get(key)
+            if (!prev || m.invitedAt > prev.at) seen.set(key, { email, at: m.invitedAt })
+          }
+        }
+        for (const n of this.notes.values()) if (!n.deleted) collect(n.members)
+        for (const f of this.folders.values()) collect(f.members)
+        return [...seen.values()].sort((a, b) => b.at - a.at).map((x) => x.email)
+      },
+      notifyInvite: async (kind, sharedId, recipientUserId) => {
+        this.inviteNotifications.push({ kind, sharedId, fromUserId: userId, recipientUserId })
       },
     }
   }
