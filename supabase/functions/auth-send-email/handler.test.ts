@@ -46,7 +46,7 @@ Deno.test('rejects requests with an invalid webhook signature', async () => {
 })
 
 Deno.test('sends localized OTP email via Resend when allowed', async () => {
-  let sentBody: Record<string, unknown> | null = null
+  const sent: { body?: Record<string, unknown> } = {}
   let checkedExisting = true
   const req = await signedPost({
     user: {
@@ -66,16 +66,16 @@ Deno.test('sends localized OTP email via Resend when allowed', async () => {
         return { allowed: true, next_cooldown: 30, streak: 1 }
       },
       fetch: async (_url, init) => {
-        sentBody = JSON.parse(String(init?.body))
+        sent.body = JSON.parse(String(init?.body))
         return new Response(JSON.stringify({ id: 'em_1' }), { status: 200 })
       },
     }),
   )
   assertEquals(res.status, 200)
   assertEquals(checkedExisting, false)
-  assertEquals(sentBody?.to, ['alice+tag@gmail.com'])
-  assertStringIncludes(String(sentBody?.html), '654321')
-  assertStringIncludes(String(sentBody?.html), 'Ваш код для входа')
+  assertEquals(sent.body?.to, ['alice+tag@gmail.com'])
+  assertStringIncludes(String(sent.body?.html), '654321')
+  assertStringIncludes(String(sent.body?.html), 'Ваш код для входа')
 })
 
 Deno.test('returns 429 with retry code and caches flood in memory shield without re-querying DB', async () => {

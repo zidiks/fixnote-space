@@ -37,25 +37,24 @@ function makeDeps(over: Partial<NotifyInviteDeps> = {}): NotifyInviteDeps {
 
 Deno.test('sends a zero-knowledge invite email via Resend with /?invites=1 link', async () => {
   resetNotifyInviteStateForTests()
-  let sentBody: Record<string, unknown> | null = null
-  let authHeader: string | null = null
+  const sent: { body?: Record<string, unknown>; auth?: string | null } = {}
   const res = await handle(
     post({ kind: 'folder', sharedId: SHARED_ID, recipientUserId: RECIPIENT_ID }),
     makeDeps({
       fetch: async (_url, init) => {
-        authHeader = new Headers(init?.headers).get('authorization')
-        sentBody = JSON.parse(String(init?.body))
+        sent.auth = new Headers(init?.headers).get('authorization')
+        sent.body = JSON.parse(String(init?.body))
         return new Response(JSON.stringify({ id: 'email_1' }), { status: 200 })
       },
     }),
   )
   assertEquals(res.status, 200)
   assertEquals(await res.json(), { ok: true })
-  assertEquals(authHeader, 'Bearer re_test_key')
-  assertEquals(sentBody?.to, ['bob@example.com'])
-  assertStringIncludes(String(sentBody?.subject), 'alice@example.com')
-  assertStringIncludes(String(sentBody?.html), 'https://app.fixnote.space/?invites=1')
-  assertStringIncludes(String(sentBody?.html), 'Модератор')
+  assertEquals(sent.auth, 'Bearer re_test_key')
+  assertEquals(sent.body?.to, ['bob@example.com'])
+  assertStringIncludes(String(sent.body?.subject), 'alice@example.com')
+  assertStringIncludes(String(sent.body?.html), 'https://app.fixnote.space/?invites=1')
+  assertStringIncludes(String(sent.body?.html), 'Модератор')
 })
 
 Deno.test('rejects unauthenticated or non-owner requests', async () => {
