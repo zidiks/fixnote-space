@@ -16,6 +16,7 @@ import { InvitesDialog } from '../components/InvitesDialog'
 import { LayoutOnboarding } from '../components/LayoutOnboarding'
 import { LinkMoveDialog } from '../components/LinksBar'
 import { ListView } from '../components/ListView'
+import { McpSavingsModal } from '../components/McpSavingsModal'
 import { NoNoteOpen, NoteColumn } from '../components/NoteColumn'
 import { PairingRequestDialog } from '../components/PairingRequestDialog'
 import { PaymentDialog } from '../components/PaymentDialog'
@@ -434,6 +435,7 @@ function AppShell() {
       <LinkMoveDialog />
       <PairingRequestDialog />
       <InvitesDialog />
+      <McpSavingsModal />
       <ConnectDialog />
       <ExtensionConnectDialog />
       <LayoutOnboarding />

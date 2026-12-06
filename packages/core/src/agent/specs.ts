@@ -1,4 +1,4 @@
-import type { NoteTools } from './notes-tools'
+import type { NoteEdit, NoteGetMode, NoteTools } from './notes-tools'
 
 export * from './tool-specs'
 
@@ -10,6 +10,30 @@ const need = (args: Record<string, unknown>, key: string): string => {
   if (v === undefined) throw new Error(`\`${key}\` is required.`)
   return v
 }
+const strArray = (v: unknown): string[] | undefined =>
+  Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+    : undefined
+
+const parseEdits = (v: unknown): NoteEdit[] | undefined => {
+  if (!Array.isArray(v)) return undefined
+  const out: NoteEdit[] = []
+  for (const item of v) {
+    if (!item || typeof item !== 'object')
+      throw new Error('Each entry in `edits` must be `{ find, replace }`.')
+    const rec = item as Record<string, unknown>
+    const find = str(rec.find)
+    const replace = str(rec.replace) ?? ''
+    if (!find) throw new Error('Each entry in `edits` requires a non-empty `find` string.')
+    out.push({ find, replace })
+  }
+  return out
+}
+
+const parseGetMode = (v: unknown): NoteGetMode | undefined => {
+  if (v === 'full' || v === 'outline' || v === 'tasks' || v === 'raw') return v
+  return undefined
+}
 
 /** Runs a note tool by name with the arguments a model sent; errors come back as exceptions. */
 export async function runNoteTool(
@@ -18,14 +42,22 @@ export async function runNoteTool(
   args: Record<string, unknown>,
 ): Promise<string> {
   switch (name) {
-    case 'search_notes':
-      return tools.search(
-        need(args, 'query'),
-        Math.min(Math.max(int(args.limit) ?? 8, 1), 20),
-        str(args.folder) || undefined,
-      )
+    case 'search_notes': {
+      const queries = strArray(args.queries)
+      const q = str(args.query)
+      const limit = Math.min(Math.max(int(args.limit) ?? 8, 1), 20)
+      const folder = str(args.folder) || undefined
+      if (queries?.length) {
+        const merged = q?.trim() ? [q.trim(), ...queries] : queries
+        return tools.searchMany(merged, limit, folder)
+      }
+      return tools.search(need(args, 'query'), limit, folder)
+    }
     case 'get_note':
-      return tools.get(need(args, 'id'))
+      return tools.get(need(args, 'id'), {
+        mode: parseGetMode(args.mode),
+        section: str(args.section) || undefined,
+      })
     case 'list_recent':
       return tools.recent(int(args.limit), str(args.folder) || undefined)
     case 'list_folders':
@@ -36,8 +68,12 @@ export async function runNoteTool(
       return tools.create(need(args, 'content'), str(args.folder))
     case 'append_to_note':
       return tools.append(need(args, 'id'), need(args, 'content'))
-    case 'edit_note':
-      return tools.edit(need(args, 'id'), need(args, 'find'), str(args.replace) ?? '')
+    case 'edit_note': {
+      const id = need(args, 'id')
+      const edits = parseEdits(args.edits)
+      if (edits?.length) return tools.editBatch(id, edits)
+      return tools.edit(id, need(args, 'find'), str(args.replace) ?? '')
+    }
     case 'update_note':
       return tools.update(need(args, 'id'), need(args, 'content'))
     case 'move_note':

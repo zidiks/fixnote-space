@@ -1,14 +1,16 @@
-import { MCP_ACCESS_KEY, type McpAccess, parseMcpAccess } from '@fixnote/core'
+import { MCP_ACCESS_KEY, type McpAccess, parseMcpAccess, readMcpSavings } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { Button, cn } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Plug } from 'lucide-react'
+import { ChevronRight, Copy, Plug, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { useUi } from '../../app/store'
 import { useDb } from '../../lib/db'
 import { kvStore } from '../../lib/kv'
 import { usePlatform } from '../../lib/platform'
 import { remoteAccessChanged } from '../../lib/remote-mcp/bridge'
+import { formatCompactTokens, MCP_SAVINGS_QUERY_KEY } from '../McpSavingsModal'
 import { McpScopePicker } from './McpScopePicker'
 
 const ACCESS: readonly McpAccess[] = ['off', 'read', 'write', 'full']
@@ -36,6 +38,12 @@ export function McpSection() {
       queryKey: KEY,
       queryFn: async () => parseMcpAccess(await kv.get(MCP_ACCESS_KEY)),
     }).data ?? 'read'
+  const savings = useQuery({
+    queryKey: MCP_SAVINGS_QUERY_KEY,
+    queryFn: () => readMcpSavings(driver),
+    staleTime: 30_000,
+  }).data
+  const openSavingsModal = useUi((s) => s.setSavingsModalOpen)
 
   const setAccess = async (value: McpAccess) => {
     await kv.set(MCP_ACCESS_KEY, value)
@@ -143,6 +151,36 @@ export function McpSection() {
           </Button>
         </div>
       )}
+      {savings?.showInSettings ? (
+        <button
+          type="button"
+          onClick={() => openSavingsModal(true)}
+          className="flex w-full max-w-md items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/60"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-brand/12 text-brand">
+              <Sparkles className="size-3.5" />
+            </span>
+            <div>
+              <div className="text-[13px] font-medium text-foreground">
+                {t('mcp.savingsRowTitle', {
+                  tokens: formatCompactTokens(
+                    savings.week.totalTokens > 0
+                      ? savings.week.totalTokens
+                      : savings.allTime.totalTokens,
+                  ),
+                })}
+              </div>
+              <div className="text-[11.5px] text-muted-foreground">
+                {savings.week.totalTokens > 0
+                  ? t('mcp.savingsRowWeek')
+                  : t('mcp.savingsRowAllTime')}
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        </button>
+      ) : null}
     </div>
   )
 }

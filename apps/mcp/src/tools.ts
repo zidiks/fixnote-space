@@ -24,10 +24,12 @@ import {
   NoteTools,
   parseMcpAccess,
   parseMcpScope,
+  recordMcpSavings,
   type SqlDriver,
   type ToolGate,
 } from '@fixnote/core'
 import { blobStoreDir } from './blobs'
+import { createLoopbackSemanticProvider } from './embed-bridge'
 import { defaultDatabasePath } from './paths'
 
 export type { McpAccess }
@@ -116,11 +118,14 @@ export class NotesTools extends NoteTools {
 
   constructor(db: SqlDriver, client: () => string, blobs?: BlobStore, dataDir?: string) {
     const repo = new NotesRepo(db)
+    const bridgeDir = dataDir ?? dirname(defaultDatabasePath())
     super(db, repo, new AuditLog(db, repo), {
       gate: settingsGate(db),
       provider: () => `${client()} (MCP)`,
       kinds: 'mcp',
       attachments: blobs ? new Attachments(db, blobs) : null,
+      semantic: createLoopbackSemanticProvider(db, bridgeDir),
+      onSavings: (ev) => recordMcpSavings(db, ev).catch(() => undefined),
       attachmentTool: true,
     })
     this.blockedDirs = [

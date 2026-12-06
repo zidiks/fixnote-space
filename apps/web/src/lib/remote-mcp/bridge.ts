@@ -8,13 +8,14 @@ import {
   type RemoteActivity,
   RemoteBridge,
   RemoteExecutor,
+  recordMcpSavings,
   type SqlDriver,
 } from '@fixnote/core'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { captureBackend, requestSync, useAccount } from '../account/account'
-import { notifyNotesChanged } from '../assistant/assistant'
+import { getSemanticIndexer, notifyNotesChanged } from '../assistant/assistant'
 import { useLlm } from '../assistant/llm'
 import { openNote } from '../assistant/open-notes'
 import { useDb } from '../db'
@@ -129,6 +130,11 @@ export function useRemoteBridge() {
     if (!run || !api) return
     const executor = new RemoteExecutor(driver, repo, audit, {
       attachments,
+      semantic: getSemanticIndexer,
+      onSavings: (ev) =>
+        recordMcpSavings(driver, ev)
+          .then(() => qc.invalidateQueries({ queryKey: ['mcp', 'savings'] }))
+          .catch(() => undefined),
       onStart: started,
       onCall: (_entry, activity) => {
         ended(activity)

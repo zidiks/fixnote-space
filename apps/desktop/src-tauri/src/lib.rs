@@ -10,6 +10,7 @@ mod apple_notes;
 mod blobs;
 mod db;
 mod deep_link;
+mod embed_bridge;
 mod files;
 mod http;
 mod icon_refresh;
@@ -110,6 +111,9 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("fixnote.db"))?;
             app.manage(db::Db(Mutex::new(conn)));
+            if let Ok(bridge) = embed_bridge::start(app.handle().clone(), &dir) {
+                app.manage(bridge);
+            }
             icon_refresh::after_update(&dir, &app.package_info().version.to_string());
             if let Some(window) = app.get_webview_window("main") {
                 webview::disable_browser_shortcuts(&window);
@@ -140,6 +144,7 @@ pub fn run() {
             db_execute,
             db_query,
             deep_link::deep_links_take,
+            embed_bridge::embed_bridge_reply,
             keys::key_load,
             keys::key_save,
             keys::key_clear,
@@ -178,6 +183,11 @@ pub fn run() {
             // The Dock icon was clicked while the window was hidden.
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => tray::show(app),
+            tauri::RunEvent::Exit => {
+                if let Some(bridge) = app.try_state::<embed_bridge::EmbedBridgeState>() {
+                    bridge.cleanup();
+                }
+            }
             _ => {}
         });
 }

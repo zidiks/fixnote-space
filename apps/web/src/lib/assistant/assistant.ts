@@ -255,6 +255,11 @@ export function invalidateIndexerNote(noteId?: string) {
   indexer?.invalidate(noteId)
 }
 
+/** The semantic indexer when ready, for Remote MCP and the built-in assistant. */
+export function getSemanticIndexer(): Indexer | null {
+  return indexer && useAssistant.getState().semantic === 'ready' ? indexer : null
+}
+
 /** Notes close in meaning to `query`; empty until the semantic index is on. */
 export async function findSimilar(query: string, limit = 8): Promise<SimilarNote[]> {
   const ix = indexer

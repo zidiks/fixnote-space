@@ -1,7 +1,8 @@
-import { AccessError, NoteTools, type ToolGate } from '../agent/notes-tools'
+import { AccessError, NoteTools, type TokenSavingsEvent, type ToolGate } from '../agent/notes-tools'
 import { NOTE_TOOL_SPECS, runNoteTool } from '../agent/specs'
 import { changesNotes } from '../agent/tool-specs'
 import type { AiAction, AuditLog } from '../ai/audit'
+import type { Indexer } from '../ai/indexer'
 import type { Attachments } from '../attachments'
 import {
   MCP_ACCESS_KEY,
@@ -158,6 +159,10 @@ export class RemoteExecutor {
     private readonly audit: AuditLog,
     private readonly opts: {
       attachments?: Attachments | null
+      /** Semantic index when ready, so remote search_notes uses hybrid search too. */
+      semantic?: () => Indexer | null
+      /** Optional local token-savings telemetry observer. */
+      onSavings?: (event: TokenSavingsEvent) => void | Promise<void>
       now?: () => number
       /** A call starts running here. */
       onStart?: (activity: RemoteActivity) => void
@@ -210,6 +215,8 @@ export class RemoteExecutor {
         provider: () => `${client} (remote MCP)`,
         kinds: 'mcp',
         attachments: this.opts.attachments ?? null,
+        semantic: this.opts.semantic,
+        onSavings: this.opts.onSavings,
         onChange: (action) => {
           changed = true
           this.opts.onChange?.(action)

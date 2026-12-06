@@ -103,7 +103,13 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
       title: 'Search notes',
       description: noteToolSpec('search_notes').description,
       inputSchema: {
-        query: z.string().min(1).describe('Words to look for'),
+        query: z.string().min(1).optional().describe('Words or question to look for'),
+        queries: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(3)
+          .optional()
+          .describe('Optional up to 3 query formulations/translations searched in one call'),
         limit: z.number().int().min(1).max(20).optional().describe('How many notes (default 8)'),
         folder: z
           .string()
@@ -112,7 +118,15 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
       },
       annotations: { readOnlyHint: true },
     },
-    ({ query, limit, folder }) => run(() => tools.search(query, limit, folder)),
+    ({ query, queries, limit, folder }) =>
+      run(() => {
+        if (queries?.length) {
+          const merged = query?.trim() ? [query.trim(), ...queries] : queries
+          return tools.searchMany(merged, limit, folder)
+        }
+        if (!query?.trim()) throw new Error('Pass `query` or `queries`.')
+        return tools.search(query, limit, folder)
+      }),
   )
   register(
     'get_note',
@@ -120,10 +134,23 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
     {
       title: 'Get a note',
       description: `${noteToolSpec('get_note').description} Attachments are listed with ids for get_attachment.`,
-      inputSchema: { id: z.string().min(1) },
+      inputSchema: {
+        id: z.string().min(1),
+        mode: z
+          .enum(['full', 'outline', 'tasks', 'raw'])
+          .optional()
+          .describe(
+            'full (default), outline (headings & sizes), tasks (checklists), raw (verbatim)',
+          ),
+        section: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Heading or <details> summary title to read only that section'),
+      },
       annotations: { readOnlyHint: true },
     },
-    ({ id }) => run(() => tools.get(id)),
+    ({ id, mode, section }) => run(() => tools.get(id, { mode, section })),
   )
   register(
     'list_recent',
@@ -184,11 +211,31 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
       description: noteToolSpec('edit_note').description,
       inputSchema: {
         id: z.string().min(1),
-        find: z.string().min(1).describe('The exact text to replace, copied from the note'),
-        replace: z.string().describe('The new text (empty to remove the passage)'),
+        find: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('The exact text to replace (for a single edit)'),
+        replace: z.string().optional().describe('The new text (empty to remove the passage)'),
+        edits: z
+          .array(
+            z.object({
+              find: z.string().min(1).describe('Exact text to replace'),
+              replace: z.string().describe('New text (empty to remove)'),
+            }),
+          )
+          .min(1)
+          .max(20)
+          .optional()
+          .describe('Atomic batch of up to 20 { find, replace } edits applied in order'),
       },
     },
-    ({ id, find, replace }) => run(() => tools.edit(id, find, replace)),
+    ({ id, find, replace, edits }) =>
+      run(() => {
+        if (edits?.length) return tools.editBatch(id, edits)
+        if (!find) throw new Error('Pass `find` + `replace`, or `edits`.')
+        return tools.edit(id, find, replace ?? '')
+      }),
   )
   register(
     'update_note',

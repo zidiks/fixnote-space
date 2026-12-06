@@ -41,7 +41,7 @@ describe('NotesTools', () => {
     })
     await repo.createNote({ content: 'Рецепт борща' })
     expect(await tools.search('телеграм')).toContain(`Бот в Telegram (id: ${n.id}`)
-    expect(await tools.search('кофе')).toBe('No notes match "кофе".')
+    expect(await tools.search('кофе')).toContain('No notes match "кофе"')
     const got = await tools.get(n.id)
     expect(got).toContain('folder: Работа')
     expect(got).toContain('команды /today')
@@ -52,7 +52,7 @@ describe('NotesTools', () => {
     const inWork = await tools.recent(10, 'работа')
     expect(inWork).toContain('Бот в Telegram')
     expect(inWork).not.toContain('Рецепт борща')
-    expect(await tools.search('борщ', 8, 'Работа')).toBe('No notes in "Работа" match "борщ".')
+    expect(await tools.search('борщ', 8, 'Работа')).toContain('No notes in "Работа" match "борщ"')
   })
 
   it('writes only when the user allowed it, and logs writes for undo', async () => {

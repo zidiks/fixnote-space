@@ -15,6 +15,7 @@ import { localModels } from '@fixnote/platform-web/models'
 import { createTesseractRecognizer } from '@fixnote/platform-web/ocr'
 import { createSpeechTranscriber } from '@fixnote/platform-web/speech'
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { appDataBlobStore } from './blobs'
 import { deepLinks } from './deep-link'
@@ -68,6 +69,36 @@ export function createTauriPlatform(): Platform {
   let transcriber: ReturnType<typeof createSpeechTranscriber> | null = null
   let localLlm: ReturnType<typeof createLocalLlm> | null = null
   let ocr: ReturnType<typeof createTesseractRecognizer> | null = null
+
+  // Serve loopback query embeddings to local `fixnote-mcp` whenever semantic search is enabled.
+  void listen<{ id: string; query: string }>('embed-bridge-request', async (event) => {
+    const { id, query } = event.payload
+    if (!embedder || !query.trim()) {
+      await invoke('embed_bridge_reply', {
+        id,
+        modelId: null,
+        vector: null,
+        error: 'Semantic index not enabled',
+      }).catch(() => undefined)
+      return
+    }
+    try {
+      const [vec] = await embedder.embed([query.trim()], 'query')
+      await invoke('embed_bridge_reply', {
+        id,
+        modelId: embedder.modelId,
+        vector: vec ? Array.from(vec) : null,
+        error: vec ? null : 'Empty embedding',
+      }).catch(() => undefined)
+    } catch (err) {
+      await invoke('embed_bridge_reply', {
+        id,
+        modelId: null,
+        vector: null,
+        error: err instanceof Error ? err.message : String(err),
+      }).catch(() => undefined)
+    }
+  }).catch(() => undefined)
   const isLinux = /Linux/i.test(navigator.userAgent) && !/Mac|Win/i.test(navigator.userAgent)
   return {
     kind: 'desktop',

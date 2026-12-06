@@ -2,20 +2,31 @@ import { toPlainText } from '../notes/markdown'
 
 export interface Chunk {
   ord: number
-  /** Plain text of the passage: what gets embedded and quoted back to the user. */
+  /** Plain text of the passage: quoted back to the user and model. */
   text: string
+  /** Nearest enclosing Markdown heading (H2..H4), when present. */
+  heading?: string
+}
+
+export interface ChunkContext {
+  title?: string
+  folder?: string
 }
 
 /**
- * Bump when passages come out differently, so every device embeds its notes again. 2: tasks keep
- * `[ ]` / `[x]`, so the assistant knows what is done.
+ * Bump when passages or embedding context change, so every device embeds its notes again.
+ * 2: tasks keep `[ ]` / `[x]`.
+ * 3: heading-aware chunking + zero-cost Contextual Retrieval prefix (`Folder / Title > Heading`)
+ *    baked into passage embeddings.
  */
-export const CHUNKS_VERSION = 2
+export const CHUNKS_VERSION = 3
 
 const TARGET = 800
 const HARD_MAX = 1200
 /** A passage this short (a heading, a one-liner) joins the next block rather than standing alone. */
 const MIN_ALONE = 200
+
+const HEADING_RE = /^(#{1,4})\s+(.+?)\s*#*$/
 
 function splitLong(text: string): string[] {
   if (text.length <= HARD_MAX) return [text]
@@ -35,26 +46,98 @@ function splitLong(text: string): string[] {
 }
 
 /**
+ * Zero-cost Contextual Retrieval prefix added ONLY when generating embeddings (never mutates note
+ * content), so every mid-note passage carries its folder, note title, and parent section heading
+ * into the vector space.
+ */
+export function formatChunkForEmbedding(chunk: Chunk, ctx?: ChunkContext): string {
+  const parts: string[] = []
+  const folder = ctx?.folder?.trim()
+  const title = ctx?.title?.trim()
+  const heading = chunk.heading?.trim()
+  if (folder) parts.push(folder)
+  if (title) parts.push(title)
+  const docPrefix = parts.join(' / ')
+  const header =
+    docPrefix && heading && heading.toLowerCase() !== title?.toLowerCase()
+      ? `${docPrefix} > ${heading}`
+      : docPrefix || heading || ''
+  if (!header) return chunk.text
+  return `[${header}]\n${chunk.text}`
+}
+
+/**
  * Passages of roughly one screen: consecutive blocks (paragraphs, lists, headings) are packed
- * together until ~800 characters; a short block such as a heading stays with the text after it.
+ * together until ~800 characters, keeping track of the active Markdown heading so later chunks
+ * inside a long section never lose their structural context.
  */
 export function chunkNote(markdown: string): Chunk[] {
-  const blocks = markdown
-    .split(/\n\s*\n/)
-    .map((b) => toPlainText(b, { tasks: true }).trim())
-    .filter(Boolean)
-    .flatMap(splitLong)
+  const rawBlocks = markdown.split(/\n\s*\n/)
+  const pieces: Array<{ text: string; heading?: string; isHeading: boolean }> = []
+  let activeHeading: string | undefined
+
+  for (const raw of rawBlocks) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+
+    // Check if the block starts with a Markdown heading (H2..H4 sets section context).
+    const firstLine = trimmed.split('\n')[0]?.trim() ?? ''
+    const hm = HEADING_RE.exec(firstLine)
+    let isHeading = false
+    if (hm?.[1] && hm[2]) {
+      const level = hm[1].length
+      const clean = toPlainText(hm[2]).trim()
+      if (level >= 2 && clean) activeHeading = clean
+      isHeading = trimmed.indexOf('\n') < 0
+    } else if (
+      /^<summary\b[^>]*>/i.test(firstLine) ||
+      /<summary\b[^>]*>([^<]+)<\/summary>/i.test(trimmed)
+    ) {
+      const sm = /<summary\b[^>]*>([^<]+)<\/summary>/i.exec(trimmed)
+      if (sm?.[1]?.trim()) activeHeading = sm[1].trim()
+    }
+
+    const plain = toPlainText(raw, { tasks: true }).trim()
+    if (!plain) continue
+    for (const part of splitLong(plain)) {
+      pieces.push({ text: part, heading: activeHeading, isHeading })
+    }
+  }
+
   const chunks: Chunk[] = []
   let cur = ''
-  for (const block of blocks) {
-    const size = cur.length + block.length + 1
-    if (cur && size > TARGET && (cur.length >= MIN_ALONE || size > HARD_MAX)) {
-      chunks.push({ ord: chunks.length, text: cur })
-      cur = ''
-    }
-    cur = cur ? `${cur}\n${block}` : block
+  let curHeading: string | undefined
+
+  const flush = () => {
+    if (!cur) return
+    const text =
+      curHeading && !cur.toLowerCase().startsWith(curHeading.toLowerCase())
+        ? `${curHeading}\n${cur}`
+        : cur
+    chunks.push({
+      ord: chunks.length,
+      text,
+      ...(curHeading ? { heading: curHeading } : {}),
+    })
+    cur = ''
+    curHeading = undefined
   }
-  if (cur) chunks.push({ ord: chunks.length, text: cur })
+
+  for (const piece of pieces) {
+    // Start a fresh chunk on a new section heading when we already accumulated enough content.
+    if (piece.isHeading && cur && cur.length >= MIN_ALONE) {
+      flush()
+    }
+    const size = cur.length + piece.text.length + 1
+    if (cur && size > TARGET && (cur.length >= MIN_ALONE || size > HARD_MAX)) {
+      flush()
+    }
+    if (!cur) curHeading = piece.heading
+    else if (!curHeading && piece.heading) curHeading = piece.heading
+    cur = cur ? `${cur}\n${piece.text}` : piece.text
+  }
+  flush()
+
   return chunks
 }
 

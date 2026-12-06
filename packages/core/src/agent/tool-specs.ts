@@ -6,10 +6,21 @@
 /** What a tool needs: reading, adding and changing, or deleting. */
 export type ToolLevel = 'read' | 'write' | 'full'
 
+/** JSON Schema property (subset used by Fixnote note tools). */
+export interface ToolProperty {
+  type: 'string' | 'integer' | 'array' | 'object'
+  description?: string
+  enum?: readonly string[]
+  items?: ToolProperty
+  properties?: Record<string, ToolProperty>
+  required?: readonly string[]
+  additionalProperties?: false
+}
+
 /** JSON Schema of a tool's arguments (the subset the tools use). */
 export interface ToolParameters {
   type: 'object'
-  properties: Record<string, { type: 'string' | 'integer'; description?: string }>
+  properties: Record<string, ToolProperty>
   required?: string[]
   additionalProperties?: false
 }
@@ -34,22 +45,41 @@ export const NOTE_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'search_notes',
     description:
-      'Searches the notes by words (Russian, English, Spanish; word forms and the other alphabet match too) and, where the app has it, by meaning. Returns the best passage of each matching note with its id and folder. Notes mix languages: if nothing matches, try translations and synonyms (e.g. "giveaway" for "розыгрыш").',
-    parameters: params(
-      {
-        query: { type: 'string', description: 'Words to look for' },
-        limit: { type: 'integer', description: 'How many notes, 1 to 20 (default 8)' },
-        folder: { type: 'string', description: `Only this folder and its subfolders. ${FOLDER}` },
+      'Searches notes by words (Russian, English, Spanish; word forms and transliteration match too) and, where available, by meaning. Returns the best matching passage of each note with its id, folder, and section hints for large notes. Pass `queries` (up to 3 translations/synonyms) to cover mixed-language notes in one call.',
+    parameters: params({
+      query: { type: 'string', description: 'Words or question to look for' },
+      queries: {
+        type: 'array',
+        description:
+          'Optional list of up to 3 query formulations/translations searched together in one call',
+        items: { type: 'string' },
       },
-      ['query'],
-    ),
+      limit: { type: 'integer', description: 'How many notes, 1 to 20 (default 8)' },
+      folder: { type: 'string', description: `Only this folder and its subfolders. ${FOLDER}` },
+    }),
     level: 'read',
   },
   {
     name: 'get_note',
     description:
-      'The full Markdown of a note with its folder, dates and a list of its images and files.',
-    parameters: params({ id: { type: 'string' } }, ['id']),
+      'Reads a note with its folder, dates and attachments. Short and medium notes are always returned whole; huge `<details>` blocks (e.g. meeting transcripts) collapse with an explicit `section` hint. Use `mode="outline"` or `mode="tasks"` or `section` to read large notes selectively.',
+    parameters: params(
+      {
+        id: { type: 'string' },
+        mode: {
+          type: 'string',
+          enum: ['full', 'outline', 'tasks', 'raw'],
+          description:
+            'full (default: whole note, collapses giant <details>), outline (headings & sizes), tasks (checklists only), raw (verbatim including giant <details>)',
+        },
+        section: {
+          type: 'string',
+          description:
+            'Heading or <details> summary title to read just that section (case-insensitive substring match)',
+        },
+      },
+      ['id'],
+    ),
     level: 'read',
   },
   {
@@ -71,7 +101,7 @@ export const NOTE_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'daily_note',
     description:
-      "Reads the daily note of a date (default today). With `append`, first adds text to it, creating the day's note if needed.",
+      "Reads the daily note of a date (default today). With `append`, adds text to it (creating the day's note if needed) and returns a brief confirmation.",
     parameters: params({
       date: { type: 'string', description: 'YYYY-MM-DD' },
       append: { type: 'string', description: 'Markdown to add' },
@@ -97,14 +127,27 @@ export const NOTE_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'edit_note',
     description:
-      'Changes part of a note: replaces the exact passage `find` (it must occur once) with `replace`. Prefer it to update_note for small changes. Read the note with get_note first.',
+      'Changes part of a note without rewriting the whole file. Pass `find` + `replace` for one edit, or `edits` (array of up to 20 `{ find, replace }` pairs) to apply multiple atomic edits in one call. Prefer it to update_note for small changes. Read the note with get_note first.',
     parameters: params(
       {
         id: { type: 'string' },
-        find: { type: 'string', description: 'The exact text to replace, copied from the note' },
-        replace: { type: 'string', description: 'The new text (empty to remove the passage)' },
+        find: { type: 'string', description: 'Exact text to replace (for a single edit)' },
+        replace: { type: 'string', description: 'New text (empty to remove the passage)' },
+        edits: {
+          type: 'array',
+          description: 'Atomic batch of up to 20 `{ find, replace }` edits applied in order',
+          items: {
+            type: 'object',
+            properties: {
+              find: { type: 'string', description: 'Exact text to replace' },
+              replace: { type: 'string', description: 'New text (empty to remove)' },
+            },
+            required: ['find', 'replace'],
+            additionalProperties: false,
+          },
+        },
       },
-      ['id', 'find', 'replace'],
+      ['id'],
     ),
     level: 'write',
   },

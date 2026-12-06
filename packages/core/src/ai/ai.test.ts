@@ -230,6 +230,50 @@ describe('retrieve', () => {
     const hits = await retrieve(db, indexer, 'flight madrid', { kind: 'all' })
     expect(hits.map((h) => h.title)).toEqual(['Flight to Madrid'])
   })
+
+  it('keeps exact identifiers at rank #1, excludes Agent Skills, and expands parent sections', async () => {
+    const long = await repo.createNote({
+      content: [
+        '# Architecture Plan',
+        '',
+        '## Phase 1: Overview',
+        'General overview of local-first architecture.',
+        '',
+        '## Phase 9: Billing Decision',
+        'Initial Q1 draft tested Stripe webhooks.',
+        'UPD FINAL DECISION: switched to Paddle Merchant of Record with code PAD-MOR-2026.',
+      ].join('\n'),
+    })
+    // Agent Skill mentioning the exact same code must never leak into retrieve().
+    await repo.createNote({
+      content: [
+        '---',
+        'fixnote: skill',
+        'name: Billing Skill',
+        'slug: billing-skill',
+        'description: Internal billing checklist',
+        '---',
+        'Always verify PAD-MOR-2026 before release.',
+      ].join('\n'),
+    })
+    await indexer.indexSome()
+
+    const hits = await retrieve(db, indexer, 'PAD-MOR-2026', { kind: 'all' })
+    expect(hits.length).toBe(1)
+    expect(hits[0]?.noteId).toBe(long.id)
+    expect(hits[0]?.text).toContain('Paddle Merchant of Record')
+    expect(hits[0]?.text).toContain('Initial Q1 draft')
+  })
+
+  it('never serves stale chunk text after a note is edited before re-indexing', async () => {
+    const n = await repo.createNote({ content: '# Auth Spec\n\nCSS palette uses old blue.' })
+    await indexer.indexSome()
+    await repo.updateContent(n.id, '# Auth Spec\n\nCSS palette switched to emerald green.')
+    // Intentionally do NOT call indexer.indexSome() yet.
+    const hits = await retrieve(db, indexer, 'какие стили', { kind: 'all' })
+    expect(hits[0]?.text).toContain('emerald green')
+    expect(hits[0]?.text).not.toContain('old blue')
+  })
 })
 
 describe('ChatRepo', () => {

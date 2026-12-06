@@ -1,5 +1,7 @@
+import { collapseLargeDetails } from '../notes/sections'
 import type { Embedder, SqlDriver, SqlRow } from '../platform'
-import { CHUNKS_VERSION, chunkNote, contentHash } from './chunk'
+import { parseSkill } from '../skills'
+import { CHUNKS_VERSION, chunkNote, contentHash, formatChunkForEmbedding } from './chunk'
 import { fromBlob, normalize, toBlob } from './vectors'
 
 const MODEL_KEY = 'index.model'
@@ -63,11 +65,12 @@ export class Indexer {
   async indexSome(batch = 8): Promise<number> {
     const rows = await this.db.query<{
       id: string
+      title: string
       content: string
       indexed_hash: string | null
       updated_at: number
     }>(
-      `SELECT id, content, indexed_hash, updated_at FROM notes
+      `SELECT id, title, content, indexed_hash, updated_at FROM notes
         WHERE deleted_at IS NULL AND (indexed_at IS NULL OR indexed_at < updated_at)
         ORDER BY updated_at DESC LIMIT ?`,
       [batch],
@@ -79,11 +82,16 @@ export class Indexer {
         await this.db.execute('UPDATE notes SET indexed_at = ? WHERE id = ?', [stamp, row.id])
         continue
       }
-      const chunks = chunkNote(row.content)
+      // Agent Skills are strictly isolated from note search: keep zero chunks for them.
+      // Collapse huge <details> blocks (e.g. raw 18KB meeting transcripts) before semantic chunking
+      // so conversational filler does not create hub vectors; full verbatim text stays in FTS5.
+      const isSkill = parseSkill(row.content.slice(0, 1400)) !== null
+      const indexableContent = collapseLargeDetails(row.content).text
+      const chunks = isSkill ? [] : chunkNote(indexableContent)
       const vectors = chunks.length
         ? (
             await this.embedder.embed(
-              chunks.map((c) => c.text),
+              chunks.map((c) => formatChunkForEmbedding(c, { title: row.title })),
               'passage',
             )
           ).map(normalize)

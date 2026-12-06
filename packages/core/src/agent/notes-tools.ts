@@ -1,10 +1,17 @@
 import type { AiAction, AiActionKind, AuditLog } from '../ai/audit'
 import type { Indexer } from '../ai/indexer'
-import { retrieve } from '../ai/retrieve'
+import { type Fragment, retrieve } from '../ai/retrieve'
 import { type AttachmentInfo, type Attachments, attachmentIds, attachmentUrl } from '../attachments'
 import { ImageTexts } from '../attachments/image-text'
 import { type McpScope, scopeFolderIds } from '../mcp'
 import type { NotesRepo } from '../notes/repo'
+import {
+  buildNoteOutline,
+  collapseLargeDetails,
+  extractSection,
+  extractTasks,
+  largeNoteHint,
+} from '../notes/sections'
 import type { Folder, Note } from '../notes/types'
 import type { SqlDriver } from '../platform'
 import { protectedReferenceMatches, redactProtectedReferences } from '../privacy/reference'
@@ -40,6 +47,24 @@ export const OPEN_GATE: ToolGate = {
   dailyHidden: '',
 }
 
+export type NoteGetMode = 'full' | 'outline' | 'tasks' | 'raw'
+
+export interface NoteGetOptions {
+  mode?: NoteGetMode
+  section?: string
+}
+
+export interface NoteEdit {
+  find: string
+  replace: string
+}
+
+export interface TokenSavingsEvent {
+  category: 'edit_note' | 'ocr' | 'selective_read' | 'daily_append' | 'skills'
+  savedChars: number
+  noteId?: string
+}
+
 export interface NoteToolsOptions {
   gate: ToolGate
   /** Who changes the notes, for the AI activity log: "Claude (MCP)", "DeepSeek via Fixnote". */
@@ -49,9 +74,11 @@ export interface NoteToolsOptions {
   attachments?: Attachments | null
   /** Each change as it is logged (the assistant lists them under its answer, with Undo all). */
   onChange?: (action: AiAction) => void
+  /** Optional observer for honest, conservative token-savings telemetry (local SQLite only). */
+  onSavings?: (event: TokenSavingsEvent) => void | Promise<void>
   /**
-   * The semantic index when it is ready: search_notes then also finds notes by meaning (the
-   * assistant chat). Without it, search is by words only (the MCP server).
+   * The semantic index when it is ready: search_notes then also finds notes by meaning.
+   * Without it, search is by words only.
    */
   semantic?: () => Indexer | null
   /** More words for search_notes: translations and synonyms of the query (best effort). */
@@ -227,18 +254,60 @@ export class NoteTools {
     throw new Error(`No folder "${ref}". list_folders shows the folders you can use.`)
   }
 
-  private async describe(reach: Reach, n: Note): Promise<string> {
-    return [
+  private recordSavings(event: TokenSavingsEvent) {
+    if (event.savedChars <= 0) return
+    try {
+      void this.opts.onSavings?.(event)
+    } catch {
+      // Telemetry must never break tool execution.
+    }
+  }
+
+  private async describe(reach: Reach, n: Note, opts: NoteGetOptions = {}): Promise<string> {
+    const mode = opts.mode ?? 'full'
+    const header = [
       `# ${title(n)}`,
       `id: ${n.id}`,
       `folder: ${this.folderPath(reach, n.folderId)}`,
       n.pinnedAt ? 'pinned: yes' : '',
       `created: ${iso(n.createdAt)}, edited: ${iso(n.updatedAt)}`,
-      await this.attachmentList(n),
-      `\n${redactProtectedReferences(n.content)}`,
-    ]
-      .filter(Boolean)
-      .join('\n')
+      mode === 'full' || mode === 'raw' ? await this.attachmentList(n) : '',
+    ].filter(Boolean)
+
+    const safe = redactProtectedReferences(n.content)
+    let body: string
+
+    if (opts.section?.trim()) {
+      const sec = extractSection(safe, opts.section)
+      body = sec.content
+      const saved = Math.max(0, safe.length - body.length)
+      if (saved >= 1200)
+        this.recordSavings({ category: 'selective_read', savedChars: saved, noteId: n.id })
+    } else if (mode === 'outline') {
+      body = buildNoteOutline(safe)
+      const saved = Math.max(0, safe.length - body.length)
+      if (saved >= 1200)
+        this.recordSavings({ category: 'selective_read', savedChars: saved, noteId: n.id })
+    } else if (mode === 'tasks') {
+      body = extractTasks(safe)
+      const saved = Math.max(0, safe.length - body.length)
+      if (saved >= 1200)
+        this.recordSavings({ category: 'selective_read', savedChars: saved, noteId: n.id })
+    } else if (mode === 'raw') {
+      body = safe
+    } else {
+      const collapsed = collapseLargeDetails(safe)
+      body = collapsed.text
+      if (collapsed.collapsedChars >= 1200) {
+        this.recordSavings({
+          category: 'selective_read',
+          savedChars: collapsed.collapsedChars,
+          noteId: n.id,
+        })
+      }
+    }
+
+    return [...header, `\n${body}`].join('\n')
   }
 
   /** The note's images and files, for get_attachment. */
@@ -259,7 +328,13 @@ export class NoteTools {
       )
       // Text read from the attachment on this device (OCR or document extraction), when there is some.
       const read = await new ImageTexts(this.db).get(id)
-      if (read) lines.push(`  text in it: ${read.replace(/\s*\n\s*/g, ' / ').slice(0, 600)}`)
+      if (read) {
+        lines.push(`  text in it: ${read.replace(/\s*\n\s*/g, ' / ').slice(0, 600)}`)
+        if (named?.image) {
+          // Conservative estimate: reading extracted OCR text instead of sending an image to Vision (~1200 tok vs ~150 tok).
+          this.recordSavings({ category: 'ocr', savedChars: 3800, noteId: n.id })
+        }
+      }
     }
     return lines.join('\n')
   }
@@ -328,28 +403,68 @@ export class NoteTools {
    * when `folder` is given: the same search as the assistant's own look-up before each answer.
    */
   async search(query: string, limit = 8, folder?: string): Promise<string> {
+    return this.searchMany([query], limit, folder)
+  }
+
+  /**
+   * Runs 1 to 3 query formulations in a single call, merges and deduplicates by note/passage,
+   * filters skills and out-of-scope notes before slicing, and adds section hints on large notes.
+   */
+  async searchMany(queries: readonly string[], limit = 8, folder?: string): Promise<string> {
     await this.need('read')
+    const cleanQueries = [...new Set(queries.map((q) => q.trim()).filter(Boolean))].slice(0, 3)
+    if (!cleanQueries.length) throw new Error('Pass `query` or `queries`.')
+
     const reach = await this.reach()
     const within = folder?.trim() ? this.folderRef(reach, folder) : null
-    const extraKeywords = (await this.opts.expand?.(query).catch(() => [])) ?? []
-    // Ask for more when only part of the notes is visible, then keep the visible ones.
-    let hits = await retrieve(
-      this.db,
-      this.opts.semantic?.() ?? null,
-      query,
-      within ? { kind: 'folder', id: within.id, name: within.name } : { kind: 'all' },
-      { limit: reach.folderIds ? 60 : limit, extraKeywords },
-    )
+    const scope = within
+      ? { kind: 'folder' as const, id: within.id, name: within.name }
+      : { kind: 'all' as const }
+    const semantic = this.opts.semantic?.() ?? null
+    const perQueryLimit = Math.max(reach.folderIds ? 60 : limit * 2, 16)
+
+    const merged = new Map<string, Fragment>()
+    for (const q of cleanQueries) {
+      const extraKeywords = (await this.opts.expand?.(q).catch(() => [])) ?? []
+      const hits = await retrieve(this.db, semantic, q, scope, {
+        limit: perQueryLimit,
+        extraKeywords,
+      })
+      for (const h of hits) {
+        const key = `${h.noteId}:${h.ord}`
+        const prev = merged.get(key)
+        if (!prev || h.score > prev.score) {
+          merged.set(
+            key,
+            prev
+              ? {
+                  ...h,
+                  via: {
+                    keyword: h.via.keyword || prev.via.keyword,
+                    semantic: h.via.semantic || prev.via.semantic,
+                  },
+                }
+              : h,
+          )
+        }
+      }
+    }
+
+    let hits = [...merged.values()].sort((a, b) => b.score - a.score)
     const ids = [...new Set(hits.map((h) => h.noteId))]
     const rows = ids.length
-      ? await this.db.query<{ id: string; folder_id: string | null; head: string }>(
-          `SELECT id, folder_id, substr(content, 1, 1400) AS head FROM notes WHERE id IN (${ids.map(() => '?').join(',')})`,
+      ? await this.db.query<{ id: string; folder_id: string | null; content: string }>(
+          `SELECT id, folder_id, content FROM notes WHERE id IN (${ids.map(() => '?').join(',')})`,
           ids,
         )
       : []
     const folderOf = new Map(rows.map((r) => [r.id, r.folder_id]))
-    const skillIds = new Set(rows.filter((r) => parseSkill(r.head) !== null).map((r) => r.id))
-    // Strictly isolate Agent Skills from regular note search.
+    const contentOf = new Map(rows.map((r) => [r.id, r.content]))
+    const skillIds = new Set(
+      rows.filter((r) => parseSkill(r.content.slice(0, 1400)) !== null).map((r) => r.id),
+    )
+
+    // Strictly isolate Agent Skills from regular note search BEFORE slicing to `limit`.
     hits = hits.filter((h) => !skillIds.has(h.noteId))
     if (reach.folderIds) {
       hits = hits.filter((h) =>
@@ -358,25 +473,34 @@ export class NoteTools {
     }
     hits = hits.slice(0, limit)
     if (!hits.length) {
-      return within
-        ? `No notes in "${this.folderPath(reach, within.id)}" match "${query}".`
-        : `No notes match "${query}".`
+      const label = cleanQueries.join('" / "')
+      if (within) {
+        return `No notes in "${this.folderPath(reach, within.id)}" match "${label}". Try searching without a folder filter or call list_recent(folder="${this.folderPath(reach, within.id)}").`
+      }
+      if (!semantic) {
+        return `No notes match "${label}" (keyword search only — semantic index unavailable). Try synonyms or another language via queries: [...], or call list_recent / list_folders.`
+      }
+      return `No notes match "${label}". Try broader terms or call list_folders / list_recent if the note uses very different wording.`
     }
+
     return hits
-      .map(
-        (h, i) =>
-          `${i + 1}. ${title(h)} (id: ${h.noteId}, in ${this.folderPath(reach, folderOf.get(h.noteId) ?? null)}, edited ${iso(h.updatedAt)})\n${h.text
-            .split('\n')
-            .map((l) => `   ${l}`)
-            .join('\n')}`,
-      )
+      .map((h, i) => {
+        const raw = contentOf.get(h.noteId)
+        const hint = raw ? largeNoteHint(raw) : ''
+        const meta = `${i + 1}. ${title(h)} (id: ${h.noteId}, in ${this.folderPath(reach, folderOf.get(h.noteId) ?? null)}, edited ${iso(h.updatedAt)})`
+        const body = h.text
+          .split('\n')
+          .map((l) => `   ${l}`)
+          .join('\n')
+        return hint ? `${meta}\n   ${hint}\n${body}` : `${meta}\n${body}`
+      })
       .join('\n\n')
   }
 
-  async get(id: string): Promise<string> {
+  async get(id: string, opts: NoteGetOptions = {}): Promise<string> {
     await this.need('read')
     const reach = await this.reach()
-    return this.describe(reach, await this.visibleNote(reach, id))
+    return this.describe(reach, await this.visibleNote(reach, id), opts)
   }
 
   /** Notes, last edited first: all of them, or those of one folder (and its subfolders). */
@@ -481,32 +605,65 @@ export class NoteTools {
 
   /** Replaces one exact passage of a note (it must occur once), leaving the rest as it is. */
   async edit(id: string, find: string, replace: string): Promise<string> {
+    return this.editBatch(id, [{ find, replace }])
+  }
+
+  /**
+   * Atomically applies 1 to 20 exact replacements in order. If any edit fails to match uniquely or
+   * touches a protected fragment, nothing is written and an error identifies the failing edit.
+   */
+  async editBatch(id: string, edits: readonly NoteEdit[]): Promise<string> {
     await this.need('write')
+    if (!edits.length) throw new Error('Give at least one edit (`find` + `replace`, or `edits`).')
+    if (edits.length > 20) throw new Error('At most 20 edits can be applied in one edit_note call.')
     const note = await this.visibleNote(await this.reach(), id)
-    if (!find) throw new Error('Give the exact text to replace (`find`).')
-    const at = note.content.indexOf(find)
-    if (at < 0) {
-      throw new Error(
-        `The text to replace was not found in "${title(note)}". Read the note with get_note and copy the passage exactly.`,
-      )
+    let cur = note.content
+    let totalPatchChars = 0
+
+    for (let i = 0; i < edits.length; i++) {
+      const { find, replace } = edits[i]!
+      const prefix = edits.length > 1 ? `Edit #${i + 1}: ` : ''
+      if (!find) throw new Error(`${prefix}Give the exact text to replace (\`find\`).`)
+      const at = cur.indexOf(find)
+      if (at < 0) {
+        throw new Error(
+          `${prefix}The text to replace was not found in "${title(note)}". Read the note with get_note and copy the passage exactly.`,
+        )
+      }
+      if (cur.indexOf(find, at + 1) >= 0) {
+        throw new Error(`${prefix}The text to replace occurs more than once. Include more of it.`)
+      }
+      const refs = protectedReferenceMatches(cur)
+      if (refs.some((m) => at < m.index + m[0].length && at + find.length > m.index)) {
+        throw new AccessError(
+          `${prefix}The edit overlaps a protected fragment. Edit only regular text.`,
+        )
+      }
+      const next = cur.slice(0, at) + replace + cur.slice(at + find.length)
+      if (protectedReferenceMatches(next).length !== refs.length) {
+        throw new AccessError(
+          `${prefix}Protected fragments can only be changed in the note editor.`,
+        )
+      }
+      totalPatchChars += find.length + replace.length
+      cur = next
     }
-    if (note.content.indexOf(find, at + 1) >= 0) {
-      throw new Error('The text to replace occurs more than once. Include more of it.')
-    }
-    const refs = protectedReferenceMatches(note.content)
-    if (refs.some((m) => at < m.index + m[0].length && at + find.length > m.index)) {
-      throw new AccessError('The edit overlaps a protected fragment. Edit only regular text.')
-    }
-    const next = note.content.slice(0, at) + replace + note.content.slice(at + find.length)
-    if (protectedReferenceMatches(next).length !== refs.length) {
-      throw new AccessError('Protected fragments can only be changed in the note editor.')
-    }
-    if (!next.trim()) throw new Error('The note would be empty. To remove the note, delete it.')
-    await this.track(this.meta('update', `Edited "${title(note)}"`), [id], async () => {
-      await this.repo.updateContent(id, next, { base: note.content, fromAgent: true })
+
+    if (!cur.trim()) throw new Error('The note would be empty. To remove the note, delete it.')
+    const summary =
+      edits.length === 1
+        ? `Edited "${title(note)}"`
+        : `Applied ${edits.length} edits to "${title(note)}"`
+    await this.track(this.meta('update', summary), [id], async () => {
+      await this.repo.updateContent(id, cur, { base: note.content, fromAgent: true })
       return {}
     })
-    return `Edited "${title(note)}".`
+    // Conservative savings vs full-note rewrite (`update_note`): output tokens saved.
+    const saved = Math.max(0, cur.length - totalPatchChars)
+    if (saved >= 200) this.recordSavings({ category: 'edit_note', savedChars: saved, noteId: id })
+    return edits.length === 1
+      ? `Edited "${title(note)}".`
+      : `Applied ${edits.length} edits to "${title(note)}".`
   }
 
   async move(id: string, folder: string | null): Promise<string> {
@@ -614,14 +771,20 @@ export class NoteTools {
         existing ? [existing.id] : [],
         async () => {
           const note = existing ?? (await this.repo.getOrCreateDaily(day, () => `# ${day}`))
-          await this.repo.updateContent(note.id, `${note.content.trimEnd()}\n\n${append.trim()}`, {
+          const updated = `${note.content.trimEnd()}\n\n${append.trim()}`
+          await this.repo.updateContent(note.id, updated, {
             base: note.content,
             fromAgent: true,
           })
-          return { id: note.id, created: existing ? [] : [note.id] }
+          return { id: note.id, len: updated.length, created: existing ? [] : [note.id] }
         },
       )
-      return this.describe(reach, (await this.repo.getNote(result.id)) as Note)
+      const confirmation = `Added to daily note ${day} (id: ${result.id}). Call daily_note(date="${day}") to read the full note.`
+      const saved = Math.max(0, result.len - confirmation.length)
+      if (saved >= 200) {
+        this.recordSavings({ category: 'daily_append', savedChars: saved, noteId: result.id })
+      }
+      return confirmation
     }
     await this.need('read')
     const note = await this.dailyNote(day)

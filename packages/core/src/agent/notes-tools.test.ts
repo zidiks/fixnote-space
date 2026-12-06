@@ -152,4 +152,82 @@ describe('NoteTools and images', () => {
     // Scoped path resolution matches the redacted path without the hidden ancestor.
     expect(await scoped.recent(10, 'SharedWork / Roadmap')).toContain('Q4')
   })
+
+  it('supports selective get_note modes, section extraction, and large <details> collapsing', async () => {
+    const transcript = 'Speaker: hello world.\n'.repeat(200)
+    const n = await repo.createNote({
+      content: [
+        '# Weekly Sync',
+        '',
+        '## Decisions',
+        '- Keep local MCP free.',
+        '- [ ] Ship benchmark dashboard',
+        '- [x] Tag checkpoint',
+        '',
+        '<details>',
+        '<summary>Transcript</summary>',
+        '',
+        transcript,
+        '</details>',
+      ].join('\n'),
+    })
+
+    const full = await tools.get(n.id)
+    expect(full).toContain('Keep local MCP free.')
+    expect(full).toContain('[Collapsed section "Transcript"')
+    expect(full).not.toContain(transcript)
+
+    const raw = await tools.get(n.id, { mode: 'raw' })
+    expect(raw).toContain(transcript.trim())
+
+    const sec = await tools.get(n.id, { section: 'Transcript' })
+    expect(sec).toContain('## Transcript')
+    expect(sec).toContain('Speaker: hello world.')
+
+    const outline = await tools.get(n.id, { mode: 'outline' })
+    expect(outline).toContain('## Decisions')
+    expect(outline).toContain('<details> Transcript')
+
+    const tasks = await tools.get(n.id, { mode: 'tasks' })
+    expect(tasks).toContain('1 open / 2 total')
+    expect(tasks).toContain('- [ ] Ship benchmark dashboard')
+  })
+
+  it('applies atomic batch edits and rolls back completely if any edit fails', async () => {
+    const n = await repo.createNote({
+      content: '# Spec\n\n- limit: 100\n- timeout: 30s\n- mode: old',
+    })
+    await expect(
+      tools.editBatch(n.id, [
+        { find: 'limit: 100', replace: 'limit: 200' },
+        { find: 'does-not-exist', replace: 'nope' },
+      ]),
+    ).rejects.toThrow('Edit #2')
+    // First edit must NOT have been persisted.
+    expect((await repo.getNote(n.id))?.content).toContain('limit: 100')
+
+    const res = await tools.editBatch(n.id, [
+      { find: 'limit: 100', replace: 'limit: 200' },
+      { find: 'timeout: 30s', replace: 'timeout: 60s' },
+      { find: 'mode: old', replace: 'mode: smart' },
+    ])
+    expect(res).toBe('Applied 3 edits to "Spec".')
+    const after = (await repo.getNote(n.id))?.content
+    expect(after).toContain('limit: 200')
+    expect(after).toContain('timeout: 60s')
+    expect(after).toContain('mode: smart')
+  })
+
+  it('returns lean confirmation on daily_note(append) and supports multi-query search_notes', async () => {
+    await repo.createNote({ content: '# Auth Guard\n\nProgressive backoff via auth_otp_buckets.' })
+    const multi = await tools.searchMany(['несуществующее', 'auth_otp_buckets'], 5)
+    expect(multi).toContain('Auth Guard')
+
+    const appended = await tools.daily('2026-12-06', '- [x] Shipped batch edits')
+    expect(appended).toContain('Added to daily note 2026-12-06')
+    expect(appended).not.toContain('- [x] Shipped batch edits')
+
+    const readBack = await tools.daily('2026-12-06')
+    expect(readBack).toContain('- [x] Shipped batch edits')
+  })
 })

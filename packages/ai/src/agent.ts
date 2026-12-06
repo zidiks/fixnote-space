@@ -202,12 +202,20 @@ export function buildAgentMessages(input: AgentInput): AgentMessage[] {
     )
     .join('\n\n')
   const partial = input.fragments.some((f) => f.partial)
+  const remainingSections = input.fragments.find(
+    (f) => f.remainingSections?.length,
+  )?.remainingSections
+  const partialHint = partial
+    ? remainingSections?.length
+      ? `\n\nThe note goes on past these fragments (unseen sections: ${remainingSections.join(', ')}). Call get_note(id, section="...") or get_note(id) before answering about later parts or changing the note.`
+      : '\n\nThe note goes on past these fragments: read all of it with get_note before changing it.'
+    : ''
   const asText = Boolean(input.historyAsText && input.history.length)
   const summary = input.summary?.trim() || ''
   // The summary goes with the first earlier question, or with this message when there is none.
   const summaryHere = summary && (asText || !input.history.length)
   const fragmentsBlock = fragments
-    ? `${input.followUp ? 'Note fragments (only a few: the message seems to go on with what is already in the conversation; search_notes finds more)' : 'Note fragments'}:\n\n${fragments}${partial ? '\n\nThe note goes on past these fragments: read all of it with get_note before changing it.' : ''}`
+    ? `${input.followUp ? 'Note fragments (only a few: the message seems to go on with what is already in the conversation; search_notes finds more)' : 'Note fragments'}:\n\n${fragments}${partialHint}`
     : 'Note fragments: none were found.'
   return [
     { role: 'system', content: agentSystem(input.memory) },
