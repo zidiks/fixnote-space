@@ -1,0 +1,275 @@
+---
+import ArrowLeft from '@lucide/astro/icons/arrow-left'
+import ArrowRight from '@lucide/astro/icons/arrow-right'
+import Bell from '@lucide/astro/icons/bell'
+import Check from '@lucide/astro/icons/check'
+import CheckCheck from '@lucide/astro/icons/check-check'
+import ChevronDown from '@lucide/astro/icons/chevron-down'
+import Copy from '@lucide/astro/icons/copy'
+import FileText from '@lucide/astro/icons/file-text'
+import Folder from '@lucide/astro/icons/folder'
+import FolderPlus from '@lucide/astro/icons/folder-plus'
+import History from '@lucide/astro/icons/rotate-ccw-clock'
+import Inbox from '@lucide/astro/icons/inbox'
+import MessageCircle from '@lucide/astro/icons/message-circle'
+import Search from '@lucide/astro/icons/search'
+import Sparkles from '@lucide/astro/icons/sparkles'
+import SquarePen from '@lucide/astro/icons/square-pen'
+import WandSparkles from '@lucide/astro/icons/wand-sparkles'
+import X from '@lucide/astro/icons/x'
+import { type Lang, t } from '../../i18n'
+import { STATUS_KEYS } from '../../scripts/tidy/timeline'
+import '../../styles/tidy-card.css'
+
+/**
+ * Animated "Tidy up" card for the "Save now. Sort later." block (scripts/tidy):
+ * opens the AI-picked folder menu, checks and accepts a folder move, accepts
+ * all suggested titles, merges a duplicate, rests, then scans to loop cleanly.
+ */
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const c = t(lang).tidyCard
+const i14 = { size: 14, 'stroke-width': 1.5 }
+const i16 = { size: 16, 'stroke-width': 1.5 }
+const i20 = { size: 20, 'stroke-width': 1.75 }
+---
+
+<div class="tu" data-tidy-card aria-hidden="true" translate="no">
+  <div class="tu-main">
+    <div class="tu-titlebar">
+      <div class="tu-history">
+        <span class="tu-icon-btn-28"><ArrowLeft {...i16} class="tu-icon" /></span>
+        <span class="tu-icon-btn-28 tu-op50"><ArrowRight {...i16} class="tu-icon" /></span>
+      </div>
+      <div class="tu-place">
+        <span class="tu-label13">{c.place}</span>
+        <ChevronDown {...i14} class="tu-icon tu-op60" />
+      </div>
+      <div class="tu-bar-actions">
+        <span class="tu-icon-btn-28"><Bell {...i16} class="tu-icon" /></span>
+        <span class="tu-icon-btn-28"><MessageCircle {...i16} class="tu-icon" /></span>
+      </div>
+    </div>
+
+    <div class="tu-content">
+      <div class="tu-column">
+        <div class="tu-header">
+          <div class="tu-title-row">
+            <div class="tu-title">
+              <WandSparkles {...i20} class="tu-icon-fg" />
+              <p class="tu-h1">{c.title}</p>
+            </div>
+            <div class="tu-head-actions">
+              <span class="tu-ghost-btn">
+                <History {...i16} class="tu-icon" />
+                <span>{c.history}</span>
+              </span>
+              <span class="tu-outline-btn" data-a="scan">
+                <WandSparkles {...i16} class="tu-icon" />
+                <span>{c.scan}</span>
+              </span>
+            </div>
+          </div>
+          <p class="tu-status">
+            {
+              STATUS_KEYS.map((k, i) => (
+                <span class={i ? 'tu-layer-hidden' : 'tu-layer'} data-a={`status-${k}`}>
+                  {c.status[k]}
+                </span>
+              ))
+            }
+          </p>
+        </div>
+
+        <div class="tu-section" data-a="secFolders">
+          <div class="tu-section-header">
+            <span class="tu-overline">
+              <span>{c.sections.folders}</span>
+              <span class="tu-count-stack">
+                <span class="tu-layer" data-a="fcount3">3</span>
+                <span class="tu-layer-hidden" data-a="fcount2">2</span>
+              </span>
+            </span>
+            <span class="tu-bulk">
+              <span class="tu-icon-btn-28"><X {...i16} class="tu-icon" /></span>
+              <span class="tu-accept-all">
+                <CheckCheck {...i16} class="tu-icon" />
+                <span>{c.acceptAll}</span>
+              </span>
+            </span>
+          </div>
+          <div class="tu-list" data-a="foldersList">
+            {
+              c.folders.map((f, i) => (
+                <div class={i < c.folders.length - 1 ? 'tu-row-line' : 'tu-row'} data-a={`frow${i}`}>
+                  <FileText {...i16} class="tu-icon" />
+                  <div class="tu-text">
+                    <p class="tu-note-title">{f.note}</p>
+                    <div class="tu-change">
+                      <span class="tu-from">
+                        {
+                          f.fromIcon === 'inbox' ? (
+                            <Inbox {...i14} class="tu-icon" />
+                          ) : (
+                            <Folder {...i14} class="tu-icon" />
+                          )
+                        }
+                        <span>{f.from}</span>
+                      </span>
+                      <ArrowRight {...i14} class="tu-icon" />
+                      <span class="tu-chip" data-a={i === 0 ? 'chip0' : undefined}>
+                        <Folder {...i14} class="tu-icon-fg" />
+                        <span>{f.to}</span>
+                        <ChevronDown {...i14} class="tu-icon" />
+                      </span>
+                    </div>
+                  </div>
+                  <div class="tu-actions">
+                    <span class="tu-icon-btn-32"><X {...i16} class="tu-icon" /></span>
+                    <span class="tu-accept-btn" data-a={i === 0 ? 'accept0' : undefined}>
+                      <Check {...i16} class="tu-icon" />
+                      <span>{c.accept}</span>
+                    </span>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+
+        <div class="tu-section" data-a="secTitles">
+          <div class="tu-section-header">
+            <span class="tu-overline">
+              <span>{c.sections.titles}</span>
+              <span class="tu-count-stack">
+                <span class="tu-layer">2</span>
+              </span>
+            </span>
+            <span class="tu-bulk">
+              <span class="tu-icon-btn-28"><X {...i16} class="tu-icon" /></span>
+              <span class="tu-accept-all" data-a="titlesAll">
+                <CheckCheck {...i16} class="tu-icon" />
+                <span>{c.acceptAll}</span>
+              </span>
+            </span>
+          </div>
+          <div class="tu-list">
+            {
+              c.titles.map((item, i) => (
+                <div class={i < c.titles.length - 1 ? 'tu-row-line' : 'tu-row'} data-a={`trow${i}`}>
+                  <FileText {...i16} class="tu-icon" />
+                  <div class="tu-text">
+                    <p class="tu-before">{item.before}</p>
+                    <div class="tu-after">
+                      <ArrowRight {...i14} class="tu-icon" />
+                      <span class="tu-after-title">{item.after}</span>
+                      <span class="tu-icon-btn-28"><SquarePen {...i16} class="tu-icon" /></span>
+                    </div>
+                  </div>
+                  <div class="tu-actions">
+                    <span class="tu-icon-btn-32"><X {...i16} class="tu-icon" /></span>
+                    <span class="tu-accept-btn">
+                      <Check {...i16} class="tu-icon" />
+                      <span>{c.accept}</span>
+                    </span>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+
+        <div class="tu-section" data-a="secDups">
+          <div class="tu-section-header-dup">
+            <span class="tu-overline">
+              <span>{c.sections.duplicates}</span>
+              <span class="tu-op60">1</span>
+            </span>
+            <span class="tu-hint">{c.duplicate.hint}</span>
+          </div>
+          <div class="tu-list">
+            <div class="tu-row" data-a="drow">
+              <Copy {...i16} class="tu-icon" />
+              <div class="tu-notes">
+                <div class="tu-note-line">
+                  <span class="tu-dup-title">{c.duplicate.a.title}</span>
+                  <span class="tu-meta">{c.duplicate.a.meta}</span>
+                </div>
+                <div class="tu-note-line">
+                  <span class="tu-dup-title">{c.duplicate.b.title}</span>
+                  <span class="tu-meta">{c.duplicate.b.meta}</span>
+                </div>
+              </div>
+              <div class="tu-actions">
+                <span class="tu-icon-btn-32"><X {...i16} class="tu-icon" /></span>
+                <span class="tu-text-btn">{c.compare}</span>
+                <span class="tu-accept-btn" data-a="merge">
+                  <Check {...i16} class="tu-icon" />
+                  <span>{c.merge}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tu-menu" data-a="menu">
+    <div class="tu-menu-search">
+      <Search {...i14} class="tu-icon" />
+      <span class="tu-menu-placeholder">{c.menu.search}</span>
+    </div>
+    <div class="tu-sep"></div>
+    <div class="tu-menu-items">
+      <span class="tu-menu-hover" data-a="menuHover"></span>
+      {
+        c.menu.items.map((it, i) => (
+          <div class:list={['tu-menu-item', 'indent' in it && it.indent && 'tu-menu-indent']} data-a={`mi${i}`}>
+            {
+              'icon' in it && it.icon === 'inbox' ? (
+                <Inbox {...i16} class="tu-icon-fg" />
+              ) : (
+                <Folder {...i16} class="tu-icon-fg" />
+              )
+            }
+            <span class="tu-menu-label">{it.label}</span>
+            {'hint' in it && it.hint && <span class="tu-menu-hint">{c.menu.current}</span>}
+            {
+              'ai' in it && it.ai && (
+                <>
+                  <Sparkles {...i14} class="tu-icon-brand" />
+                  <Check {...i16} class="tu-icon-fg" />
+                </>
+              )
+            }
+          </div>
+        ))
+      }
+    </div>
+    <div class="tu-sep"></div>
+    <div class="tu-menu-footer">
+      <div class="tu-menu-item">
+        <FolderPlus {...i16} class="tu-icon-fg" />
+        <span class="tu-menu-label">{c.menu.newFolder}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="tu-pointer" data-a="pointer">
+    <svg class="tu-arrow" data-a="arrow" width="14" height="19" viewBox="0 0 14 19" fill="none">
+      <path
+        d="M1.2 1.2v14.3l3.6-3.4 2.6 5.9 2.5-1.1-2.6-5.8h5z"
+        fill="#211f1c"
+        stroke="#fff"
+        stroke-width="1.4"
+        stroke-linejoin="round"
+      />
+    </svg>
+  </div>
+</div>
+<script>
+  import '../../scripts/tidy/main'
+</script>

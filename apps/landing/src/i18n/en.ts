@@ -313,6 +313,80 @@ export const en = {
     },
   },
 
+  /** The animated "Tidy up" card (TidyCard.astro, scripts/tidy): demo notes only. */
+  tidyCard: {
+    place: 'Tidy up',
+    title: 'Tidy up',
+    history: 'History',
+    scan: 'Scan',
+    acceptAll: 'Accept all',
+    accept: 'Accept',
+    compare: 'Compare',
+    merge: 'Merge',
+    status: {
+      s6: '6 suggestions',
+      s5: '5 suggestions',
+      s3: '3 suggestions',
+      s2: '2 suggestions',
+      scanning: 'Scanning…',
+    },
+    sections: {
+      folders: 'Folders',
+      titles: 'Titles',
+      duplicates: 'Duplicates',
+    },
+    folders: [
+      {
+        note: 'Call the service center about the washing machine, ticket 48213',
+        from: 'No folder',
+        fromIcon: 'inbox' as const,
+        to: 'Personal',
+      },
+      {
+        note: 'Onboarding idea: show the view picker only after the first note',
+        from: 'No folder',
+        fromIcon: 'inbox' as const,
+        to: 'Ideas',
+      },
+      {
+        note: 'Coworking Wi-Fi password: ask the admin on the second floor',
+        from: 'Personal',
+        fromIcon: 'folder' as const,
+        to: 'Work',
+      },
+    ],
+    titles: [
+      {
+        before: 'Call the service center about the washing machine, ticket 48213',
+        after: 'Call the service center',
+      },
+      {
+        before: 'Coworking Wi-Fi password: ask the admin on the second floor',
+        after: 'Coworking Wi-Fi password',
+      },
+    ],
+    duplicate: {
+      hint: 'Unique content from the second note will be added to the first',
+      a: { title: 'Fixnote 2.0 launch plan', meta: 'Projects · Nov 12 · stays' },
+      b: { title: '2.0 launch — tasks', meta: 'No folder · Nov 3 · to trash' },
+    },
+    menu: {
+      search: 'Find folder',
+      current: 'Current',
+      newFolder: 'New folder…',
+      items: [
+        { label: 'No folder', icon: 'inbox' as const, hint: true },
+        { label: 'Work' },
+        { label: 'Projects', indent: true },
+        { label: 'Meetings', indent: true },
+        { label: 'Personal', ai: true },
+        { label: 'Ideas' },
+        { label: 'Reading' },
+        { label: 'Links' },
+      ],
+    },
+  },
+
   /** The animated app under the hero (HeroApp.astro, scripts/hero): demo notes only. */
   heroApp: {
     people: { alex: 'Alex', sofia: 'Sofia', ben: 'Ben' },

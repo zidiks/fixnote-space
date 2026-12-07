@@ -1,11 +1,10 @@
 ---
-import { Image } from 'astro:assets'
 import ArrowLink from '../../components/ArrowLink.astro'
 import { type Lang, t } from '../../i18n'
 import { featurePath } from '../../lib/pages'
-import { landingShot } from '../../lib/shots'
+import TidyCard from './TidyCard.astro'
 
-/** Tidy up: the words and three points on the left, the Tidy up screen on the right. */
+/** Tidy up: the words and three points on the left, the live Tidy up card on the right. */
 interface Props {
   lang: Lang
 }
@@ -37,7 +36,7 @@ const c = t(lang).landing.tidy
       <ArrowLink href={featurePath(lang, 'tidy-up')} size="lg" class="fx">{c.link}</ArrowLink>
     </div>
   </div>
-  <div class="tidy-shot fx">
-    <Image src={landingShot('tidy', lang)} alt={c.alt} widths={[578, 1156]} sizes="(min-width: 1069px) 578px, 100vw" />
+  <div class="tidy-shot tidy-shot-live fx" role="img" aria-label={c.alt}>
+    <TidyCard lang={lang} />
   </div>
 </section>

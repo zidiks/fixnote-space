@@ -305,6 +305,79 @@ export const es: Dict = {
     },
   },
 
+  tidyCard: {
+    place: 'Poner orden',
+    title: 'Poner orden',
+    history: 'Historial',
+    scan: 'Escanear',
+    acceptAll: 'Aceptar todo',
+    accept: 'Aceptar',
+    compare: 'Comparar',
+    merge: 'Fusionar',
+    status: {
+      s6: '6 sugerencias',
+      s5: '5 sugerencias',
+      s3: '3 sugerencias',
+      s2: '2 sugerencias',
+      scanning: 'Escaneando…',
+    },
+    sections: {
+      folders: 'Carpetas',
+      titles: 'Títulos',
+      duplicates: 'Duplicados',
+    },
+    folders: [
+      {
+        note: 'Llamar al servicio técnico por la lavadora, ticket 48213',
+        from: 'Sin carpeta',
+        fromIcon: 'inbox' as const,
+        to: 'Personal',
+      },
+      {
+        note: 'Idea de bienvenida: mostrar el selector de vista tras la primera nota',
+        from: 'Sin carpeta',
+        fromIcon: 'inbox' as const,
+        to: 'Ideas',
+      },
+      {
+        note: 'Clave Wi-Fi del coworking: preguntar en recepción en la segunda planta',
+        from: 'Personal',
+        fromIcon: 'folder' as const,
+        to: 'Trabajo',
+      },
+    ],
+    titles: [
+      {
+        before: 'Llamar al servicio técnico por la lavadora, ticket 48213',
+        after: 'Llamar al servicio técnico',
+      },
+      {
+        before: 'Clave Wi-Fi del coworking: preguntar en recepción en la segunda planta',
+        after: 'Clave Wi-Fi del coworking',
+      },
+    ],
+    duplicate: {
+      hint: 'El contenido único de la segunda nota se añadirá a la primera',
+      a: { title: 'Plan de lanzamiento Fixnote 2.0', meta: 'Proyectos · 12 nov · se queda' },
+      b: { title: 'Lanzamiento 2.0 — tareas', meta: 'Sin carpeta · 3 nov · a la papelera' },
+    },
+    menu: {
+      search: 'Buscar carpeta',
+      current: 'Actual',
+      newFolder: 'Nueva carpeta…',
+      items: [
+        { label: 'Sin carpeta', icon: 'inbox' as const, hint: true },
+        { label: 'Trabajo' },
+        { label: 'Proyectos', indent: true },
+        { label: 'Reuniones', indent: true },
+        { label: 'Personal', ai: true },
+        { label: 'Ideas' },
+        { label: 'Lectura' },
+        { label: 'Enlaces' },
+      ],
+    },
+  },
+
   heroApp: {
     people: { alex: 'Álex', sofia: 'Sofía', ben: 'Ben' },
     sidebar: {
