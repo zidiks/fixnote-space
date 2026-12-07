@@ -115,8 +115,8 @@
 
 @media (min-width: 1069px) {
   .intro {
-    --hero-y: max(150px, calc(336 * var(--u)));
-    --app-y0: max(92vh, calc(var(--hero-bottom, var(--hero-y) + 375 * var(--u)) + 64 * var(--u)));
+    --hero-y: max(140px, calc(210 * var(--u)));
+    --app-y0: max(64vh, calc(var(--hero-bottom, var(--hero-y) + 355 * var(--u)) + 52 * var(--u)));
     /* The app's top once it has slid up: it and the card above it, centred under the header. */
     --app-y1: calc(max(100px, (100vh - 847 * var(--u)) / 2 + 36px) + 225 * var(--u));
   }
@@ -129,7 +129,7 @@
     top: var(--hero-y);
     right: 0;
     left: 0;
-    gap: calc(56 * var(--u));
+    gap: calc(44 * var(--u));
   }
   .hero-title {
     font-size: calc(72 * var(--u));
@@ -141,13 +141,13 @@
   .hero-lead {
     max-width: none;
     white-space: pre-line;
-    margin-top: calc(24 * var(--u));
+    margin-top: calc(22 * var(--u));
     font-size: calc(18 * var(--u));
     line-height: calc(23 * var(--u));
     letter-spacing: calc(-0.2 * var(--u));
   }
   .hero-actions {
-    gap: calc(24 * var(--u));
+    gap: calc(20 * var(--u));
   }
   .hero .btn-pill {
     height: calc(56 * var(--u));
@@ -260,7 +260,7 @@
   }
   .fly-offline {
     --x0: calc(50cqw - 773.25 * var(--ux));
-    --y0: 34.35cqh;
+    --y0: 27cqh;
     --x1: calc(50cqw - 764.5 * var(--u));
     --y1: calc(var(--app-y1) + 186 * var(--u));
     --x2: calc(50cqw - 144 * var(--u));
@@ -270,7 +270,7 @@
   }
   .fly-encrypted {
     --x0: calc(50cqw + 467.75 * var(--ux));
-    --y0: 22.22cqh;
+    --y0: 17.5cqh;
     --x1: calc(50cqw + 476.5 * var(--u));
     --y1: calc(var(--app-y1) + 196 * var(--u));
     --x2: calc(50cqw + 168 * var(--u));
@@ -281,7 +281,7 @@
   .fly-together {
     border-radius: calc(24 * var(--u));
     --x0: calc(50cqw + 139 * var(--ux));
-    --y0: max(66.2cqh, calc(var(--hero-bottom, var(--hero-y) + 375 * var(--u)) + 48 * var(--u)));
+    --y0: max(58cqh, calc(var(--hero-bottom, var(--hero-y) + 355 * var(--u)) + 36 * var(--u)));
     --x1: calc(50cqw - 134.5 * var(--u));
     --y1: calc(var(--app-y1) - 215 * var(--u));
     --x2: calc(50cqw - 144 * var(--u));

@@ -541,11 +541,8 @@
     .hdr-bar {
       width: min(calc(min(1728 * var(--u), 100% - 48px) + 48 * var(--u)), 100% - 24px);
       height: 88px;
-      margin-top: calc(48 * var(--u));
-      padding: 0 40px;
-    }
-    .hdr[data-float] .hdr-bar {
       margin-top: 16px;
+      padding: 0 40px;
     }
     .hdr-download {
       height: 56px;
@@ -556,7 +553,7 @@
       margin-left: 40px;
     }
     .hdr-space {
-      height: calc(88px + 48 * clamp(0.8px, min(100vw / 1640, 100vh / 960), 1px));
+      height: 104px;
     }
   }
   @media (min-width: 1069px) and (max-width: 1439px) {

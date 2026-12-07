@@ -244,8 +244,8 @@ export const mock = {
     },
     panel: {
       accept: 'Принять',
-      discard: 'Отклонить',
-      tryAgain: 'Попробовать снова',
+      discard: 'Отмена',
+      tryAgain: 'Ещё раз',
       esc: 'Esc',
     },
   },
