@@ -531,6 +531,10 @@ export const es: Dict = {
           a: 'Tus notas permanecen en tus dispositivos. Pro sigue activo hasta el final del periodo pagado y luego vuelves a Free. Las funciones en la nube se pausan hasta que renueves.',
         },
         {
+          q: '¿Qué pasa si los servidores de Fixnote se caen o elimino mi cuenta?',
+          a: 'Tus notas siguen en tu dispositivo en una base de datos SQLite local junto con tus adjuntos. La app de escritorio, la búsqueda, la IA local (ONNX u Ollama), el servidor MCP local (fixnote-mcp) y la exportación a Markdown siguen funcionando sin cuenta y sin nuestros servidores. Solo dejan de funcionar la sincronización y las funciones en la nube.',
+        },
+        {
           q: '¿Qué dispositivos admite Fixnote?',
           a: 'Fixnote está disponible para Windows, macOS y en el navegador. También puedes usar la versión web en tu teléfono.',
         },
@@ -1140,6 +1144,10 @@ export const es: Dict = {
         a: 'Se quedan en tus dispositivos. La sincronización solo descarga cambios, y lo demás que pasa por el servidor se desactiva hasta que renueves.',
       },
       {
+        q: '¿Qué pasa si los servidores de Fixnote se caen o elimino mi cuenta?',
+        a: 'Tus notas siguen en tu dispositivo en una base de datos SQLite local junto con tus adjuntos. La app de escritorio, la búsqueda, la IA local (ONNX u Ollama), el servidor MCP local (fixnote-mcp) y la exportación a Markdown siguen funcionando sin cuenta y sin nuestros servidores. Solo dejan de funcionar la sincronización y las funciones en la nube.',
+      },
+      {
         q: '¿Y si pierdo mi frase de 12 palabras?',
         a: 'En los dispositivos donde ya iniciaste sesión conservas tus notas, y desde ahí puedes añadir un dispositivo nuevo sin la frase. Si pierdes la frase y todos los dispositivos, nadie puede recuperar las notas, tampoco nosotros.',
       },
@@ -1281,6 +1289,10 @@ export const es: Dict = {
         title: 'Totalmente local',
         text: 'Fixnote funciona sin cuenta y sin internet. La app de escritorio tiene el modo Solo en este dispositivo: desactiva la sincronización, Telegram y los enlaces, y el asistente funciona solo con Ollama.',
       },
+      {
+        title: 'Si nuestros servidores se caen o decides irte',
+        text: 'El acceso a tus notas nunca depende de nuestros servidores ni de tener una cuenta activa. En escritorio, tus notas y adjuntos viven en tu base SQLite local y su carpeta de archivos, y tus claves de cifrado permanecen contigo. Si nuestros servidores no están disponibles o eliminas tu cuenta, puedes seguir abriendo, buscando y editando tus notas en local, conectar cualquier cliente MCP mediante el servidor MCP local (fixnote-mcp), usar IA local (ONNX u Ollama) o tu propia clave API sin quedar atado a un proveedor, y exportar todo a archivos Markdown en cualquier momento.',
+      },
     ],
     stored: 'Así guarda el servidor una nota',
   },
@@ -1294,7 +1306,7 @@ export const es: Dict = {
     pick: 'En un Mac con chip de Apple, descarga la versión para Apple silicon; la de Intel es para Macs más antiguos y en un chip de Apple solo funciona con Rosetta, más lenta. En Windows, un único .exe sirve para 10 y 11. Si solo quieres leer tus notas en el ordenador de otra persona, abre la versión web e inicia sesión: no hay nada que instalar.',
     afterTitle: 'Qué tienes cuando ya está instalado',
     after: [
-      'Una app para escribir y encontrar notas, no otra pestaña del navegador. Un atajo la abre sobre cualquier ventana, la búsqueda sigue funcionando sin internet y tus notas son archivos Markdown en tu propio ordenador.',
+      'Una app para escribir y encontrar notas, no otra pestaña del navegador. Un atajo la abre sobre cualquier ventana, la búsqueda sigue funcionando sin internet y tus notas viven en una base de datos local en tu ordenador que puedes exportar a Markdown cuando quieras.',
       'La versión gratuita no tiene límite de tiempo y no pide cuenta: instálala y escribe. Pro añade la sincronización entre tus dispositivos, Fixnote AI y las notas compartidas, y la prueba de 7 días empieza sin tarjeta.',
       'La app de escritorio se actualiza sola y la versión web siempre es la última.',
     ],

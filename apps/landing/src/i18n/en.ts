@@ -537,6 +537,10 @@ export const en = {
           a: 'Your notes stay on your devices. You keep Pro until the end of your paid period, then return to Free. Cloud features are paused until you renew.',
         },
         {
+          q: 'What happens if Fixnote’s servers go down or I delete my account?',
+          a: 'Your notes stay on your device in a local SQLite database along with your attachments. The desktop app, search, local AI (ONNX or Ollama), local MCP server (fixnote-mcp), and Markdown export keep working without an account and without our servers. Only cloud sync and remote features stop.',
+        },
+        {
           q: 'Which devices does Fixnote support?',
           a: 'Fixnote is available for Windows, macOS, and in your browser. You can also use the web app on your phone.',
         },
@@ -1132,6 +1136,10 @@ export const en = {
         a: 'They stay on your devices. Sync only downloads changes, and the rest of what goes through the server is off until you renew.',
       },
       {
+        q: 'What happens if Fixnote’s servers go down or I delete my account?',
+        a: 'Your notes stay on your device in a local SQLite database along with your attachments. The desktop app, search, local AI (ONNX or Ollama), local MCP server (fixnote-mcp), and Markdown export keep working without an account and without our servers. Only cloud sync and remote features stop.',
+      },
+      {
         q: 'What if I lose my 12-word phrase?',
         a: 'Devices where you are already signed in keep your notes, and from there you can add a new device without the phrase. If you lose both the phrase and every device, no one can recover the notes, including us.',
       },
@@ -1278,6 +1286,10 @@ export const en = {
         title: 'Fully local',
         text: 'Fixnote works without an account and without internet. The desktop app has an Only on this device mode: it turns off sync, Telegram and links, and the assistant works only through Ollama.',
       },
+      {
+        title: 'If our servers go down or you leave',
+        text: 'Your access to your notes never depends on our servers or an active account. On desktop, notes and attachments live in your local SQLite database and blobs folder, and your encryption keys stay with you. If our servers are unreachable or you delete your account, you can still open, search, and edit your notes locally, connect any MCP client via the local MCP server (fixnote-mcp), use local AI (ONNX or Ollama) or your own API key without vendor lock-in, and export everything to plain Markdown files at any time.',
+      },
     ],
     stored: 'What the server stores for a note',
   },
@@ -1291,7 +1303,7 @@ export const en = {
     pick: 'On a Mac with an Apple chip, take the Apple silicon build; the Intel build is for older Macs and runs on Apple chips only through Rosetta, which is slower. On Windows, one .exe serves both 10 and 11. If you just want to read your notes on someone else’s computer, open the web version and sign in: nothing to install.',
     afterTitle: 'What you get once it is installed',
     after: [
-      'One app for writing and finding notes, not another browser tab. A keyboard shortcut opens Fixnote over any window, search keeps working without internet, and your notes are Markdown files on your own computer.',
+      'One app for writing and finding notes, not another browser tab. A keyboard shortcut opens Fixnote over any window, search keeps working without internet, and your notes stay in a local database on your computer that exports to Markdown anytime.',
       'The free version has no time limit and needs no account: install it and write. Pro adds sync between your devices, Fixnote AI and shared notes, and the 7-day trial starts without a card.',
       'The desktop app updates itself, and the web version is always the latest build.',
     ],
