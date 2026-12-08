@@ -1175,7 +1175,7 @@ export const es: Dict = {
 
   consent: {
     title: 'Cookies y analítica',
-    text: '¿Podemos contar las visitas a este sitio con Google Analytics? Usa cookies. Nunca ve tus notas ni la app.',
+    text: '¿Podemos medir las visitas a este sitio con Google Analytics y el píxel de conversión de X? Usan cookies. Nunca ven tus notas ni la app.',
     more: 'Cómo usamos las cookies',
     accept: 'Permitir',
     decline: 'No, gracias',
@@ -1401,7 +1401,7 @@ export const es: Dict = {
           'En la app no hay anuncios, analíticas ni rastreadores. No vendemos datos ni los compartimos con fines publicitarios.',
           'Cloudflare, que sirve el sitio fixnote.space, cuenta las visitas sin cookies (Cloudflare Web Analytics): qué páginas se leen, desde qué sitio llega la gente, su país y su navegador. No te identifica, así que no necesita permiso. Las pulsaciones en Descargar se cuentan por las peticiones a nuestros enlaces de descarga.',
           'También enviamos desde fixnote.space eventos anónimos y sin cookies (páginas vistas y clics en los botones de descarga) a través de nuestro servidor hacia PostHog EU para medir los embudos del sitio. No guarda cookies ni datos en tu navegador, nunca envía tu dirección IP y cambia el identificador anónimo cada día.',
-          'Si lo permites en el aviso, Google Analytics también cuenta las visitas y usa cookies para ello. Sin tu permiso no se carga. Puedes cambiar tu decisión con «Cookies» al pie de cualquier página. Tus notas y lo que haces en la app nunca llegan a ninguno de ellos.',
+          'Si lo permites en el aviso, Google Analytics y el píxel de conversión de X también miden las visitas a este sitio y usan cookies para ello. Sin tu permiso no se cargan. Puedes cambiar tu decisión con «Cookies» al pie de cualquier página. Tus notas y lo que haces en la app nunca llegan a ninguno de ellos.',
         ],
       },
       {

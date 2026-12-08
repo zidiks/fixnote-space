@@ -1,19 +1,18 @@
 ---
-import { ANALYTICS, GA4_ID } from '../data/analytics'
+import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
 
 /**
- * The consent engine behind GA4: it reads the choice stored by the banner (`[data-consent]` buttons
- * in `#consent`), loads gtag only after "Allow", and sends the two events the site cares about —
- * a download and opening the app. The banner's markup is the caller's, so the Russian mini-site
- * (src/layouts/RuBase.astro) can word it in Russian while keeping this one copy of the logic.
+ * The consent engine behind GA4 and the X conversion pixel: it reads the choice stored by the
+ * banner (`[data-consent]` buttons in `#consent`), loads gtag and X uwt.js only after "Allow", and
+ * sends the two events the site cares about — a download and opening the app.
  */
 ---
 
 {
   ANALYTICS && (
-    <script is:inline define:vars={{ gaId: GA4_ID }}>
-      // Analytics (src/data/analytics.ts): GA4 loads only after "Allow"; "Cookies" in the footer
-      // asks again. Downloads and opening the app are events.
+    <script is:inline define:vars={{ gaId: GA4_ID, xPixelId: X_PIXEL_ID }}>
+      // Analytics (src/data/analytics.ts): GA4 and X pixel load only after "Allow"; "Cookies" in
+      // the footer asks again. Downloads and opening the app are events.
       ;(() => {
         const KEY = 'fixnote.consent'
         const banner = document.getElementById('consent')
@@ -45,6 +44,12 @@ import { ANALYTICS, GA4_ID } from '../data/analytics'
             s.async = true
             s.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`
             document.head.append(s)
+          }
+          if (xPixelId) {
+            !function(e,t,n,s,u,a){e.twq||(s=e.twq=function(){s.exe?s.exe.apply(s,arguments):s.queue.push(arguments);
+            },s.version='1.1',s.queue=[],u=t.createElement(n),u.async=!0,u.src='https://static.ads-twitter.com/uwt.js',
+            a=t.getElementsByTagName(n)[0],a.parentNode.insertBefore(u,a))}(window,document,'script');
+            window.twq('config', xPixelId)
           }
         }
         const goal = (name, params) => {
