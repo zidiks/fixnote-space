@@ -18,6 +18,11 @@ export const es: Dict = {
       description:
         'Cómo Fixnote cifra notas en el dispositivo (XChaCha20-Poly1305), qué queda en conocimiento cero al sincronizar y qué llega a tu proveedor de IA.',
     },
+    spec: {
+      title: 'Especificación abierta de fixnote.db (SQLite) | Fixnote',
+      description:
+        'Especificación pública CC0 de la base local SQLite de Fixnote (fixnote.db) y archivos adjuntos: esquema v23, reglas de lectura/escritura y ejemplos SQL/Python.',
+    },
     privacy: {
       title: 'Política de privacidad y manejo de datos cifrados | Fixnote',
       description:
@@ -65,6 +70,7 @@ export const es: Dict = {
     home: 'Inicio',
     features: 'Funciones',
     security: 'Seguridad',
+    spec: 'Formato fixnote.db',
     blog: 'Blog',
     download: 'Descargar',
     pricing: 'Precios',

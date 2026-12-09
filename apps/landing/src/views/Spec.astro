@@ -1,0 +1,242 @@
+---
+import Article from '../components/Article.astro'
+import { DDL_V23, SCHEMA_VERSION, SPEC_CONTENT, SPEC_VERSION } from '../data/spec'
+import { type Lang, localePath, t } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { linkPath } from '../lib/pages'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const d = t(lang)
+const s = SPEC_CONTENT[lang]
+const site = Astro.site ?? new URL('https://fixnote.space')
+const pageUrl = new URL(localePath(lang, '/spec/'), site).href
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'TechArticle',
+    headline: s.headline,
+    description: d.meta.spec.description,
+    version: `${SPEC_VERSION} (schema v${SCHEMA_VERSION})`,
+    license: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    url: pageUrl,
+    inLanguage: lang,
+    publisher: {
+      '@type': 'Organization',
+      name: 'Fixnote',
+      url: 'https://fixnote.space',
+    },
+  },
+]
+---
+
+<Base
+  lang={lang}
+  title={d.meta.spec.title}
+  description={d.meta.spec.description}
+  path="/spec/"
+  crumb={d.nav.spec}
+  jsonLd={jsonLd}
+  og={{ eyebrow: d.nav.spec }}
+>
+  <Article
+    lang={lang}
+    eyebrow={s.eyebrow}
+    title={s.headline}
+    intro={s.lead}
+    crumbs={[
+      { href: localePath(lang, '/'), label: 'Fixnote' },
+      { href: localePath(lang, '/spec/'), label: d.nav.spec },
+    ]}
+  >
+    <section class="mt-12 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">{s.keyFactsTitle}</h2>
+      <dl class="typo-body mt-4 grid gap-4 small:grid-cols-2">
+        {
+          s.keyFacts.map((item) => (
+            <div>
+              <dt class="typo-caption font-semibold text-muted">{item.label}</dt>
+              <dd class="mt-0.5 text-ink">{item.value}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <section id="locations" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.locationsTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{s.locationsIntro}</p>
+      <div class="mt-6 overflow-x-auto rounded-[18px] bg-panel p-5 small:p-7">
+        <table class="w-full border-collapse text-left">
+          <tbody>
+            {
+              s.locationsRows.map((row) => (
+                <tr class="border-b border-black/[0.08] last:border-b-0">
+                  <th class="typo-caption py-3 pr-5 font-semibold whitespace-nowrap text-muted">
+                    {row.platform}
+                  </th>
+                  <td class="py-3 font-mono text-[13px] break-all text-ink">{row.path}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      <h3 class="typo-card-headline mt-8 text-ink">{s.blobsTitle}</h3>
+      <p class="typo-body mt-3 text-ink">{s.blobsBody}</p>
+    </section>
+
+    <section id="connection" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.connectionTitle}</h2>
+      <ul class="typo-body mt-4 list-disc space-y-3 pl-5 text-ink">
+        {s.connectionPoints.map((point) => <li>{point}</li>)}
+      </ul>
+    </section>
+
+    <section id="tables" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.tablesTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{s.tablesIntro}</p>
+      <div class="mt-8 space-y-10">
+        {
+          s.tables.map((table) => (
+            <div id={`table-${table.id}`} class="scroll-mt-20">
+              <h3 class="typo-card-headline font-mono text-ink">{table.name}</h3>
+              <p class="typo-body mt-2 text-muted">{table.summary}</p>
+              <div class="mt-4 overflow-x-auto rounded-[18px] bg-panel p-5 small:p-6">
+                <table class="w-full border-collapse text-left">
+                  <thead>
+                    <tr class="border-b border-black/[0.12]">
+                      <th class="typo-caption pb-2.5 pr-4 font-semibold text-muted">
+                        {s.colHeaders.column}
+                      </th>
+                      <th class="typo-caption pb-2.5 pr-4 font-semibold text-muted">
+                        {s.colHeaders.type}
+                      </th>
+                      <th class="typo-caption pb-2.5 font-semibold text-muted">
+                        {s.colHeaders.description}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {table.columns.map((col) => (
+                      <tr class="border-b border-black/[0.06] align-top last:border-b-0">
+                        <td class="py-2.5 pr-4 font-mono text-[13px] whitespace-nowrap text-ink">
+                          {col.name}
+                        </td>
+                        <td class="py-2.5 pr-4 font-mono text-[12px] whitespace-nowrap text-muted">
+                          {col.type}
+                        </td>
+                        <td class="typo-footnote py-2.5 text-ink">{col.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+      <div class="mt-10 rounded-[18px] bg-panel p-7 small:p-8">
+        <h3 class="typo-card-headline text-ink">{s.conventionsTitle}</h3>
+        <ul class="typo-body mt-3 list-disc space-y-2.5 pl-5 text-ink">
+          {s.conventions.map((line) => <li>{line}</li>)}
+        </ul>
+      </div>
+    </section>
+
+    <section id="writing" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.writeTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{s.writeIntro}</p>
+      <div class="mt-6 space-y-6">
+        {
+          s.writeRules.map((rule) => (
+            <div class="rounded-[18px] bg-panel p-6 small:p-7">
+              <h3 class="typo-card-headline text-ink">{rule.title}</h3>
+              <p class="typo-body mt-2 text-ink">{rule.body}</p>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section id="internal-tables" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.internalTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{s.internalIntro}</p>
+      <div class="mt-6 overflow-x-auto rounded-[18px] bg-panel p-5 small:p-6">
+        <table class="w-full border-collapse text-left">
+          <thead>
+            <tr class="border-b border-black/[0.12]">
+              <th class="typo-caption pb-2.5 pr-4 font-semibold text-muted">
+                {s.internalHeaders.table}
+              </th>
+              <th class="typo-caption pb-2.5 font-semibold text-muted">
+                {s.internalHeaders.purpose}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              s.internalTables.map((row) => (
+                <tr class="border-b border-black/[0.06] align-top last:border-b-0">
+                  <td class="py-2.5 pr-4 font-mono text-[13px] whitespace-nowrap text-ink">
+                    {row.name}
+                  </td>
+                  <td class="typo-footnote py-2.5 text-ink">{row.purpose}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="examples" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.examplesTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{s.examplesIntro}</p>
+      <div class="mt-6 space-y-6">
+        {
+          s.examples.map((ex) => (
+            <div class="rounded-[18px] bg-[#151312] p-6 text-[#f6f6f6] small:p-8">
+              <h3 class="typo-card-headline text-[#f6f6f6]">{ex.title}</h3>
+              <pre class="mt-4 overflow-x-auto font-mono text-[13px] leading-[1.65] text-[#d4d4d8]"><code>{ex.code}</code></pre>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section id="ddl" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.ddlTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{s.ddlIntro}</p>
+      <details class="mt-6 rounded-[18px] bg-[#151312] p-6 text-[#f6f6f6] small:p-8">
+        <summary class="typo-card-headline cursor-pointer select-none text-[#f6f6f6]">
+          {s.ddlToggle}
+        </summary>
+        <pre class="mt-5 overflow-x-auto font-mono text-[12.5px] leading-[1.65] text-[#d4d4d8]"><code>{DDL_V23}</code></pre>
+      </details>
+    </section>
+
+    <section id="license" class="mt-14 scroll-mt-20">
+      <h2 class="typo-subhead text-ink">{s.licenseTitle}</h2>
+      <p class="typo-body mt-4 text-ink">{s.licenseBody}</p>
+    </section>
+
+    <section class="mt-14 rounded-[18px] bg-panel p-7 small:p-10">
+      <h2 class="typo-card-headline text-ink">{s.relatedTitle}</h2>
+      <ul class="mt-4 space-y-2.5">
+        {
+          s.relatedLinks.map((item) => (
+            <li>
+              <a class="link typo-body" href={linkPath(lang, item.href)}>
+                {item.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+  </Article>
+</Base>

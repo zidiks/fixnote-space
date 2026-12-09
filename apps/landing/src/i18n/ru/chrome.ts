@@ -23,6 +23,11 @@ export const chrome = {
       description:
         'Как Fixnote шифрует заметки на вашем устройстве (XChaCha20-Poly1305), что остаётся недоступным серверу при синхронизации и MCP, и что получает провайдер ИИ.',
     },
+    spec: {
+      title: 'Открытая спецификация формата fixnote.db (SQLite) | Fixnote',
+      description:
+        'Публичная спецификация CC0 локальной базы данных Fixnote (fixnote.db) и вложений: схема v23, правила чтения и записи, триггеры и примеры на SQL и Python.',
+    },
     privacy: {
       title: 'Политика конфиденциальности и zero-knowledge | Fixnote',
       description:
@@ -73,6 +78,7 @@ export const chrome = {
     home: 'Главная',
     features: 'Возможности',
     security: 'Безопасность',
+    spec: 'Формат fixnote.db',
     blog: 'Блог',
     download: 'Скачать',
     pricing: 'Цены',

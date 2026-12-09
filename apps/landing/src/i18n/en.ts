@@ -21,6 +21,11 @@ export const en = {
       description:
         'How Fixnote encrypts notes on your device (XChaCha20-Poly1305), what stays zero-knowledge in sync and MCP relay, and what reaches your AI provider.',
     },
+    spec: {
+      title: 'fixnote.db Open SQLite Format Specification | Fixnote',
+      description:
+        'Public CC0 specification for Fixnote’s local SQLite database (fixnote.db) and attachment files: schema v23, read/write rules, triggers, and working SQL/Python examples.',
+    },
     privacy: {
       title: 'Privacy Policy & Zero-Knowledge Data Handling | Fixnote',
       description:
@@ -68,6 +73,7 @@ export const en = {
     home: 'Home',
     features: 'Features',
     security: 'Security',
+    spec: 'Database Spec',
     blog: 'Blog',
     download: 'Download',
     pricing: 'Pricing',

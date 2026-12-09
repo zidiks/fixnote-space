@@ -3,7 +3,7 @@ import Article from '../components/Article.astro'
 import TryCard from '../components/TryCard.astro'
 import { type Lang, t } from '../i18n'
 import Base from '../layouts/Base.astro'
-import { featurePath } from '../lib/pages'
+import { featurePath, linkPath } from '../lib/pages'
 
 interface Props {
   lang: Lang
@@ -188,6 +188,17 @@ const primarySources = [
                 : lang === 'ru'
                   ? 'Сквозное шифрование (XChaCha20-Poly1305) и сид-фраза из 12 слов'
                   : 'End-to-end encryption (XChaCha20-Poly1305) and 12-word recovery phrase'
+            }
+          </a>
+        </li>
+        <li>
+          <a class="link typo-body" href={linkPath(lang, '/spec/')}>
+            {
+              lang === 'es'
+                ? 'Especificación abierta de fixnote.db — lee y edita tu base local SQLite sin Fixnote'
+                : lang === 'ru'
+                  ? 'Открытая спецификация fixnote.db — чтение и редактирование локальной базы SQLite без Fixnote'
+                  : 'fixnote.db open SQLite specification — read and edit your local database without Fixnote'
             }
           </a>
         </li>
