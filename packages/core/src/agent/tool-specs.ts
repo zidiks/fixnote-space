@@ -62,24 +62,31 @@ export const NOTE_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'get_note',
     description:
-      'Reads a note with its folder, dates and attachments. Short and medium notes are always returned whole; huge `<details>` blocks (e.g. meeting transcripts) collapse with an explicit `section` hint. Use `mode="outline"` or `mode="tasks"` or `section` to read large notes selectively.',
-    parameters: params(
-      {
-        id: { type: 'string' },
-        mode: {
-          type: 'string',
-          enum: ['full', 'outline', 'tasks', 'raw'],
-          description:
-            'full (default: whole note, collapses giant <details>), outline (headings & sizes), tasks (checklists only), raw (verbatim including giant <details>)',
-        },
-        section: {
-          type: 'string',
-          description:
-            'Heading or <details> summary title to read just that section (case-insensitive substring match)',
-        },
+      'Reads one note (`id`) or up to 5 notes in one call (`ids`) with folder, dates and attachments. Short and medium notes are returned whole; huge `<details>` blocks collapse with a `section` hint. Use `mode="outline"`, `mode="tasks"`, `section`, or `lines` ("120:40" or "120-160") to read large notes selectively.',
+    parameters: params({
+      id: { type: 'string', description: 'Note id (for a single note)' },
+      ids: {
+        type: 'array',
+        description: 'Optional list of up to 5 note ids to read in one call',
+        items: { type: 'string' },
       },
-      ['id'],
-    ),
+      mode: {
+        type: 'string',
+        enum: ['full', 'outline', 'tasks', 'raw'],
+        description:
+          'full (default: whole note, collapses giant <details>), outline (headings & sizes), tasks (checklists only), raw (verbatim including giant <details>)',
+      },
+      section: {
+        type: 'string',
+        description:
+          'Heading or <details> summary title to read just that section (case-insensitive substring match)',
+      },
+      lines: {
+        type: 'string',
+        description:
+          '1-based line range: "start:count" (e.g. "120:40") or "start-end" (e.g. "120-160")',
+      },
+    }),
     level: 'read',
   },
   {

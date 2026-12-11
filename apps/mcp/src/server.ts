@@ -135,7 +135,13 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
       title: 'Get a note',
       description: `${noteToolSpec('get_note').description} Attachments are listed with ids for get_attachment.`,
       inputSchema: {
-        id: z.string().min(1),
+        id: z.string().min(1).optional().describe('Note id (for a single note)'),
+        ids: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(5)
+          .optional()
+          .describe('Optional list of up to 5 note ids to read in one call'),
         mode: z
           .enum(['full', 'outline', 'tasks', 'raw'])
           .optional()
@@ -147,10 +153,26 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
           .min(1)
           .optional()
           .describe('Heading or <details> summary title to read only that section'),
+        lines: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            '1-based line range: "start:count" (e.g. "120:40") or "start-end" (e.g. "120-160")',
+          ),
       },
       annotations: { readOnlyHint: true },
     },
-    ({ id, mode, section }) => run(() => tools.get(id, { mode, section })),
+    ({ id, ids, mode, section, lines }) =>
+      run(() => {
+        const opts = { mode, section, lines }
+        if (ids?.length) {
+          const merged = id?.trim() ? [id.trim(), ...ids] : ids
+          return tools.getMany(merged, opts)
+        }
+        if (!id?.trim()) throw new Error('Pass `id` or `ids`.')
+        return tools.get(id, opts)
+      }),
   )
   register(
     'list_recent',

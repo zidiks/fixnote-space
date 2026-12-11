@@ -82,17 +82,85 @@ export function createLoopbackEmbedder(
 }
 
 /**
+ * Event-driven Indexer for long-lived Local MCP processes: keeps the in-memory vector cache warm
+ * indefinitely while `fixnote.db` is unchanged, and invalidates immediately when another process
+ * (Fixnote Desktop) or this connection actually modifies the `chunks` table.
+ *
+ * Uses O(1) SQLite change counters (`PRAGMA data_version` for cross-process WAL commits and
+ * `total_changes()` for same-connection writes), only inspecting the lightweight `chunks`
+ * signature when a write actually occurred.
+ */
+class WatchfulIndexer extends Indexer {
+  private lastDbRev: string | null = null
+  private lastChunksSig: string | null = null
+
+  constructor(
+    private readonly sql: SqlDriver,
+    embedder: Embedder,
+  ) {
+    super(sql, embedder)
+  }
+
+  private async dbRevision(): Promise<string | null> {
+    try {
+      const [dv] = await this.sql.query<{ data_version: number }>('PRAGMA data_version')
+      const [tc] = await this.sql.query<{ c: number }>('SELECT total_changes() AS c')
+      return `${Number(dv?.data_version ?? 0)}:${Number(tc?.c ?? 0)}`
+    } catch {
+      return null
+    }
+  }
+
+  private async chunksSignature(): Promise<string> {
+    const [row] = await this.sql.query<{
+      chunk_cnt: number
+      indexed_notes: number
+      max_idx: number
+      sum_idx: number
+    }>(
+      `SELECT
+         (SELECT count(*) FROM chunks) AS chunk_cnt,
+         (SELECT count(*) FROM notes WHERE deleted_at IS NULL AND indexed_at IS NOT NULL) AS indexed_notes,
+         (SELECT coalesce(max(indexed_at), 0) FROM notes WHERE deleted_at IS NULL) AS max_idx,
+         (SELECT coalesce(sum(indexed_at), 0) FROM notes WHERE deleted_at IS NULL) AS sum_idx`,
+    )
+    return `${Number(row?.chunk_cnt ?? 0)}:${Number(row?.indexed_notes ?? 0)}:${Number(row?.max_idx ?? 0)}:${Number(row?.sum_idx ?? 0)}`
+  }
+
+  override async all() {
+    const rev = await this.dbRevision()
+    if (rev === null) {
+      // Non-SQLite or custom driver fallback: keep behavior safe by reloading on demand.
+      this.clearCache()
+      return super.all()
+    }
+    if (this.lastDbRev === null) {
+      this.lastDbRev = rev
+      this.lastChunksSig = await this.chunksSignature()
+      return super.all()
+    }
+    if (rev !== this.lastDbRev) {
+      this.lastDbRev = rev
+      const sig = await this.chunksSignature()
+      if (sig !== this.lastChunksSig) {
+        this.lastChunksSig = sig
+        this.clearCache()
+      }
+    }
+    return super.all()
+  }
+}
+
+/**
  * Lazily provides an `Indexer` backed by the Desktop loopback bridge when `<dataDir>/embed-bridge.json`
- * is present. Clears its in-memory vector cache after `CACHE_TTL_MS` so new chunks indexed by
- * Desktop become visible to long-lived MCP processes without restarting.
+ * is present. Uses SQLite change detection (`PRAGMA data_version`) instead of a blind timer so
+ * warm searches never reload unchanged vectors and freshly indexed notes are visible immediately.
  */
 export function createLoopbackSemanticProvider(
   db: SqlDriver,
   dataDir: string,
 ): () => Indexer | null {
   let cached: Indexer | null = null
-  let cachedAt = 0
-  const CACHE_TTL_MS = 15_000
 
   return () => {
     const info = readBridgeInfo(dataDir)
@@ -101,11 +169,7 @@ export function createLoopbackSemanticProvider(
       return null
     }
     if (!cached) {
-      cached = new Indexer(db, createLoopbackEmbedder(dataDir))
-      cachedAt = Date.now()
-    } else if (Date.now() - cachedAt > CACHE_TTL_MS) {
-      cached.clearCache()
-      cachedAt = Date.now()
+      cached = new WatchfulIndexer(db, createLoopbackEmbedder(dataDir))
     }
     return cached
   }

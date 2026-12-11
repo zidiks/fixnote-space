@@ -53,11 +53,20 @@ export async function runNoteTool(
       }
       return tools.search(need(args, 'query'), limit, folder)
     }
-    case 'get_note':
-      return tools.get(need(args, 'id'), {
+    case 'get_note': {
+      const ids = strArray(args.ids)
+      const id = str(args.id)
+      const opts = {
         mode: parseGetMode(args.mode),
         section: str(args.section) || undefined,
-      })
+        lines: str(args.lines) || undefined,
+      }
+      if (ids?.length) {
+        const merged = id?.trim() ? [id.trim(), ...ids] : ids
+        return tools.getMany(merged, opts)
+      }
+      return tools.get(need(args, 'id'), opts)
+    }
     case 'list_recent':
       return tools.recent(int(args.limit), str(args.folder) || undefined)
     case 'list_folders':

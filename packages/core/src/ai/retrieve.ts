@@ -264,37 +264,45 @@ interface SemanticNoteHit {
 
 /**
  * First-pass candidate selection over per-note best cosine scores using corpus background stats
- * (`p95`, `mean`, `std`). Cross-script confirmation is applied once chunk texts are loaded so
- * same-script noise is held to the stricter bar while true cross-script peaks survive.
+ * (`p95`, `mean`, `std`). Background statistics are computed across the full indexed corpus BEFORE
+ * filtering to `allowed` (e.g. a small project folder of 20–30 notes) so relevant notes inside the
+ * folder never inflate `p95` and `std` and reject themselves. Cross-script confirmation is applied
+ * once chunk texts are loaded so same-script noise is held to the stricter bar while true
+ * cross-script peaks survive.
  */
 function selectSemanticCandidates(
   byNote: Map<string, { ord: number; sim: number }>,
-  opts: { limit: number; margin?: number },
+  opts: { limit: number; margin?: number; allowed?: ReadonlySet<string> | null },
 ): { candidates: SemanticNoteHit[]; p95: number; smallVault: boolean } {
-  const ranked = [...byNote.entries()].sort((a, b) => b[1].sim - a[1].sim)
-  if (!ranked.length) return { candidates: [], p95: 0, smallVault: true }
+  const allRanked = [...byNote.entries()].sort((a, b) => b[1].sim - a[1].sim)
+  if (!allRanked.length) return { candidates: [], p95: 0, smallVault: true }
 
-  const topSim = ranked[0]![1].sim
+  const scopedRanked = opts.allowed
+    ? allRanked.filter(([noteId]) => opts.allowed!.has(noteId))
+    : allRanked
+  if (!scopedRanked.length) return { candidates: [], p95: 0, smallVault: true }
+
+  const topSim = scopedRanked[0]![1].sim
   const margin = opts.margin ?? TOP_MARGIN
 
-  if (ranked.length < MIN_CORPUS_FOR_GATE) {
-    const candidates = ranked
+  if (allRanked.length < MIN_CORPUS_FOR_GATE) {
+    const candidates = scopedRanked
       .filter(([, h]) => h.sim > 0.25 && h.sim >= topSim - Math.max(margin, 0.08))
       .slice(0, opts.limit)
       .map(([noteId, h]) => ({ noteId, ord: h.ord, sim: h.sim, prominence: 0.04, z: 3 }))
     return { candidates, p95: 0, smallVault: true }
   }
 
-  const vals = ranked.map(([, h]) => h.sim)
+  const vals = allRanked.map(([, h]) => h.sim)
   const mean = vals.reduce((a, b) => a + b, 0) / vals.length
   const std = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length) || 0.01
-  const p95Idx = Math.min(ranked.length - 1, Math.max(1, Math.floor(ranked.length * 0.05)))
+  const p95Idx = Math.min(allRanked.length - 1, Math.max(1, Math.floor(allRanked.length * 0.05)))
   const p95 = vals[p95Idx]!
 
   // Pre-filter generously enough to let cross-script candidates reach text verification, then
   // `passesSemanticGate` applies the exact same-script vs cross-script decision boundary.
   const candidates: SemanticNoteHit[] = []
-  for (const [noteId, h] of ranked) {
+  for (const [noteId, h] of scopedRanked) {
     if (h.sim < topSim - Math.max(margin, 0.06)) break
     if (h.sim < 0.77) break
     const prominence = h.sim - p95
@@ -395,6 +403,8 @@ export async function retrieve(
      * given from the start up to this much. Default: its first `limit` passages.
      */
     wholeNoteChars?: number
+    /** Called when semantic search did not run (no indexer, empty index, or embedder failure). */
+    onSemanticUnavailable?: () => void
   } = {},
 ): Promise<Fragment[]> {
   const limit = opts.limit ?? 8
@@ -653,12 +663,17 @@ export async function retrieve(
   }
 
   // ── 2. Dual-gated semantic recall over indexed passages ────────────────────────────────────
-  if (indexer) {
+  if (!indexer) {
+    opts.onSemanticUnavailable?.()
+  } else {
     try {
       const q = await indexer.embedQuery(question)
+      const indexed = await indexer.all()
+      if (indexed.size === 0) {
+        opts.onSemanticUnavailable?.()
+      }
       const bestChunkPerNote = new Map<string, { ord: number; sim: number }>()
-      for (const [noteId, chunks] of await indexer.all()) {
-        if (allowed && !allowed.has(noteId)) continue
+      for (const [noteId, chunks] of indexed) {
         for (const c of chunks) {
           const sim = dot(q, c.vector)
           if (sim > (bestChunkPerNote.get(noteId)?.sim ?? -Infinity)) {
@@ -669,6 +684,7 @@ export async function retrieve(
 
       const { candidates: semCandidates, smallVault } = selectSemanticCandidates(bestChunkPerNote, {
         limit: Math.max(limit * 3, 24),
+        allowed,
       })
 
       if (semCandidates.length) {
@@ -717,7 +733,8 @@ export async function retrieve(
         }
       }
     } catch {
-      // Model unavailable (offline first run, blocked download): keyword results still answer.
+      // Model unavailable (offline first run, blocked download, Desktop closed): keyword results still answer.
+      opts.onSemanticUnavailable?.()
     }
   }
 

@@ -8,6 +8,7 @@ import type { NotesRepo } from '../notes/repo'
 import {
   buildNoteOutline,
   collapseLargeDetails,
+  extractLineRange,
   extractSection,
   extractTasks,
   largeNoteHint,
@@ -52,7 +53,11 @@ export type NoteGetMode = 'full' | 'outline' | 'tasks' | 'raw'
 export interface NoteGetOptions {
   mode?: NoteGetMode
   section?: string
+  lines?: string
 }
+
+const MAX_BATCH_GET = 5
+const BATCH_GET_BUDGET_CHARS = 24_000
 
 export interface NoteEdit {
   find: string
@@ -277,7 +282,13 @@ export class NoteTools {
     const safe = redactProtectedReferences(n.content)
     let body: string
 
-    if (opts.section?.trim()) {
+    if (opts.lines?.trim()) {
+      const range = extractLineRange(safe, opts.lines)
+      body = range.content
+      const saved = Math.max(0, safe.length - body.length)
+      if (saved >= 1200)
+        this.recordSavings({ category: 'selective_read', savedChars: saved, noteId: n.id })
+    } else if (opts.section?.trim()) {
       const sec = extractSection(safe, opts.section)
       body = sec.content
       const saved = Math.max(0, safe.length - body.length)
@@ -422,6 +433,7 @@ export class NoteTools {
       : { kind: 'all' as const }
     const semantic = this.opts.semantic?.() ?? null
     const perQueryLimit = Math.max(reach.folderIds ? 60 : limit * 2, 16)
+    let semanticUnavailable = !semantic
 
     const merged = new Map<string, Fragment>()
     for (const q of cleanQueries) {
@@ -429,6 +441,9 @@ export class NoteTools {
       const hits = await retrieve(this.db, semantic, q, scope, {
         limit: perQueryLimit,
         extraKeywords,
+        onSemanticUnavailable: () => {
+          semanticUnavailable = true
+        },
       })
       for (const h of hits) {
         const key = `${h.noteId}:${h.ord}`
@@ -475,15 +490,19 @@ export class NoteTools {
     if (!hits.length) {
       const label = cleanQueries.join('" / "')
       if (within) {
-        return `No notes in "${this.folderPath(reach, within.id)}" match "${label}". Try searching without a folder filter or call list_recent(folder="${this.folderPath(reach, within.id)}").`
+        const path = this.folderPath(reach, within.id)
+        if (semanticUnavailable) {
+          return `No notes in "${path}" match "${label}" (keyword search only — semantic index unavailable). Try synonyms or another language via queries: [...], search without a folder filter, or call list_recent(folder="${path}").`
+        }
+        return `No notes in "${path}" match "${label}". Try searching without a folder filter or call list_recent(folder="${path}").`
       }
-      if (!semantic) {
+      if (semanticUnavailable) {
         return `No notes match "${label}" (keyword search only — semantic index unavailable). Try synonyms or another language via queries: [...], or call list_recent / list_folders.`
       }
       return `No notes match "${label}". Try broader terms or call list_folders / list_recent if the note uses very different wording.`
     }
 
-    return hits
+    const formatted = hits
       .map((h, i) => {
         const raw = contentOf.get(h.noteId)
         const hint = raw ? largeNoteHint(raw) : ''
@@ -495,12 +514,64 @@ export class NoteTools {
         return hint ? `${meta}\n   ${hint}\n${body}` : `${meta}\n${body}`
       })
       .join('\n\n')
+
+    if (semanticUnavailable) {
+      return `${formatted}\n\n[Keyword search only — semantic index unavailable. If results look incomplete, retry with queries: [...] using synonyms or another language.]`
+    }
+    return formatted
   }
 
   async get(id: string, opts: NoteGetOptions = {}): Promise<string> {
     await this.need('read')
     const reach = await this.reach()
     return this.describe(reach, await this.visibleNote(reach, id), opts)
+  }
+
+  /**
+   * Reads 1 to 5 notes in a single call, respecting scope, skill isolation, and protected-fragment
+   * redaction on every note. When reading multiple full notes exceeds the batch budget, remaining
+   * large notes degrade gracefully to `outline` so one call never floods the agent's context.
+   */
+  async getMany(ids: readonly string[], opts: NoteGetOptions = {}): Promise<string> {
+    await this.need('read')
+    const cleanIds = [...new Set(ids.map((x) => x.trim()).filter(Boolean))]
+    if (!cleanIds.length) throw new Error('Pass `id` or `ids`.')
+    if (cleanIds.length > MAX_BATCH_GET) {
+      throw new Error(`At most ${MAX_BATCH_GET} notes can be read in one get_note call.`)
+    }
+    if (cleanIds.length === 1) {
+      return this.get(cleanIds[0]!, opts)
+    }
+
+    const reach = await this.reach()
+    const parts: string[] = []
+    let usedChars = 0
+    let okCount = 0
+    let firstError: Error | null = null
+    const isDefaultFull = (!opts.mode || opts.mode === 'full') && !opts.section && !opts.lines
+
+    for (const id of cleanIds) {
+      try {
+        const note = await this.visibleNote(reach, id)
+        let text = await this.describe(reach, note, opts)
+        if (isDefaultFull && usedChars > 0 && usedChars + text.length > BATCH_GET_BUDGET_CHARS) {
+          const outline = await this.describe(reach, note, { mode: 'outline' })
+          if (outline.length < text.length) {
+            text = `${outline}\n\n[Batch budget reached — showing outline; call get_note(id="${note.id}", section="...") or lines="..." for details.]`
+          }
+        }
+        usedChars += text.length
+        okCount++
+        parts.push(text)
+      } catch (err) {
+        const error = err instanceof Error ? err : new Error(String(err))
+        if (!firstError) firstError = error
+        parts.push(`[Error reading ${id}: ${error.message}]`)
+      }
+    }
+
+    if (okCount === 0 && firstError) throw firstError
+    return parts.join('\n\n---\n\n')
   }
 
   /** Notes, last edited first: all of them, or those of one folder (and its subfolders). */

@@ -81,6 +81,33 @@ describe('Local MCP loopback embed bridge', () => {
       const found = await tools.search('дождливая поездка')
       expect(found).toContain('Vacation Packing')
       expect(authSeen).toBe(token)
+
+      // 3) Simulate Fixnote Desktop indexing a brand-new note on a separate SQLite connection.
+      //    Event-driven PRAGMA data_version invalidation must pick it up immediately without TTL wait.
+      const desktopDb = openNodeSqlite(join(dir, 'fixnote.db'))
+      try {
+        const desktopRepo = new NotesRepo(desktopDb)
+        const fresh = await desktopRepo.createNote({
+          content: '# Mountain Gear\n\nWaterproof shell jacket and trekking poles.',
+        })
+        await desktopDb.execute(
+          `INSERT INTO chunks (note_id, ord, text, model, embedding) VALUES (?, 0, ?, ?, ?)`,
+          [
+            fresh.id,
+            'Waterproof shell jacket and trekking poles.',
+            'Xenova/multilingual-e5-small@q8',
+            toBlob(vec),
+          ],
+        )
+        await desktopDb.execute('UPDATE notes SET indexed_at = edited_at + 1000 WHERE id = ?', [
+          fresh.id,
+        ])
+      } finally {
+        await desktopDb.close()
+      }
+
+      const foundAfterDesktopWrite = await tools.search('дождливая поездка')
+      expect(foundAfterDesktopWrite).toContain('Mountain Gear')
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()))
       await db.close()

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { buildAgentMessages, nowLine } from './agent'
 import {
   CLEARED_RESULT,
+  CONTEXT_SHARES,
+  estimateTokens,
   historyAnswer,
   historyMessages,
   messagesTokens,
@@ -110,15 +112,16 @@ describe('planContext', () => {
     ).toEqual({ clearedUpTo: 0, compact: 0 })
   })
 
-  it('clears old tool results first, and the mark only moves forward', () => {
-    const prompt = Math.ceil(size(0) / 0.65)
-    const plan = planContext(turns, { fixed: 0, prompt, clearedUpTo: 0, reasoning: false })
+  it('clears old tool results first with a wide cache-friendly hysteresis band, and the mark only moves forward', () => {
+    const prompt = Math.max(20_000, Math.ceil(size(0) / 0.82))
+    const fixed = Math.max(0, Math.ceil(prompt * 0.82) - size(0))
+    const plan = planContext(turns, { fixed, prompt, clearedUpTo: 0, reasoning: false })
     expect(plan.compact).toBe(0)
     expect(plan.clearedUpTo).toBeGreaterThan(0)
-    expect(size(plan.clearedUpTo)).toBeLessThanOrEqual(prompt * 0.45)
+    expect(fixed + size(plan.clearedUpTo)).toBeLessThanOrEqual(prompt * CONTEXT_SHARES.clearTo)
     // Next turn, a little bigger: the same mark, so the prompt's start is unchanged (cache).
     const next = planContext([...turns, turn(13, 'short')], {
-      fixed: 0,
+      fixed,
       prompt,
       clearedUpTo: plan.clearedUpTo,
       reasoning: false,
@@ -126,9 +129,33 @@ describe('planContext', () => {
     expect(next.clearedUpTo).toBe(plan.clearedUpTo)
   })
 
+  it('skips cache-breaking clears when reclaimable tool output is below minClearSavings', () => {
+    const tinyTools = Array.from({ length: 6 }, (_, i) => turn(i + 1, 'ok'))
+    const hist = messagesTokens(historyMessages(tinyTools, { clearedUpTo: 0, reasoning: false }))
+    const prompt = 64_000
+    // Place usage between clearAt (78%) and compactAt (85%): clearing tiny tool outputs saves <10%.
+    const fixed = Math.ceil(prompt * 0.8) - hist
+    const plan = planContext(tinyTools, { fixed, prompt, clearedUpTo: 0, reasoning: false })
+    expect(plan).toEqual({ clearedUpTo: 0, compact: 0 })
+  })
+
+  it('keeps tighter clearing headroom on small local/Ollama windows', () => {
+    const smallTurns = Array.from({ length: 5 }, (_, i) => turn(i + 1, 'x'.repeat(1200)))
+    const hist = messagesTokens(historyMessages(smallTurns, { clearedUpTo: 0, reasoning: false }))
+    const prompt = Math.min(8192, Math.ceil(hist / 0.65))
+    const plan = planContext(smallTurns, { fixed: 0, prompt, clearedUpTo: 0, reasoning: false })
+    expect(plan.clearedUpTo).toBeGreaterThan(0)
+  })
+
+  it('estimates Cyrillic text conservatively relative to Latin', () => {
+    expect(estimateTokens('привет мир заметки')).toBeGreaterThan(
+      estimateTokens('hello world notes!'),
+    )
+  })
+
   it('summarizes the oldest turns when clearing is not enough, keeping the latest', () => {
     const cleared = turns.at(-3)?.at ?? 0
-    const prompt = Math.ceil(size(cleared) / 0.8)
+    const prompt = Math.ceil(size(cleared) / 0.9)
     const plan = planContext(turns, { fixed: 0, prompt, clearedUpTo: 0, reasoning: false })
     expect(plan.compact).toBeGreaterThan(0)
     expect(plan.compact).toBeLessThan(turns.length)

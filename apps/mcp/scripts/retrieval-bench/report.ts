@@ -434,6 +434,7 @@ function render() {
     semantic: 'Semantic / Paraphrase',
     cross_lingual: 'Cross-lingual (RU ↔ EN ↔ ES)',
     long_caveat: 'Long Notes & Buried Caveats',
+    scoped_folder: 'Scoped Folder Search',
     negative: 'Negative Abstention (Zero Garbage)',
   };
   const bCats = new Map(base.categories.map(c => [c.category, c]));

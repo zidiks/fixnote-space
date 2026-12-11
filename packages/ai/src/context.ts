@@ -27,24 +27,53 @@ export interface PastTurn {
 export const CLEARED_RESULT = '[result cleared to save space — call the tool again if needed]'
 const CLEARED_ARG = '…(cleared to save space)'
 
-/** Shares of the prompt budget: when old tool results are cleared, and the thread summarized. */
+/**
+ * Shares of the prompt budget: when old tool results are cleared, and the thread summarized.
+ * Uses a wide hysteresis band (`clearAt` -> `clearTo`) plus `minClearSavings` on cloud-sized
+ * windows so prefix prompt caches (DeepSeek, OpenAI, OpenRouter) stay warm across many turns
+ * instead of invalidating every 3-4 tool calls.
+ */
 export const CONTEXT_SHARES = {
   /** Past this, old tool results are cleared… */
-  clearAt: 0.6,
-  /** …until the prompt is down to this. */
-  clearTo: 0.45,
+  clearAt: 0.78,
+  /** …until the prompt is down to this (deep reclaim so cache stays hot afterwards). */
+  clearTo: 0.35,
+  /** Minimum budget share clearing must reclaim to justify breaking the prefix cache. */
+  minClearSavings: 0.1,
   /** Past this (even with results cleared), the start of the thread is summarized… */
-  compactAt: 0.75,
+  compactAt: 0.85,
   /** …keeping this much of the latest turns word for word. */
   keepAfterCompact: 0.3,
   /** Past this, a request would not fit: the oldest turns are left out of it (not deleted). */
   fit: 0.95,
 } as const
+
+/** Small local/Ollama windows have no cloud prefix-cache penalty and need earlier headroom. */
+const SMALL_WINDOW_SHARES = {
+  clearAt: 0.6,
+  clearTo: 0.4,
+  minClearSavings: 0,
+  compactAt: 0.75,
+} as const
+const SMALL_WINDOW_PROMPT_TOKENS = 16_000
+
 /** The latest turns whose tool results are never cleared. */
 export const KEEP_INTACT = 2
 
-/** Roughly how many tokens a text takes (about 3 characters each across ru, en and es). */
-export const estimateTokens = (text: string) => Math.ceil(text.length / 3)
+/**
+ * Roughly how many tokens a text takes, accounting for Cyrillic (more tokens per char than Latin)
+ * and code/JSON density.
+ */
+export const estimateTokens = (text: string): number => {
+  if (!text) return 0
+  let cyrillic = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (c >= 0x0400 && c <= 0x04ff) cyrillic++
+  }
+  const other = text.length - cyrillic
+  return Math.ceil(cyrillic / 2.1 + other / 3.5)
+}
 
 export function messagesTokens(messages: readonly AgentMessage[]): number {
   let total = 0
@@ -202,15 +231,28 @@ export function planContext(
   turns: readonly PastTurn[],
   opts: { fixed: number; prompt: number; clearedUpTo: number; reasoning: boolean },
 ): ContextPlan {
+  const shares = opts.prompt < SMALL_WINDOW_PROMPT_TOKENS ? SMALL_WINDOW_SHARES : CONTEXT_SHARES
   const history = (cleared: number) =>
     messagesTokens(historyMessages(turns, { clearedUpTo: cleared, reasoning: opts.reasoning }))
   const total = (cleared: number) => opts.fixed + history(cleared)
   let cleared = opts.clearedUpTo
-  if (total(cleared) > CONTEXT_SHARES.clearAt * opts.prompt) {
+  const beforeClear = total(cleared)
+  if (beforeClear > shares.clearAt * opts.prompt) {
+    let candidate = cleared
     for (const t of turns.slice(0, Math.max(0, turns.length - KEEP_INTACT))) {
-      if (t.at <= cleared) continue
-      cleared = t.at
-      if (total(cleared) <= CONTEXT_SHARES.clearTo * opts.prompt) break
+      if (t.at <= candidate) continue
+      candidate = t.at
+      if (total(candidate) <= shares.clearTo * opts.prompt) break
+    }
+    const saved = beforeClear - total(candidate)
+    // Only invalidate the prompt prefix cache when clearing reclaims a meaningful chunk of budget
+    // (analogous to `clear_at_least`), or when we are already at the compaction threshold.
+    if (
+      candidate !== cleared &&
+      (saved >= shares.minClearSavings * opts.prompt ||
+        beforeClear > shares.compactAt * opts.prompt)
+    ) {
+      cleared = candidate
     }
   }
   let compact = 0
@@ -218,7 +260,7 @@ export function planContext(
   // that the rules and tools fill almost alone).
   if (
     turns.length > 1 &&
-    total(cleared) > CONTEXT_SHARES.compactAt * opts.prompt &&
+    total(cleared) > shares.compactAt * opts.prompt &&
     history(cleared) > 0.15 * opts.prompt
   ) {
     const intactFrom = turns.length - KEEP_INTACT

@@ -274,6 +274,76 @@ describe('retrieve', () => {
     expect(hits[0]?.text).toContain('emerald green')
     expect(hits[0]?.text).not.toContain('old blue')
   })
+
+  it('calibrates dual-gate semantic stats globally so small project folders keep full recall and zero noise', async () => {
+    const unitVec = (cos: number) => new Float32Array([cos, Math.sqrt(Math.max(0, 1 - cos * cos))])
+    const scopedEmbedder = {
+      modelId: 'calibrated-test-v1',
+      dimensions: 2,
+      async ready() {},
+      async embed(texts: readonly string[], kind: 'query' | 'passage') {
+        return texts.map((t) => {
+          if (kind === 'query') {
+            return t.includes('absent topic') ? unitVec(0.2) : new Float32Array([1, 0])
+          }
+          if (t.includes('OUTSIDE_PEAK')) return unitVec(0.96)
+          if (t.includes('FOLDER_MATCH')) return unitVec(0.865)
+          return unitVec(0.77)
+        })
+      },
+    }
+    const calIndexer = new Indexer(db, scopedEmbedder)
+    await calIndexer.prepare()
+
+    const project = await repo.createFolder('FixNote')
+    const other = await repo.createFolder('Other')
+
+    // 3 semantically matching notes + 22 unrelated notes inside a 25-note project folder.
+    const expectedIds: string[] = []
+    for (let i = 0; i < 3; i++) {
+      const n = await repo.createNote({
+        content: `# Architecture Note ${i + 1}\n\nFOLDER_MATCH details for module ${i + 1}.`,
+        folderId: project.id,
+      })
+      expectedIds.push(n.id)
+    }
+    for (let i = 0; i < 22; i++) {
+      await repo.createNote({
+        content: `# Misc Project Log ${i + 1}\n\nRoutine status entry ${i + 1}.`,
+        folderId: project.id,
+      })
+    }
+    // 1 super-strong match outside the folder + 80 background notes outside.
+    await repo.createNote({
+      content: '# External Spec\n\nOUTSIDE_PEAK strongest global hit.',
+      folderId: other.id,
+    })
+    for (let i = 0; i < 80; i++) {
+      await repo.createNote({
+        content: `# Background Vault Note ${i + 1}\n\nGeneral archive text ${i + 1}.`,
+        folderId: other.id,
+      })
+    }
+
+    while ((await calIndexer.pendingCount()) > 0) {
+      await calIndexer.indexSome(32)
+    }
+
+    const folderScope = { kind: 'folder' as const, id: project.id, name: 'FixNote' }
+    // Zero keyword overlap with FOLDER_MATCH notes; all 3 must pass the semantic gate even though
+    // the folder has 25 notes (>= MIN_CORPUS_FOR_GATE) and an external note has higher cosine (0.96).
+    const hits = await retrieve(db, calIndexer, 'semantic architecture query', folderScope, {
+      limit: 8,
+    })
+    expect(hits.map((h) => h.noteId).sort()).toEqual(expectedIds.sort())
+    expect(hits.every((h) => h.via.semantic)).toBe(true)
+
+    // Negative query in the same folder must still return zero noise.
+    const negHits = await retrieve(db, calIndexer, 'absent topic nothing here', folderScope, {
+      limit: 8,
+    })
+    expect(negHits).toEqual([])
+  })
 })
 
 describe('ChatRepo', () => {

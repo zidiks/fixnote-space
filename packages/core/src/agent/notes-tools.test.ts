@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { AuditLog } from '../ai/audit'
+import { Indexer } from '../ai/indexer'
 import { ImageTexts } from '../attachments/image-text'
 import { prepareDatabase } from '../db/migrate'
 import { NotesRepo } from '../notes/repo'
 import type { SqlDriver } from '../platform'
+import { FakeEmbedder } from '../testing/fake-embedder'
 import { createMemoryDriver } from '../testing/memory-driver'
 import { NoteTools, OPEN_GATE } from './notes-tools'
 import { changesNotes, NOTE_TOOL_SPECS, runNoteTool } from './specs'
@@ -229,5 +231,89 @@ describe('NoteTools and images', () => {
 
     const readBack = await tools.daily('2026-12-06')
     expect(readBack).toContain('- [x] Shipped batch edits')
+  })
+
+  it('supports line ranges ("start:count" and "start-end") and batch get_note(ids[]) with budget & skill guards', async () => {
+    const numbered = Array.from({ length: 120 }, (_, i) => `Line ${i + 1}: entry`).join('\n')
+    const n1 = await repo.createNote({ content: `# Log\n${numbered}` })
+    const n2 = await repo.createNote({ content: '# Spec B\n\n## Alpha\nShort body B.' })
+    const big = await repo.createNote({
+      content: `# Huge Note\n\n## Part 1\n${'word '.repeat(5500)}\n\n## Part 2\nTail detail.`,
+    })
+    const skill = await repo.createNote({
+      content: [
+        '---',
+        'fixnote: skill',
+        'name: Secret Skill',
+        'slug: secret-skill',
+        'description: Isolated',
+        '---',
+        'Skill body.',
+      ].join('\n'),
+    })
+
+    // start:count (1-based: line 1 = "# Log", line 2 = "Line 1: entry")
+    const sliceColon = await tools.get(n1.id, { lines: '10:5' })
+    expect(sliceColon).toContain('Lines 10-14 of 121:')
+    expect(sliceColon).toContain('Line 9: entry')
+    expect(sliceColon).toContain('Line 13: entry')
+    expect(sliceColon).not.toContain('Line 14: entry')
+
+    // start-end inclusive
+    const sliceDash = await tools.get(n1.id, { lines: '2-4' })
+    expect(sliceDash).toContain('Lines 2-4 of 121:')
+    expect(sliceDash).toContain('Line 1: entry')
+    expect(sliceDash).toContain('Line 3: entry')
+    expect(sliceDash).not.toContain('Line 4: entry')
+
+    // Invalid line range
+    await expect(tools.get(n1.id, { lines: 'bad' })).rejects.toThrow('Invalid lines range')
+    await expect(tools.get(n1.id, { lines: '999:5' })).rejects.toThrow('past the end')
+
+    // Batch read via runNoteTool: includes valid notes, isolates skills inline without failing batch.
+    const batch = await runNoteTool(tools, 'get_note', { ids: [n2.id, skill.id] })
+    expect(batch).toContain('Short body B.')
+    expect(batch).toContain('Agent Skill')
+    expect(batch).not.toContain('Skill body.')
+
+    // Batch read budget protection: second huge note degrades to outline instead of flooding context.
+    const budgeted = await tools.getMany([n2.id, big.id])
+    expect(budgeted).toContain('Short body B.')
+    expect(budgeted).toContain('Batch budget reached — showing outline')
+    expect(budgeted).toContain('## Part 2')
+
+    // Rejects > 5 ids
+    await expect(tools.getMany(['a', 'b', 'c', 'd', 'e', 'f'])).rejects.toThrow('At most 5 notes')
+  })
+
+  it('signals keyword-only degradation even when FTS returns hits, and omits the notice when semantic search succeeds', async () => {
+    await repo.createNote({ content: '# Billing Notes\n\nWe evaluated Stripe webhooks.' })
+
+    // 1) No semantic provider: FTS finds the note, footer explicitly warns about keyword-only mode.
+    const ftsOnly = await tools.search('Stripe')
+    expect(ftsOnly).toContain('Billing Notes')
+    expect(ftsOnly).toContain('[Keyword search only — semantic index unavailable.')
+
+    // 2) Working semantic indexer: notice is omitted completely (zero extra tokens).
+    const embedder = new FakeEmbedder()
+    const indexer = new Indexer(db, embedder)
+    await indexer.prepare()
+    await indexer.indexSome()
+
+    const hybridTools = new NoteTools(db, repo, audit, {
+      gate: OPEN_GATE,
+      provider: () => 'Test',
+      kinds: 'mcp',
+      semantic: () => indexer,
+    })
+    const hybrid = await hybridTools.search('Stripe')
+    expect(hybrid).toContain('Billing Notes')
+    expect(hybrid).not.toContain('Keyword search only')
+
+    // 3) Failing embedder (e.g. Desktop closed / stale bridge): notice reappears cleanly.
+    embedder.fail = true
+    const degraded = await hybridTools.search('Stripe')
+    expect(degraded).toContain('Billing Notes')
+    expect(degraded).toContain('[Keyword search only — semantic index unavailable.')
   })
 })

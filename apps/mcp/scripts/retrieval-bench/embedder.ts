@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Embedder } from '@fixnote/core'
 
@@ -59,16 +59,74 @@ export function createNodeBenchEmbedder(
   async function loadExtractor(): Promise<Extractor> {
     if (extractorPromise) return extractorPromise
     extractorPromise = (async () => {
-      const modPath = resolve(
-        repoRoot,
-        'packages/platform-web/node_modules/@huggingface/transformers/dist/transformers.node.mjs',
-      )
-      const mod = (await import(pathToFileURL(modPath).href)) as {
-        env: { cacheDir: string }
-        pipeline: (task: string, model: string, opts: { dtype: string }) => Promise<Extractor>
+      try {
+        const modPath = resolve(
+          repoRoot,
+          'packages/platform-web/node_modules/@huggingface/transformers/dist/transformers.node.mjs',
+        )
+        const mod = (await import(pathToFileURL(modPath).href)) as {
+          env: { cacheDir: string }
+          pipeline: (task: string, model: string, opts: { dtype: string }) => Promise<Extractor>
+        }
+        mod.env.cacheDir = join(cacheDir, 'hf-models')
+        return await mod.pipeline('feature-extraction', BENCH_MODEL, { dtype: 'q8' })
+      } catch {
+        // Fallback for platforms without prebuilt onnxruntime-node binaries (e.g. Intel macOS x64):
+        // inject onnxruntime-web (WASM) into transformers.web.js with a disk cache in hf-models.
+        const ortDist = resolve(repoRoot, 'packages/platform-web/node_modules/onnxruntime-web/dist')
+        const ort = (await import(
+          pathToFileURL(join(ortDist, 'ort.wasm.bundle.min.mjs')).href
+        )) as {
+          env: { wasm: { numThreads: number; wasmPaths: string } }
+        }
+        ort.env.wasm.numThreads = 1
+        ort.env.wasm.wasmPaths = `${ortDist}/`
+        ;(globalThis as Record<symbol, unknown>)[Symbol.for('onnxruntime')] = ort
+
+        const webPath = resolve(
+          repoRoot,
+          'packages/platform-web/node_modules/@huggingface/transformers/dist/transformers.web.js',
+        )
+        const mod = (await import(pathToFileURL(webPath).href)) as {
+          env: {
+            useBrowserCache: boolean
+            useFSCache: boolean
+            allowLocalModels: boolean
+            useCustomCache: boolean
+            customCache: {
+              match(key: string): Promise<Response | undefined>
+              put(key: string, res: Response): Promise<void>
+            }
+          }
+          pipeline: (
+            task: string,
+            model: string,
+            opts: { device: string; dtype: string },
+          ) => Promise<Extractor>
+        }
+        const hfRoot = join(cacheDir, 'hf-models')
+        mkdirSync(hfRoot, { recursive: true })
+        mod.env.useBrowserCache = false
+        mod.env.useFSCache = false
+        mod.env.allowLocalModels = false
+        mod.env.useCustomCache = true
+        mod.env.customCache = {
+          async match(key: string) {
+            const p = join(hfRoot, encodeURIComponent(String(key)))
+            if (!existsSync(p)) return undefined
+            return new Response(readFileSync(p))
+          },
+          async put(key: string, res: Response) {
+            const p = join(hfRoot, encodeURIComponent(String(key)))
+            mkdirSync(dirname(p), { recursive: true })
+            writeFileSync(p, Buffer.from(await res.arrayBuffer()))
+          },
+        }
+        return await mod.pipeline('feature-extraction', BENCH_MODEL, {
+          device: 'auto',
+          dtype: 'q8',
+        })
       }
-      mod.env.cacheDir = join(cacheDir, 'hf-models')
-      return await mod.pipeline('feature-extraction', BENCH_MODEL, { dtype: 'q8' })
     })()
     return extractorPromise
   }

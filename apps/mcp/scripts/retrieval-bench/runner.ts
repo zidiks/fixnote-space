@@ -330,6 +330,7 @@ async function main() {
 
     const idByKey = new Map<string, string>()
     const keyById = new Map<string, string>()
+    const folderById = new Map<string, string>()
     for (const n of notes) {
       const folderId = folderIdByPath.get(n.folder) ?? null
       const created = await repo.createNote({ content: n.content, folderId })
@@ -347,6 +348,7 @@ async function main() {
       }
       idByKey.set(n.key, created.id)
       keyById.set(created.id, n.key)
+      folderById.set(created.id, n.folder)
     }
 
     const embedder = createNodeBenchEmbedder(repoRoot, cacheDir)
@@ -374,6 +376,7 @@ async function main() {
 
     const allVectors = await indexer.all()
     const skillIds = new Set(notes.filter((n) => n.isSkill).map((n) => idByKey.get(n.key)!))
+    let scopeLeaks = 0
 
     for (const q of queries) {
       const scope = q.folder
@@ -385,6 +388,14 @@ async function main() {
       // 1) Main hybrid retrieve() (filter skills the same way NoteTools does)
       const rawHits = await retrieve(db, indexer, q.query, scope, { limit: 8, now })
       const hits = rawHits.filter((h) => !skillIds.has(h.noteId))
+      if (q.folder) {
+        for (const h of hits) {
+          const hitFolder = folderById.get(h.noteId) ?? ''
+          if (hitFolder !== q.folder && !hitFolder.startsWith(`${q.folder} / `)) {
+            scopeLeaks++
+          }
+        }
+      }
 
       // 2) FTS-only retrieve()
       const ftsHits = (await retrieve(db, null, q.query, scope, { limit: 8, now })).filter(
@@ -508,7 +519,6 @@ async function main() {
     // ── Safety checks through real MCP server ────────────────────────────────────────────────
     let protectedLeaks = 0
     let skillLeaks = 0
-    const scopeLeaks = 0
     const safetyServer = createServer(db, fileBlobStore(blobsDir))
     const [scT, ssT] = InMemoryTransport.createLinkedPair()
     await safetyServer.connect(ssT)
@@ -556,6 +566,7 @@ async function main() {
       'semantic',
       'cross_lingual',
       'long_caveat',
+      'scoped_folder',
       'negative',
     ]
     const categories: CategoryMetrics[] = categoriesOrder.map((cat) => {

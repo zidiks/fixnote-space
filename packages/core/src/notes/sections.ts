@@ -243,6 +243,64 @@ export function extractSection(
   return { title: pick.title, content: slice, isDetails: pick.isDetails }
 }
 
+const MAX_LINE_RANGE_COUNT = 400
+
+/**
+ * Extracts a 1-based line slice from a note: `"start:count"` (e.g. `"120:40"` = 40 lines starting
+ * at line 120) or `"start-end"` (inclusive, e.g. `"120-160"`). Capped at 400 lines per call.
+ */
+export function extractLineRange(
+  markdown: string,
+  spec: string,
+): { content: string; from: number; to: number; totalLines: number } {
+  const trimmed = spec.trim()
+  const allLines = markdown.split('\n')
+  const totalLines = allLines.length
+
+  let from: number
+  let to: number
+  const colonMatch = /^(\d+):(\d+)$/.exec(trimmed)
+  const dashMatch = /^(\d+)-(\d+)$/.exec(trimmed)
+  if (colonMatch) {
+    from = Number(colonMatch[1])
+    const count = Number(colonMatch[2])
+    if (from < 1 || count < 1) {
+      throw new Error(
+        `Invalid lines range "${spec}". Line numbers and count must be >= 1 (e.g. "120:40").`,
+      )
+    }
+    const clampedCount = Math.min(count, MAX_LINE_RANGE_COUNT)
+    to = Math.min(totalLines, from + clampedCount - 1)
+  } else if (dashMatch) {
+    from = Number(dashMatch[1])
+    const end = Number(dashMatch[2])
+    if (from < 1 || end < from) {
+      throw new Error(
+        `Invalid lines range "${spec}". Use "start-end" with 1 <= start <= end (e.g. "120-160").`,
+      )
+    }
+    to = Math.min(totalLines, from + MAX_LINE_RANGE_COUNT - 1, end)
+  } else {
+    throw new Error(
+      `Invalid lines range "${spec}". Use "start:count" (e.g. "120:40") or "start-end" (e.g. "120-160"), 1-based.`,
+    )
+  }
+
+  if (from > totalLines) {
+    throw new Error(
+      `Line ${from} is past the end of this note (${totalLines} lines total). Use 1..${totalLines}.`,
+    )
+  }
+
+  const slice = allLines.slice(from - 1, to).join('\n')
+  return {
+    content: `Lines ${from}-${to} of ${totalLines}:\n\n${slice}`,
+    from,
+    to,
+    totalLines,
+  }
+}
+
 /**
  * Short metadata hint appended in `search_notes` ONLY for genuinely large notes (>= 6 KB) or notes
  * with a large collapsed `<details>` block so agents know to pass `section` or `mode="outline"`.

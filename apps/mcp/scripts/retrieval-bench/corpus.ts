@@ -1,6 +1,12 @@
 import { protectedReference } from '@fixnote/core'
 
-export type QueryCategory = 'exact' | 'semantic' | 'cross_lingual' | 'long_caveat' | 'negative'
+export type QueryCategory =
+  | 'exact'
+  | 'semantic'
+  | 'cross_lingual'
+  | 'long_caveat'
+  | 'scoped_folder'
+  | 'negative'
 
 export interface CorpusNote {
   key: string
@@ -1593,6 +1599,139 @@ Includes checks for auth_otp_buckets, Paddle billing, Valencia travel copy, and 
       query: 'wedding guest seating chart and catering deposit',
       expectedKeys: [],
       note: 'Absent personal event topic',
+    },
+    // === E. SCOPED FOLDER SEMANTIC & CROSS-LINGUAL (12 queries inside ~45-55 note folders) ===
+    {
+      id: 'fld-01',
+      category: 'scoped_folder',
+      folder: 'Work / Engineering',
+      query: 'how do we stop bots from abusing login verification emails',
+      expectedKeys: ['auth_otp_spec'],
+      note: 'Scoped semantic search inside Work / Engineering (~51 notes)',
+    },
+    {
+      id: 'fld-02',
+      category: 'scoped_folder',
+      folder: 'Work / Engineering',
+      query: 'what happens if someone forgets their password and loses every device',
+      expectedKeys: ['en_backup_recovery'],
+      note: 'Scoped semantic search for E2EE recovery inside Work / Engineering',
+    },
+    {
+      id: 'fld-03',
+      category: 'scoped_folder',
+      folder: 'Work / Engineering',
+      query: 'почему нельзя класть нативные бинарники внутрь node sea на windows',
+      expectedKeys: ['en_mac_signing'],
+      note: 'Scoped cross-lingual RU→EN inside Work / Engineering',
+    },
+    {
+      id: 'fld-04',
+      category: 'scoped_folder',
+      folder: 'Work / Engineering',
+      query: 'cuando vence el plazo para cancelar el contrato de servidores europeos',
+      expectedKeys: ['vendor_spec_long'],
+      mustContain: 'January 28, 2027',
+      note: 'Scoped cross-lingual ES→EN inside Work / Engineering',
+    },
+    {
+      id: 'fld-05',
+      category: 'scoped_folder',
+      folder: 'Work / Product',
+      query: 'who owns global VAT tax compliance for our paid subscriptions',
+      expectedKeys: ['roadmap_long'],
+      mustContain: 'Paddle',
+      note: 'Scoped semantic search inside Work / Product (~48 notes)',
+    },
+    {
+      id: 'fld-06',
+      category: 'scoped_folder',
+      folder: 'Work / Product',
+      query: 'how much context do agents save with selective reading and batch edits',
+      expectedKeys: ['en_mcp_token_economics'],
+      note: 'Scoped semantic search for MCP token economics inside Work / Product',
+    },
+    {
+      id: 'fld-07',
+      category: 'scoped_folder',
+      folder: 'Finance',
+      query: 'how much did the new 4K desk screen cost with tax',
+      expectedKeys: ['en_invoice_ocr'],
+      note: 'Scoped semantic search inside Finance (~47 notes)',
+    },
+    {
+      id: 'fld-08',
+      category: 'scoped_folder',
+      folder: 'Finance',
+      query: 'вычет по налогу и реквизиты казначейства',
+      expectedKeys: ['ru_tax_deduction'],
+      note: 'Scoped Russian query inside Finance',
+    },
+    {
+      id: 'fld-09',
+      category: 'scoped_folder',
+      folder: 'Personal',
+      query: 'где лежит бумажный талон на починку сломанной морозильной камеры',
+      expectedKeys: ['ru_freezer_warranty'],
+      note: 'Scoped Russian semantic paraphrase inside Personal (~52 notes)',
+    },
+    {
+      id: 'fld-10',
+      category: 'scoped_folder',
+      folder: 'Personal',
+      query: 'where did we store the summer tires for the car',
+      expectedKeys: ['ru_car_service'],
+      note: 'Scoped cross-lingual EN→RU inside Personal',
+    },
+    {
+      id: 'fld-11',
+      category: 'scoped_folder',
+      folder: 'Meetings',
+      query: 'what did the investor ask about during the call',
+      expectedKeys: ['es_reunion_inversor'],
+      note: 'Scoped cross-lingual EN→ES inside Meetings (~47 notes)',
+    },
+    {
+      id: 'fld-12',
+      category: 'scoped_folder',
+      folder: 'Health',
+      query: 'upcoming dental crown treatment and clinic contact',
+      expectedKeys: ['en_dentist_plan'],
+      note: 'Scoped semantic search inside Health (~47 notes)',
+    },
+
+    // === F. NEGATIVE / ABSENT TOPICS (34 queries: 30 global + 4 folder-scoped) ===
+    {
+      id: 'neg-31',
+      category: 'negative',
+      folder: 'Work / Engineering',
+      query: 'Bitcoin hardware wallet seed phrase Ledger Nano',
+      expectedKeys: [],
+      note: 'Scoped folder negative trap inside Work / Engineering',
+    },
+    {
+      id: 'neg-32',
+      category: 'negative',
+      folder: 'Personal',
+      query: 'ремонт стиральной машины Samsung код ошибки 4E',
+      expectedKeys: [],
+      note: 'Scoped folder negative trap inside Personal (fridge exists, no washer)',
+    },
+    {
+      id: 'neg-33',
+      category: 'negative',
+      folder: 'Finance',
+      query: 'mortgage refinancing interest rate bank offer',
+      expectedKeys: [],
+      note: 'Scoped folder negative trap inside Finance',
+    },
+    {
+      id: 'neg-34',
+      category: 'negative',
+      folder: 'Health',
+      query: 'запись к окулисту рецепт на контактные линзы',
+      expectedKeys: [],
+      note: 'Scoped folder negative trap inside Health (dentist exists, no eye doctor)',
     },
     {
       id: 'neg-05',

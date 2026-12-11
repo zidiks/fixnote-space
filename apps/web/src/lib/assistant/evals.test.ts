@@ -264,7 +264,7 @@ describe('assistant scenarios', () => {
     }
     const turns = pastTurns(entries)
     const prompt = Math.ceil(
-      messagesTokens(historyMessages(turns, { clearedUpTo: 0, reasoning: false })) / 0.65,
+      messagesTokens(historyMessages(turns, { clearedUpTo: 0, reasoning: false })) / 0.82,
     )
     const plan = planContext(turns, { fixed: 0, prompt, clearedUpTo: 0, reasoning: false })
     expect(plan.compact).toBe(0)
