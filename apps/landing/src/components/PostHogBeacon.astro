@@ -1,6 +1,9 @@
 ---
 import { POSTHOG_BEACON } from '../data/analytics'
-interface Props { path: string }
+
+interface Props {
+  path: string
+}
 ---
 {POSTHOG_BEACON && <span hidden data-site-page={Astro.props.path} />}
 <script>
