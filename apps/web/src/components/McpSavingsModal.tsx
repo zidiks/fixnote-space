@@ -1,11 +1,21 @@
 import { markMcpRecapShown, readMcpSavings, setMcpRecapMuted } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
-import { Button, cn, Dialog, DialogContent, DialogDescription, DialogTitle } from '@fixnote/ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Sparkles, X } from 'lucide-react'
+import { Info, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useUi } from '../app/store'
 import { useDb } from '../lib/db'
+import { useBackLayer } from '../lib/nav-history'
 
 export const MCP_SAVINGS_QUERY_KEY = ['mcp', 'savings'] as const
 
@@ -16,20 +26,19 @@ export function formatCompactTokens(tokens: number): string {
   return tokens.toLocaleString()
 }
 
-/**
- * Polished weekly / all-time AI token-savings recap modal.
- * - Auto-shows at most once every 7 days ONLY when weekly savings cross a strong threshold (>= 15K
- *   tokens) and no other overlay/settings modal is open.
- * - Can also be opened anytime on demand by clicking the quiet summary row in Settings → AI →
- *   Connected apps.
- */
+// Largest share first. The same colours key the bar and its labels.
+const colors = ['bg-brand', 'bg-[#ffaf70]', 'bg-[#9177cd]', 'bg-[#78b9ad]', 'bg-[#729ae0]'] as const
+
+/** Weekly recap, also available from Settings → Fixnote MCP. */
 export function McpSavingsModal() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { driver } = useDb()
   const qc = useQueryClient()
   const open = useUi((s) => s.savingsModalOpen)
   const setOpen = useUi((s) => s.setSavingsModalOpen)
-  const [period, setPeriod] = useState<'week' | 'allTime'>('week')
+  const [selected, setSelected] = useState<'week' | 'allTime' | null>(null)
+  const title = useRef<HTMLHeadingElement>(null)
+  useBackLayer(open, () => setOpen(false))
   const autoCheckedRef = useRef(false)
 
   const { data: savings } = useQuery({
@@ -44,9 +53,21 @@ export function McpSavingsModal() {
     if (autoCheckedRef.current || !savings?.shouldAutoShowRecap) return
     const timer = window.setTimeout(() => {
       const ui = useUi.getState()
-      if (ui.settings !== null || ui.invitesDialogOpen || ui.spotlightOpen) return
+      if (
+        autoCheckedRef.current ||
+        ui.settings !== null ||
+        ui.invitesDialogOpen ||
+        ui.spotlightOpen ||
+        ui.savingsModalOpen
+      )
+        return
+      if (
+        document.hidden ||
+        document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')
+      )
+        return
       autoCheckedRef.current = true
-      setPeriod('week')
+      setSelected('week')
       ui.setSavingsModalOpen(true)
       void markMcpRecapShown(driver).then(() =>
         qc.invalidateQueries({ queryKey: MCP_SAVINGS_QUERY_KEY }),
@@ -55,16 +76,17 @@ export function McpSavingsModal() {
     return () => window.clearTimeout(timer)
   }, [savings?.shouldAutoShowRecap, driver, qc])
 
-  // When opened manually from Settings and this week is quiet, default to All time automatically.
+  // Keep the selected period across refetches (including a change to the weekly switch).
   useEffect(() => {
-    if (!open || !savings) return
-    if (savings.week.totalTokens > 0) setPeriod('week')
-    else setPeriod('allTime')
-  }, [open, savings])
+    if (open) autoCheckedRef.current = true
+    else setSelected(null)
+  }, [open])
 
-  if (!savings) return null
+  if (!savings || !open) return null
 
-  const active = period === 'week' ? savings.week : savings.allTime
+  const period = selected ?? (savings.week.totalTokens ? 'week' : 'allTime')
+  const active = savings[period]
+  const number = new Intl.NumberFormat(i18n.resolvedLanguage)
   const rows = [
     {
       key: 'selective',
@@ -79,8 +101,6 @@ export function McpSavingsModal() {
     .filter((r) => r.tokens > 0)
     .sort((a, b) => b.tokens - a.tokens)
 
-  const maxRow = rows[0]?.tokens || 1
-
   const toggleMute = async () => {
     const next = !savings.recapMuted
     await setMcpRecapMuted(driver, next)
@@ -89,24 +109,45 @@ export function McpSavingsModal() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[90vh] max-w-md space-y-5 overflow-y-auto p-6">
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-brand">
-              <Sparkles className="size-3.5" />
-              <span>Fixnote MCP</span>
-            </div>
-            <DialogTitle className="text-lg font-semibold tracking-tight">
-              {t('mcp.savingsModalTitle')}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              {t('mcp.savingsModalSubtitle')}
-            </DialogDescription>
-          </div>
+      <DialogContent
+        data-back-layer
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          title.current?.focus()
+        }}
+        className="top-1/2 max-h-[90dvh] max-w-[420px] -translate-y-1/2 overflow-y-auto rounded-2xl p-5 sm:p-6"
+      >
+        <div className="flex items-center gap-2">
+          <Sparkles aria-hidden className="size-[18px] shrink-0 text-brand" />
+          <DialogTitle
+            ref={title}
+            tabIndex={-1}
+            className="text-base font-semibold tracking-tight outline-none"
+          >
+            {t('mcp.savingsModalTitle')}
+          </DialogTitle>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="-ml-1 rounded-full"
+                aria-label={t('mcp.savingsHow')}
+              >
+                <Info className="size-3.5" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="center"
+              className="w-64 max-w-[calc(100vw-2rem)] p-3 text-xs leading-relaxed"
+            >
+              {t('mcp.savingsFootnote')}
+            </PopoverContent>
+          </Popover>
           <Button
             variant="ghost"
             size="icon-xs"
-            className="-mt-1 -mr-1 shrink-0"
+            className="ml-auto -mr-1 rounded-full"
             onClick={() => setOpen(false)}
             aria-label={t('window.close')}
           >
@@ -114,91 +155,82 @@ export function McpSavingsModal() {
           </Button>
         </div>
 
-        {/* Period switcher */}
-        <div role="tablist" className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
-          {(['week', 'allTime'] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              aria-selected={period === tab}
-              onClick={() => setPeriod(tab)}
-              className={cn(
-                'rounded-md px-3 py-1 font-medium text-muted-foreground transition-colors',
-                period === tab && 'bg-background text-foreground shadow-xs',
-              )}
-            >
-              {tab === 'week' ? t('mcp.savingsWeekTab') : t('mcp.savingsAllTimeTab')}
-            </button>
-          ))}
-        </div>
-
-        {/* Hero metric */}
-        <div className="rounded-xl border bg-gradient-to-br from-brand/10 via-brand/5 to-transparent p-5">
-          <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold tracking-tight tabular-nums">
-              ≈ {active.totalTokens.toLocaleString()}
-            </span>
-            <span className="text-sm font-medium text-muted-foreground">
-              {t('mcp.savingsHeroUnit')}
-            </span>
-          </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            {t('mcp.savingsPages', { pages: active.pagesEquivalent.toLocaleString() })}
-          </p>
-        </div>
-
-        {/* Breakdown bars */}
-        {rows.length > 0 ? (
-          <div className="space-y-3">
-            <h4 className="text-xs font-medium text-muted-foreground">
-              {t('mcp.savingsBreakdownTitle')}
-            </h4>
-            <div className="space-y-2.5">
-              {rows.map((r) => {
-                const widthPct = Math.max(6, Math.round((r.tokens / maxRow) * 100))
-                return (
-                  <div key={r.key} className="space-y-1">
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="text-foreground">{r.label}</span>
-                      <span className="shrink-0 font-mono text-[11.5px] font-medium text-muted-foreground tabular-nums">
-                        ≈ {formatCompactTokens(r.tokens)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-brand/80 transition-all"
-                        style={{ width: `${widthPct}%` }}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 max-[440px]:flex-col max-[440px]:items-start">
+          <div className="min-w-0" aria-live="polite">
+            <div className="text-[32px] leading-tight font-semibold tracking-tight tabular-nums">
+              {active.totalTokens > 0 ? (
+                <span className="mr-1.5 text-2xl font-medium text-muted-foreground">≈</span>
+              ) : null}
+              {number.format(active.totalTokens)}
             </div>
+            <DialogDescription className="mt-1 text-[13px] text-muted-foreground">
+              {!active.totalTokens
+                ? t('mcp.savingsEmpty')
+                : active.pagesEquivalent === 1
+                  ? t('mcp.savingsOnePage')
+                  : t('mcp.savingsPages', { pages: number.format(active.pagesEquivalent) })}
+            </DialogDescription>
+          </div>
+          <fieldset className="inline-flex shrink-0 rounded-full bg-muted p-0.5">
+            <legend className="sr-only">{t('mcp.savingsPeriod')}</legend>
+            {(['week', 'allTime'] as const).map((tab) => (
+              <label key={tab} className="cursor-pointer">
+                <input
+                  className="peer sr-only"
+                  type="radio"
+                  name="savingsPeriod"
+                  checked={period === tab}
+                  onChange={() => setSelected(tab)}
+                />
+                <span className="block rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                  {tab === 'week' ? t('mcp.savingsWeekTab') : t('mcp.savingsAllTimeTab')}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
+
+        {rows.length ? (
+          <div className="mt-5">
+            <div aria-hidden className="flex h-2 gap-0.5 overflow-hidden rounded-full">
+              {rows.map((row, i) => (
+                <span key={row.key} className={colors[i]} style={{ flex: row.tokens }} />
+              ))}
+            </div>
+            <dl className="mt-4 space-y-2.5 text-[13px]">
+              {rows.map((row, i) => (
+                <div key={row.key} className="flex items-baseline justify-between gap-3">
+                  <dt className="flex items-center gap-2.5">
+                    <span aria-hidden className={`size-2 shrink-0 rounded-full ${colors[i]}`} />
+                    {row.label}
+                  </dt>
+                  <dd className="shrink-0 font-medium tabular-nums">{number.format(row.tokens)}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         ) : null}
 
-        <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-          {t('mcp.savingsFootnote')}
-        </p>
-
-        <div className="flex items-center justify-between gap-3 border-t pt-3">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground select-none">
+        <div className="mt-5 flex items-center justify-between gap-3 border-t pt-4">
+          <label className="flex cursor-pointer items-center gap-2.5 text-xs text-muted-foreground select-none">
             <input
               type="checkbox"
-              checked={savings.recapMuted}
+              className="peer sr-only"
+              role="switch"
+              aria-checked={!savings.recapMuted}
+              checked={!savings.recapMuted}
               onChange={() => void toggleMute()}
-              className="size-3.5 rounded accent-brand"
             />
-            <span>{t('mcp.savingsMuteWeekly')}</span>
+            <span
+              aria-hidden
+              className="relative block h-5 w-9 shrink-0 rounded-full border bg-muted transition-colors after:absolute after:inset-y-0 after:left-0.5 after:m-auto after:size-3.5 after:rounded-full after:bg-muted-foreground after:transition-transform peer-checked:border-brand peer-checked:bg-brand/25 peer-checked:after:translate-x-4 peer-checked:after:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
+            />
+            {t('mcp.savingsWeekly')}
           </label>
-          <Button size="sm" onClick={() => setOpen(false)}>
+          <Button size="sm" shape="pill" onClick={() => setOpen(false)}>
             {t('mcp.savingsClose')}
           </Button>
         </div>
-        {savings.recapMuted ? (
-          <p className="-mt-2 text-[11px] text-muted-foreground">{t('mcp.savingsMutedHint')}</p>
-        ) : null}
       </DialogContent>
     </Dialog>
   )
