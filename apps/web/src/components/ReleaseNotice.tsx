@@ -9,7 +9,7 @@ import { useDb } from '../lib/db'
 import { kvStore } from '../lib/kv'
 import { useBackLayer } from '../lib/nav-history'
 import { usePlatform } from '../lib/platform'
-import { type ReleaseNotice, releaseNotice } from '../lib/release-notes'
+import { latestReceipt, releaseBatch, releaseNotice } from '../lib/release-notes'
 import { installUpdate, useUpdates } from '../lib/updates'
 
 const readKey = (version: string) => `updates.read.${version}`
@@ -27,30 +27,40 @@ export function useReleaseNotice() {
     staleTime: Infinity,
   })
   const lang = currentLanguage()
-  const notice = useMemo(
+  const latest = useMemo(
     () =>
       updater && !info.data && !pending
         ? null
         : releaseNotice(lang, info.data ?? null, pending, t('updates.newVersion')),
     [lang, updater, info.data, pending, t],
   )
-  const version = notice?.version
-  const read = useQuery({
-    queryKey: ['updates', 'read', version],
-    enabled: Boolean(version),
-    queryFn: async () => version && (await kvStore(driver).get(readKey(version))) === '1',
+  const readKeyQuery = ['updates', 'readThrough']
+  const receipt = useQuery({
+    queryKey: readKeyQuery,
+    queryFn: async () => {
+      const rows = await driver.query<{ key: string }>(
+        "SELECT key FROM kv WHERE key GLOB 'updates.read.*' AND value = '1'",
+      )
+      return latestReceipt(rows.map((row) => row.key.slice(readKey('').length)))
+    },
   }).data
-  const unread = read === false
-  const markRead = (id = version) => {
-    if (!id || qc.getQueryData(['updates', 'read', id]) === true) return
-    qc.setQueryData(['updates', 'read', id], true)
+  const notice = useMemo(
+    () => (latest && receipt !== undefined ? releaseBatch(latest, lang, receipt) : null),
+    [latest, lang, receipt],
+  )
+  const unread = notice?.unread ?? false
+  const markRead = (id = notice?.version) => {
+    if (!id) return
+    const previous = qc.getQueryData<string>(readKeyQuery) ?? ''
+    if (latestReceipt([previous, id]) === previous) return
+    qc.setQueryData(readKeyQuery, id)
     void kvStore(driver)
       .set(readKey(id), '1')
       .catch((err) => console.warn('release read state', err))
   }
 
   // Snapshot the announcement so a new background check cannot swap a dialog under the user.
-  const [shown, setShown] = useState<ReleaseNotice | null>(null)
+  const [shown, setShown] = useState<ReturnType<typeof releaseBatch> | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [firstRun] = useState(() => useUi.getState().layout === null)
   const offered = useRef(false)
@@ -133,7 +143,11 @@ export function ReleaseRow({ release, onOpen }: { release: ReleaseState; onOpen:
             ? t('updates.available', { version: notice.version })
             : t('updates.whatsNew')}
         </span>
-        {!notice.update ? (
+        {notice.history.length > 0 && unread ? (
+          <span className="text-xs text-muted-foreground">
+            {notice.history.at(-1)?.version} – {notice.version}
+          </span>
+        ) : !notice.update ? (
           <span className="text-xs text-muted-foreground">
             {t('updates.version', { version: notice.version })}
           </span>
@@ -153,7 +167,7 @@ export function ReleaseDialog({ release }: { release: ReleaseState }) {
   const { shown, expanded, expand, close } = release
   const installing = useUpdates((s) => s.phase.kind === 'installing')
   if (!shown) return null
-  const { version, summary, notes, update } = shown
+  const { version, summary, notes, update, history } = shown
   const releasePage = () => {
     const lang = currentLanguage()
     void platform.openExternal(
@@ -202,9 +216,17 @@ export function ReleaseDialog({ release }: { release: ReleaseState }) {
         >
           <X />
         </Button>
-        <div className="min-h-0 overflow-y-auto px-6 pt-5 pb-2">
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pt-5 pb-2">
           <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-            {update ? t('updates.title') : t('updates.version', { version })}
+            {history.length ? (
+              <>
+                {t('updates.title')} · {history.at(-1)?.version} – {version}
+              </>
+            ) : update ? (
+              t('updates.title')
+            ) : (
+              t('updates.version', { version })
+            )}
           </p>
           <DialogTitle className="text-[22px] font-semibold leading-tight tracking-tight">
             {update ? t('updates.available', { version }) : t('updates.whatsNew')}
@@ -219,16 +241,41 @@ export function ReleaseDialog({ release }: { release: ReleaseState }) {
             {summary}
           </DialogDescription>
           {expanded && notes.length > 0 ? (
-            <ul className="mt-4 space-y-3 border-t pt-4 text-sm leading-relaxed">
-              {notes.map((line) => (
-                <li className="flex gap-2.5 break-words" key={line}>
-                  <Check className="mt-1 size-4 shrink-0 text-brand" />
-                  <span className="min-w-0">{line}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="mt-4 border-t pt-4">
+              {history.length > 0 && (
+                <h3 className="mb-2 text-sm font-medium tabular-nums">{version}</h3>
+              )}
+              <ul className="space-y-3 text-sm leading-relaxed">
+                {notes.map((line) => (
+                  <li className="flex gap-2.5 break-words" key={line}>
+                    <Check className="mt-1 size-4 shrink-0 text-brand" />
+                    <span className="min-w-0">{line}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
-          {expanded && !notes.length ? (
+          {expanded && history.length > 0 ? (
+            <div className="mt-4 divide-y border-y">
+              {history.map((item) => (
+                <details key={item.version} className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm [&::-webkit-details-marker]:hidden">
+                    <span className="font-medium tabular-nums">{item.version}</span>
+                    <span className="flex-1 truncate text-muted-foreground group-open:hidden">
+                      {item.summary}
+                    </span>
+                    <ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground group-open:rotate-90" />
+                  </summary>
+                  <ul className="list-disc space-y-2 pb-4 pl-5 text-sm leading-relaxed break-words marker:text-brand">
+                    {item.notes.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          ) : null}
+          {expanded && (!notes.length || history.length > 0) ? (
             <Button variant="link" className="mt-2 px-0" onClick={releasePage}>
               {t('updates.releasePage')}
               <ArrowUpRight />

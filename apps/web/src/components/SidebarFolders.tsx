@@ -15,18 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@fixnote/ui'
-import {
-  ChevronRight,
-  Folder as FolderIcon,
-  FolderPlus,
-  LogOut,
-  MessageSquare,
-  MoreHorizontal,
-  Pencil,
-  Plug,
-  Trash2,
-  Users,
-} from 'lucide-react'
+import { FolderPlus, LogOut, MoreHorizontal, Pencil, Plug, Trash2, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
@@ -40,6 +29,7 @@ import { draggedNoteIds, isNoteDrag, moveNotes } from '../lib/note-drag'
 import { useFolderMutations, useFolders, useInvalidateNotes } from '../lib/queries'
 import { endSelection } from '../lib/selection'
 import { FolderShareDialog } from './FolderShareDialog'
+import { ChevronRight, FolderIcon, NewFolder, SharedFolder } from './SidebarIcons'
 import { FolderProjectDialog } from './SkillDialogs'
 import { VirtualList } from './VirtualList'
 
@@ -288,7 +278,7 @@ export function SidebarFolders() {
             data-folder-id={f.id}
             {...dropTarget(f, kids, open)}
             className={cn(
-              'group flex items-center rounded-sm pr-1 text-[13px] text-sidebar-foreground transition-[background-color,transform] duration-75 ease-out hover:bg-sidebar-accent/70 active:scale-[0.992] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
+              'group flex items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform] duration-75 ease-out hover:bg-sidebar-accent/70 active:scale-[0.992] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
               active && 'bg-sidebar-accent font-medium text-foreground',
               dropOn === f.id && 'bg-brand/10 text-foreground ring-2 ring-brand/40 ring-inset',
             )}
@@ -302,29 +292,34 @@ export function SidebarFolders() {
               onDoubleClick={() => f.access !== 'view' && setRenaming(f.id)}
               className="flex min-w-0 flex-1 items-center gap-2.5 py-1 text-left pointer-coarse:py-2"
             >
-              <FolderIcon className="size-4 shrink-0 opacity-70" />
+              <FolderIcon
+                className={cn('size-4 shrink-0 opacity-70', active && 'text-muted-foreground')}
+              />
               <span className="truncate">{f.name}</span>
               {f.shared ? (
-                <Users
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-label={t('people.sharedFolder')}
-                />
-              ) : null}
-              {unread ? (
                 <span
-                  className={cn(
-                    'inline-flex h-4 min-w-4 shrink-0 items-center justify-center gap-0.5 rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums',
-                    unread.mentions > 0
-                      ? 'bg-brand text-brand-foreground'
-                      : 'bg-muted text-muted-foreground',
-                  )}
+                  className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
+                  role="img"
+                  aria-label={t('people.sharedFolder')}
+                >
+                  <SharedFolder className="size-4 shrink-0" />
+                </span>
+              ) : null}
+              {unread && unread.total > 0 ? (
+                <span
+                  className="inline-flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-full bg-[#f14d4c] px-1.5 text-xs font-medium text-white"
                   title={t('comments.unreadBadge', { count: unread.total })}
                 >
-                  <MessageSquare className="size-2.5" />
-                  {unread.total > 99 ? '99+' : unread.total}
+                  <span aria-hidden>{unread.total > 9 ? '9+' : unread.total}</span>
+                  <span className="sr-only">
+                    {t('comments.unreadBadge', { count: unread.total })}
+                  </span>
                 </span>
               ) : null}
             </button>
+            <span className="pl-1 pr-1.5 text-xs font-medium text-muted-foreground tabular-nums group-hover:hidden pointer-coarse:hidden">
+              {totals.get(f.id) || ''}
+            </span>
             {kids ? (
               <button
                 type="button"
@@ -338,9 +333,6 @@ export function SidebarFolders() {
                 />
               </button>
             ) : null}
-            <span className="px-1 text-xs text-muted-foreground tabular-nums group-hover:hidden pointer-coarse:hidden">
-              {totals.get(f.id) || ''}
-            </span>
             <DropdownMenu onOpenChange={(open) => open && setMenu({ id: f.id, kind: 'dropdown' })}>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -432,7 +424,7 @@ export function SidebarFolders() {
   return (
     <div className="mt-5">
       <div className="group flex h-8 items-center justify-between pr-1 pl-2.5">
-        <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+        <span className="text-[11px] font-medium leading-4 text-muted-foreground uppercase">
           {t('sidebar.folders')}
         </span>
         <Button
@@ -442,7 +434,7 @@ export function SidebarFolders() {
           aria-label={t('sidebar.newFolder')}
           onClick={() => setCreatingIn(null)}
         >
-          <FolderPlus />
+          <NewFolder className="size-3.5" />
         </Button>
       </div>
       {rows.length ? (

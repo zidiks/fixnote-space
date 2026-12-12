@@ -1143,7 +1143,7 @@ const en = {
     promptAlso: 'Pro also has sync, the AI assistant, sharing and 20 GB for files.',
     seePlan: 'See your plan',
     cardTitle: 'Upgrade to Pro',
-    cardBody: 'Sync, AI assistant and sharing. 7 days free, no card needed.',
+    cardBody: 'Sync, AI assistant and sharing.\n7 days free, no card needed.',
     cardBodyFree: 'Sync, AI assistant and sharing.',
     hideCard: 'Hide',
     syncInPro: 'Sync is in Pro',

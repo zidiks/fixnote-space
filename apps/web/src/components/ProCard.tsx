@@ -96,7 +96,7 @@ export function ProCard() {
           {card.title}
           <ArrowUpRight className="size-3.5 text-muted-foreground" />
         </span>
-        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+        <span className="mt-1 block whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
           {card.body}
         </span>
       </button>

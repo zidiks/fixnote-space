@@ -1,7 +1,7 @@
 import type { AvailableUpdate } from '@fixnote/core'
 import { releases, SUPPORTED_LANGUAGES } from '@fixnote/i18n'
 import { describe, expect, it, vi } from 'vitest'
-import { releaseNotice } from './release-notes'
+import { latestReceipt, releaseBatch, releaseNotice } from './release-notes'
 
 const latest = releases[0]
 if (!latest) throw new Error('Missing release announcement')
@@ -75,5 +75,45 @@ describe('release announcements', () => {
         'Запасной текст',
       )?.summary,
     ).toBe('Запасной текст')
+  })
+})
+
+describe('multiple releases', () => {
+  const entry = (version: string) => ({
+    version,
+    summary: { en: 'Summary' },
+    notes: { en: ['Detail'] },
+  })
+  function batch(history: unknown[], receipt: string) {
+    const pending = { ...update, announcement: { ...entry(update.version), history } }
+    const n = releaseNotice('ru', installed, pending, '')
+    if (!n) throw new Error('Missing notice')
+    return releaseBatch(n, 'ru', receipt)
+  }
+  it('groups only unseen releases, in numeric order, with a single installer', () => {
+    const receipt = latestReceipt(['99.0.10', '99.0.9', 'invalid'])
+    expect(receipt).toBe('99.0.10')
+    const result = batch(
+      ['99.0.11', '99.0.12', '99.0.10', '99.0.11', '101.0.0', 'oops'].map(entry),
+      receipt,
+    )
+    expect(result.history.map((r) => r.version)).toEqual(['99.0.12', '99.0.11'])
+    expect(result.history.every((r) => !r.update)).toBe(true)
+    expect(result.update?.install).toBe(update.install)
+    expect(result.unread).toBe(true)
+  })
+  it('caps long histories, keeps details after dismissal and never reopens older versions', () => {
+    const history = Array.from({ length: 100 }, (_, i) => entry(`99.0.${100 - i}`))
+    expect(batch(history, '').history).toHaveLength(9)
+    expect(batch(history, update.version).unread).toBe(false)
+    expect(batch(history, update.version).history[0]?.version).toBe('99.0.100')
+    expect(batch(history, '101.0.0').unread).toBe(false)
+  })
+  it('includes two versions and ignores corrupt entries', () => {
+    const result = batch(
+      [entry('99.0.1'), null, { version: '99.0.2', notes: { en: [{}] } }],
+      '99.0.0',
+    )
+    expect(result.history).toEqual([{ version: '99.0.1', summary: 'Summary', notes: ['Detail'] }])
   })
 })

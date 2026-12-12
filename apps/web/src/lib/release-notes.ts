@@ -53,3 +53,36 @@ export function releaseNotice(
   }
   return copy && { version, ...copy }
 }
+
+const stable = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/
+const compare = new Intl.Collator('en', { numeric: true }).compare
+
+// Existing per-version receipts also cover preceding releases, even after an offline upgrade.
+export function latestReceipt(versions: string[]) {
+  return versions.reduce((last, v) => (stable.test(v) && compare(v, last) > 0 ? v : last), '')
+}
+
+export function releaseBatch(latest: ReleaseNotice, lang: Language, receipt: string) {
+  const unread = compare(latest.version, receipt) > 0
+  const manifest = latest.update?.announcement
+  const remote =
+    record(manifest) && manifest.version === latest.version && Array.isArray(manifest.history)
+      ? manifest.history.slice(0, 9)
+      : []
+  const older = new Map<string, ReleaseNotice>()
+  for (const item of [...releases, ...remote]) {
+    if (!record(item) || typeof item.version !== 'string') continue
+    const version = item.version
+    if (
+      !stable.test(version) ||
+      compare(version, latest.version) >= 0 ||
+      (unread && compare(version, receipt) <= 0) ||
+      older.has(version)
+    )
+      continue
+    const copy = localized(item, version, lang)
+    if (copy) older.set(version, { version, ...copy })
+  }
+  const history = [...older.values()].sort((a, b) => compare(b.version, a.version)).slice(0, 9)
+  return { ...latest, unread, history }
+}

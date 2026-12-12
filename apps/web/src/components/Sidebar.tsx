@@ -1,24 +1,8 @@
 import { useTranslation } from '@fixnote/i18n'
 import { appInfo } from '@fixnote/platform-tauri'
-import { Button, cn, Kbd, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
+import { Button, cn, Kbd, Logo, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
 import { useQuery } from '@tanstack/react-query'
-import {
-  Blocks,
-  CalendarDays,
-  CloudAlert,
-  CloudCheck,
-  CloudOff,
-  HardDrive,
-  House,
-  LayoutDashboard,
-  Link2,
-  PanelLeftClose,
-  RefreshCw,
-  Search,
-  Settings,
-  SquarePen,
-  WandSparkles,
-} from 'lucide-react'
+import { Blocks, CloudAlert, CloudOff, HardDrive, LayoutDashboard, RefreshCw } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
@@ -30,8 +14,18 @@ import { useCounts, useOpenDaily, usePendingSkillProposalCount } from '../lib/qu
 import { useShortcutLabel } from '../lib/shortcuts'
 import { ProCard } from './ProCard'
 import { SidebarFolders } from './SidebarFolders'
+import {
+  CalendarDays,
+  CloudCheck,
+  House,
+  Link2,
+  PanelLeftClose,
+  Search,
+  Settings,
+  SquarePen,
+  WandSparkles,
+} from './SidebarIcons'
 import { SLIDING_INDICATOR, SlidingIndicator } from './SlidingIndicator'
-import { Brand } from './TitleBar'
 
 function NavItem({
   icon: Icon,
@@ -40,7 +34,7 @@ function NavItem({
   count,
   onClick,
 }: {
-  icon: typeof House
+  icon: React.ComponentType<{ className: string }>
   label: string
   active?: boolean
   count?: number
@@ -53,14 +47,16 @@ function NavItem({
       aria-current={active ? 'page' : undefined}
       data-active={active ? 'true' : undefined}
       className={cn(
-        'relative z-[1] flex h-9.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-[13px] text-sidebar-foreground transition-colors hover:bg-sidebar-accent/70',
+        'relative z-[1] flex h-9.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-[13px] leading-5 text-sidebar-foreground transition-colors hover:bg-sidebar-accent/70',
         active && 'font-medium text-foreground',
         active && !SLIDING_INDICATOR && 'bg-sidebar-accent',
       )}
     >
       <Icon className="size-4 opacity-70" />
       <span className="flex-1 truncate text-left">{label}</span>
-      {count ? <span className="text-xs text-muted-foreground tabular-nums">{count}</span> : null}
+      {count ? (
+        <span className="text-xs font-medium text-muted-foreground tabular-nums">{count}</span>
+      ) : null}
     </button>
   )
 }
@@ -120,11 +116,13 @@ export function Sidebar({
         navigate({ kind: 'note', id: n.id })
       },
     })
+  const reading = useUi((s) => s.fontMode === 'reading')
   const macOverlay = platform.chrome === 'mac-overlay'
   return (
     <aside
       className={cn(
-        'flex h-full w-[300px] shrink-0 select-none flex-col overflow-hidden rounded-lg border border-sidebar-border bg-sidebar [contain:layout_style]',
+        'flex h-full w-[300px] shrink-0 select-none flex-col overflow-hidden rounded-lg bg-sidebar [contain:layout_style]',
+        !reading && "font-['Geist_Variable',var(--ui-font)] [font-feature-settings:normal]",
         !drawer && 'fx-mac-sidebar',
       )}
     >
@@ -140,9 +138,9 @@ export function Sidebar({
             type="button"
             onClick={() => navigate({ kind: 'home' })}
             aria-label={t('app.name')}
-            className="mr-auto -ml-1 flex items-center rounded-md px-1 py-1 transition-colors hover:text-brand"
+            className="mr-auto ml-1 flex items-center rounded-md px-1 py-1 transition-colors hover:text-brand"
           >
-            <Brand />
+            <Logo height={14} />
           </button>
         ) : null}
         <Tooltip>
@@ -190,7 +188,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => setSpotlightOpen(true)}
-          className="flex h-9.5 w-full items-center gap-2 rounded-sm border border-sidebar-border bg-background px-2.25 text-[13px] text-muted-foreground transition-colors hover:bg-card"
+          className="flex h-9.5 w-full items-center gap-2 rounded-sm border border-sidebar-border bg-background px-2.25 text-[13px] leading-5 text-muted-foreground transition-colors hover:bg-card"
         >
           <Search className="size-3.5" />
           <span className="flex-1 text-left">{t('sidebar.search')}</span>
@@ -354,7 +352,7 @@ function SidebarFooter() {
   })
 
   return (
-    <div className="flex h-11 items-center justify-between gap-2 border-t border-sidebar-border px-2 text-xs text-muted-foreground">
+    <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-t border-sidebar-border px-2 text-xs text-muted-foreground">
       <div className="flex min-w-0 items-center gap-1">
         <SyncIndicator />
         {info.data ? <span className="px-1 tabular-nums">v{info.data.version}</span> : null}
@@ -365,7 +363,7 @@ function SidebarFooter() {
         onClick={() => openSettings('general')}
         aria-label={t('sidebar.settings')}
       >
-        <Settings />
+        <Settings className="size-3.5" />
       </Button>
     </div>
   )

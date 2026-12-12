@@ -1155,7 +1155,7 @@ const es: LocaleResource = {
       'Pro también tiene sincronización, el asistente de IA, colaboración y 20 GB para archivos.',
     seePlan: 'Ver tu plan',
     cardTitle: 'Pasar a Pro',
-    cardBody: 'Sincronización, asistente de IA y colaboración. 7 días gratis, sin tarjeta.',
+    cardBody: 'Sincronización, asistente de IA y colaboración.\n7 días gratis, sin tarjeta.',
     cardBodyFree: 'Sincronización, asistente de IA y colaboración.',
     hideCard: 'Ocultar',
     syncInPro: 'La sincronización es de Pro',
