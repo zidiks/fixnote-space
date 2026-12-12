@@ -115,7 +115,7 @@ export const AI_MEMORY_DATA: Record<AiMemorySlug, Record<SiteLang, AiMemoryCopy>
       sections: [
         {
           title: 'One click, zero cloud hops, free forever',
-          text: 'Install Fixnote on Windows or macOS, open Settings → AI → Connected apps (MCP), and click "Add to Claude Desktop". Fixnote’s bundled local MCP server reads your SQLite database directly on your machine with no account and no Fixnote cloud involvement.',
+          text: 'Install Fixnote on Windows or macOS, open Settings → Fixnote MCP, and click "Add to Claude Desktop". Fixnote’s bundled local MCP server reads your SQLite database directly on your machine with no account and no Fixnote cloud involvement.',
         },
         {
           title: 'Semantic recall plus Agent Skills',
@@ -154,7 +154,7 @@ export const AI_MEMORY_DATA: Record<AiMemorySlug, Record<SiteLang, AiMemoryCopy>
       sections: [
         {
           title: 'Un clic, sin servidores intermedios y gratis',
-          text: 'Instala Fixnote en Windows o macOS, abre Ajustes → IA → Apps conectadas (MCP) y pulsa «Añadir a Claude Desktop». El servidor MCP local lee tu base SQLite en tu propio equipo sin cuenta ni nube de Fixnote.',
+          text: 'Instala Fixnote en Windows o macOS, abre Ajustes → Fixnote MCP y pulsa «Añadir a Claude Desktop». El servidor MCP local lee tu base SQLite en tu propio equipo sin cuenta ni nube de Fixnote.',
         },
         {
           title: 'Búsqueda por significado y Agent Skills',

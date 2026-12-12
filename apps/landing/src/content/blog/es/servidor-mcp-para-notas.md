@@ -41,7 +41,7 @@ Abre Fixnote al menos una vez en el ordenador para que exista la base de datos. 
 
 ## Cómo conectarlo
 
-Ve a Ajustes → IA → «Apps conectadas (MCP)» y pulsa «Añadir a Claude Desktop», «Añadir a Cursor» o «Añadir a Codex». Fixnote escribe su configuración en el archivo de esa app y te dice cuál ha cambiado. Luego reinicia la app.
+Ve a Ajustes → Fixnote MCP y pulsa «Añadir a Claude Desktop», «Añadir a Cursor» o «Añadir a Codex». Fixnote escribe su configuración en el archivo de esa app y te dice cuál ha cambiado. Luego reinicia la app.
 
 Para cualquier otro cliente MCP, pulsa «Copiar ajustes». Obtendrás un fragmento JSON corto con el comando que inicia el servidor; pégalo donde tu cliente guarde su lista de servidores MCP.
 

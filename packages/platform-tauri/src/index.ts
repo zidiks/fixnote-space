@@ -24,7 +24,7 @@ import { osKeyStore, osSecretStore } from './keys'
 import { openTauriSqlDriver } from './sql'
 import { systemAudio, tray } from './system-audio'
 import { tauriUpdater } from './updater'
-import { windowControls } from './window'
+import { trackMacFullscreen, windowControls } from './window'
 
 export { isTauri }
 
@@ -65,6 +65,7 @@ const appleNotes: AppleNotesSource = {
 export function createTauriPlatform(): Platform {
   const sql = openTauriSqlDriver()
   const chrome = detectChrome()
+  if (chrome === 'mac-overlay') trackMacFullscreen()
   let embedder: ReturnType<typeof createTransformersEmbedder> | null = null
   let transcriber: ReturnType<typeof createSpeechTranscriber> | null = null
   let localLlm: ReturnType<typeof createLocalLlm> | null = null

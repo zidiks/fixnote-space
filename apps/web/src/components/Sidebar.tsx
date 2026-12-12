@@ -120,7 +120,7 @@ export function Sidebar({
         navigate({ kind: 'note', id: n.id })
       },
     })
-  const macOverlay = !drawer && platform.chrome === 'mac-overlay'
+  const macOverlay = platform.chrome === 'mac-overlay'
   return (
     <aside
       className={cn(
@@ -132,7 +132,7 @@ export function Sidebar({
         {...drag}
         className={cn(
           'flex shrink-0 items-center gap-0.5 pr-2',
-          macOverlay ? 'h-9 justify-end pl-[76px]' : 'h-13 py-3 pl-3',
+          macOverlay ? 'fx-mac-inset h-[26px] justify-end mb-2.5' : 'h-13 py-3 pl-3',
         )}
       >
         {!macOverlay ? (

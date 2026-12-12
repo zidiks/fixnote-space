@@ -50,7 +50,7 @@ Offline first, on web and desktop; an account is optional and only adds sync:
   computer. The key stays in the OS keychain (desktop) or encrypted in the browser. Local-only
   mode turns off sync, Telegram and sharing and allows only Ollama.
 - MCP (desktop): Claude Desktop, Cursor and other MCP clients can search and read your notes, and
-  with permission create notes or append to them (Settings → AI → MCP; off / read / read and
+  with permission create notes or append to them (Settings → Fixnote MCP; off / read / read and
   write). The server `fixnote-mcp` ships with the app and works on the local database.
 - Import (Settings → Data): a folder of Markdown files (Obsidian too), a Bear backup
   (`.bear2bk`), a Notion export (`.zip`) or a Fixnote export, with folders, dates and images (front matter tags stay as `#words` at the end).
@@ -173,7 +173,7 @@ pnpm tg:webhook          # points the bot at the function, prints its username
 
 ### MCP server
 
-The desktop installer includes `fixnote-mcp`; Settings → AI → MCP adds it to Claude Desktop or
+The desktop installer includes `fixnote-mcp`; Settings → Fixnote MCP adds it to Claude Desktop or
 Cursor with one click. For a local desktop build, create it first (CI does this for installers):
 
 ```bash
@@ -186,7 +186,7 @@ Tools: `search_notes`, `get_note`, `list_recent`, `list_folders`, `daily_note`, 
 `append_to_note`, `update_note`, `move_note`, `delete_note`, `create_folder`, `rename_folder`,
 `delete_folder`, `get_attachment` (an image to look at, a text file as text, other files as an
 embedded file) and `attach_file` (a file on this computer or base64 data, up to 20 MB; it lands in
-the app's `blobs/` folder and the app uploads it on the next sync). Settings → AI → Connected apps sets the access level (off, read, read and write,
+the app's `blobs/` folder and the app uploads it on the next sync). Settings → Fixnote MCP sets the access level (off, read, read and write,
 full with deletion) and what apps can see: every note, or chosen folders (with their subfolders) and
 single notes. Every change is in the AI activity log and can be undone, deletions included.
 

@@ -10,7 +10,6 @@ import { AI_LEVELS, AI_MODES, setAiLevel, setAiMode, useLlm } from '../../lib/as
 import { useDb } from '../../lib/db'
 import { useInvalidateNotes } from '../../lib/queries'
 import { formatRelative } from '../../lib/time'
-import { McpSection } from './McpSection'
 import { ProviderSection } from './ProviderSection'
 
 const AUDIT_KEY = ['audit'] as const
@@ -218,13 +217,16 @@ function AiLevelSection() {
 }
 
 export function AiSection() {
+  const { t } = useTranslation()
   return (
     <div className="space-y-8">
       <ProviderSection />
       <AiLevelSection />
-      <AiModeSection />
-      <AssistantMemorySection />
-      <McpSection />
+      <details className="space-y-5 border-t pt-4">
+        <summary className="cursor-pointer text-sm font-medium">{t('settings.aiMore')}</summary>
+        <AiModeSection />
+        <AssistantMemorySection />
+      </details>
       <AuditLogList />
     </div>
   )

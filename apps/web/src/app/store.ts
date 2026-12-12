@@ -108,6 +108,8 @@ export type SettingsSection =
   | 'account'
   | 'plan'
   | 'integrations'
+  | 'mcp'
+  | 'voice'
   | 'ai'
   | 'data'
   | 'advanced'

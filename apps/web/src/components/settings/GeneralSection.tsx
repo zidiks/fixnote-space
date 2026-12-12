@@ -46,17 +46,10 @@ export function GeneralSection() {
   const setLayout = useUi((s) => s.setLayout)
   const platform = usePlatform()
   const [lang, setLang] = useState<Language>(currentLanguage())
-  const { driver } = useDb()
-  const qc = useQueryClient()
-  const toDaily = useQuery({
-    queryKey: ['kv', VOICE_TO_DAILY],
-    queryFn: () => captureToDaily(driver, 'voice'),
-  }).data
-
   return (
     <div className="space-y-5">
       {platform.kind === 'desktop' ? <OfflineModeSetting /> : null}
-      <div className="grid grid-cols-[minmax(0,160px)_minmax(0,1fr)] items-center gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-x-3 gap-y-5 border-y py-5">
         <label htmlFor="settings-language" className="text-sm text-muted-foreground">
           {t('settings.language')}
         </label>
@@ -109,15 +102,32 @@ export function GeneralSection() {
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">{t(`settings.fontHints.${fontMode}`)}</p>
         </div>
-        <MicrophoneRow />
       </div>
       <div className="max-w-lg space-y-2 pt-1">
         <p className="text-sm text-muted-foreground">{t('layout.setting')}</p>
         <LayoutPicker value={layout} onChange={setLayout} />
       </div>
       {platform.appIcon && <AppIconPicker />}
+      <UpdatesSection />
+    </div>
+  )
+}
+
+export function VoiceSection() {
+  const { t } = useTranslation()
+  const { driver } = useDb()
+  const qc = useQueryClient()
+  const toDaily = useQuery({
+    queryKey: ['kv', VOICE_TO_DAILY],
+    queryFn: () => captureToDaily(driver, 'voice'),
+  }).data
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] items-center gap-3">
+        <MicrophoneRow />
+      </div>
       <label className="flex max-w-lg items-start gap-3 pt-2">
         <input
           type="checkbox"
@@ -134,11 +144,9 @@ export function GeneralSection() {
           <span className="block text-sm text-muted-foreground">{t('daily.voiceToDailyBody')}</span>
         </span>
       </label>
-      <UpdatesSection />
     </div>
   )
 }
-
 const DEFAULT_MIC = '__default__'
 
 /** Settings → General: pick which microphone to use for dictation and call notes, with a live test. */

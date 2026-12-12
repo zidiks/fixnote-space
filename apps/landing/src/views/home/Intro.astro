@@ -38,12 +38,12 @@ const flying: CardKind[] = ['offline', 'encrypted', 'together']
         <div class="hero-ctas">
           <a
             href={downloadPage}
-            id="hero-download"
+            data-analytics="hero-download" id="hero-download"
             class="btn-pill btn-pill-orange"
             data-windows-href={DOWNLOADS.windows}
             data-mac-href={`${downloadPage}#mac`}>{c.download}</a
           >
-          <a href={APP_URL} class="btn-pill btn-pill-white">{c.tryBrowser}</a>
+          <a data-analytics="hero-web" href={APP_URL} class="btn-pill btn-pill-white">{c.tryBrowser}</a>
         </div>
         <p class="hero-chips">
           <span>{c.free}</span>

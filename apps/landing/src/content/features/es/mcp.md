@@ -11,7 +11,7 @@ problem: Las decisiones, los borradores y las listas están en tus notas, pero t
 stepsTitle: Cómo conectarlo
 steps:
   - title: Abre los ajustes
-    text: En la app de escritorio, ve a Ajustes → IA → «Apps conectadas (MCP)».
+    text: En la app de escritorio, ve a Ajustes → Fixnote MCP.
   - title: Añade la app
     text: Pulsa «Añadir a Claude Desktop», «Añadir a Cursor» o «Añadir a Codex» y reinicia esa app. Para cualquier otro cliente, usa «Copiar ajustes».
   - title: Fija los límites
@@ -30,7 +30,7 @@ faq:
 
 ## Cómo conectar Fixnote a Claude, Cursor o Codex
 
-En la app de escritorio, abre Ajustes → IA → «Apps conectadas (MCP)». Los botones «Añadir a Claude Desktop», «Añadir a Cursor» y «Añadir a Codex» escriben la configuración en el archivo de esa app por ti; después hay que reiniciarla. En Mac, primero mueve Fixnote a Aplicaciones y ábrelo desde ahí, o Fixnote te lo pedirá.
+En la app de escritorio, abre Ajustes → Fixnote MCP. Los botones «Añadir a Claude Desktop», «Añadir a Cursor» y «Añadir a Codex» escriben la configuración en el archivo de esa app por ti; después hay que reiniciarla. En Mac, primero mueve Fixnote a Aplicaciones y ábrelo desde ahí, o Fixnote te lo pedirá.
 
 Hay cuatro niveles de acceso. «Desactivado» lo bloquea todo. «Solo lectura» es el predeterminado: la app busca y lee notas, ve las recientes y la nota del día, y abre imágenes y archivos. «Lectura y escritura» añade crear y editar notas y carpetas, mover notas y adjuntar archivos, pero no eliminar. «Completo» permite también eliminar.
 
@@ -42,7 +42,7 @@ Cada cambio hecho por MCP queda en «Actividad de la IA», en Ajustes → IA, y 
 
 claude.ai, ChatGPT y otras apps de IA en la web se conectan a Fixnote por internet, desde cualquier dispositivo. La dirección del servidor es `https://mcp.fixnote.space/mcp`.
 
-1. En Fixnote (la app de escritorio o app.fixnote.space), abre Ajustes → Integraciones → «Acceso remoto (ChatGPT, Claude…)» y actívalo. El acceso remoto forma parte de Pro.
+1. En Fixnote (la app de escritorio o app.fixnote.space), abre Ajustes → Fixnote MCP → Relay y actívalo. El acceso remoto forma parte de Pro.
 2. En claude.ai, abre Settings → Connectors → «Add custom connector» y pega la dirección. En ChatGPT, añade en sus ajustes un conector personalizado (app) con la misma dirección.
 3. Entra con tu cuenta de Fixnote y permite la conexión. Antes de permitirla, Fixnote muestra qué podrá hacer la app y qué no.
 

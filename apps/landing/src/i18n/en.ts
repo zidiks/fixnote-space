@@ -1181,9 +1181,10 @@ export const en = {
 
   consent: {
     title: 'Cookies and analytics',
-    text: 'May we measure visits to this site with Google Analytics and the X conversion pixel? They set cookies. They never see your notes or the app.',
+    stats: 'Statistics only',
+    text: 'Allow PostHog EU to measure time, sections viewed and clicks on this site? Allow all also enables Google Analytics and the X pixel with cookies.',
     more: 'How we use cookies',
-    accept: 'Allow',
+    accept: 'Allow all',
     decline: 'No thanks',
     settings: 'Cookies',
   },
@@ -1415,7 +1416,7 @@ export const en = {
         text: [
           'There are no ads, analytics or trackers in the app. We do not sell data or share it for advertising.',
           'Cloudflare, which serves the fixnote.space website, counts visits without cookies (Cloudflare Web Analytics): which pages are read, the site people come from, their country and browser. It does not identify you, so it needs no consent. Clicks on Download are counted from the requests to our download links.',
-          'We also send cookieless, anonymous page-view and download-button events from fixnote.space through our own server to PostHog EU to measure site funnels. It sets no cookies, stores nothing in your browser, never forwards your IP address, and rotates the anonymous session hash every day.',
+          'With permission, our server sends PostHog EU a random tab identifier (sessionStorage), page path, campaign tags, referring domain, country, device category, language, clicks, scroll depth and viewing times. We do not forward your IP. Change your choice under Cookies.',
           'If you allow it in the banner, Google Analytics and the X (Twitter) conversion pixel also measure visits to this site and set cookies for this. Without your consent neither is loaded. You can change your choice with "Cookies" at the bottom of any page. Your notes and anything you do in the app never reach any of them.',
         ],
       },
@@ -1584,7 +1585,7 @@ export const en = {
       {
         id: 'mcp',
         title: 'Your notes in Claude, Cursor and Codex',
-        text: 'The Windows app has its own MCP server. The “Add to Claude Desktop”, “Add to Cursor” and “Add to Codex” buttons in Settings → AI write it into that app’s settings for you. You pick the access level and the folders it can see, and every change lands in the AI log, where you can undo it. The server runs on your computer, with no account, on the free plan.',
+        text: 'The Windows app has its own MCP server. The “Add to Claude Desktop”, “Add to Cursor” and “Add to Codex” buttons in Settings → Fixnote MCP write it into that app’s settings for you. You pick the access level and the folders it can see, and every change lands in the AI log, where you can undo it. The server runs on your computer, with no account, on the free plan.',
         link: 'How to connect the MCP server',
       },
       {

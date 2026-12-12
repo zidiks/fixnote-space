@@ -41,7 +41,7 @@ Open Fixnote at least once on the computer so the database exists. After updatin
 
 ## How to connect it
 
-Go to Settings → AI → Connected apps (MCP) and click Add to Claude Desktop, Add to Cursor or Add to Codex. Fixnote writes its entry into that app's config file and tells you which file it changed. Then restart the app.
+Go to Settings → Fixnote MCP and click Add to Claude Desktop, Add to Cursor or Add to Codex. Fixnote writes its entry into that app's config file and tells you which file it changed. Then restart the app.
 
 For any other MCP client, click Copy settings. You get a short JSON snippet with the command that starts the server; paste it wherever your client keeps its list of MCP servers.
 

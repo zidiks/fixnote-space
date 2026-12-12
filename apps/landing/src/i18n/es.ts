@@ -1189,9 +1189,10 @@ export const es: Dict = {
 
   consent: {
     title: 'Cookies y analítica',
-    text: '¿Podemos medir las visitas a este sitio con Google Analytics y el píxel de conversión de X? Usan cookies. Nunca ven tus notas ni la app.',
+    stats: 'Solo estadísticas',
+    text: '¿Permites que PostHog EU mida tiempo, secciones vistas y clics? Permitir todo también activa Google Analytics y el píxel de X con cookies.',
     more: 'Cómo usamos las cookies',
-    accept: 'Permitir',
+    accept: 'Permitir todo',
     decline: 'No, gracias',
     settings: 'Cookies',
   },
@@ -1418,7 +1419,7 @@ export const es: Dict = {
         text: [
           'En la app no hay anuncios, analíticas ni rastreadores. No vendemos datos ni los compartimos con fines publicitarios.',
           'Cloudflare, que sirve el sitio fixnote.space, cuenta las visitas sin cookies (Cloudflare Web Analytics): qué páginas se leen, desde qué sitio llega la gente, su país y su navegador. No te identifica, así que no necesita permiso. Las pulsaciones en Descargar se cuentan por las peticiones a nuestros enlaces de descarga.',
-          'También enviamos desde fixnote.space eventos anónimos y sin cookies (páginas vistas y clics en los botones de descarga) a través de nuestro servidor hacia PostHog EU para medir los embudos del sitio. No guarda cookies ni datos en tu navegador, nunca envía tu dirección IP y cambia el identificador anónimo cada día.',
+          'Con permiso enviamos a PostHog EU un identificador aleatorio de pestaña (sessionStorage), ruta, campaña, dominio de origen, país, tipo de dispositivo, idioma, clics, desplazamiento y tiempos de lectura. No reenviamos tu IP. Puedes cambiarlo en Cookies.',
           'Si lo permites en el aviso, Google Analytics y el píxel de conversión de X también miden las visitas a este sitio y usan cookies para ello. Sin tu permiso no se cargan. Puedes cambiar tu decisión con «Cookies» al pie de cualquier página. Tus notas y lo que haces en la app nunca llegan a ninguno de ellos.',
         ],
       },
@@ -1588,7 +1589,7 @@ export const es: Dict = {
       {
         id: 'mcp',
         title: 'Tus notas en Claude, Cursor y Codex',
-        text: 'La app para Windows trae su propio servidor MCP. Los botones «Añadir a Claude Desktop», «Añadir a Cursor» y «Añadir a Codex» de Ajustes → IA lo escriben en la configuración de esa app por ti. Tú eliges el nivel de acceso y las carpetas que puede ver, y cada cambio queda en el registro de IA, desde donde se puede deshacer. El servidor funciona en tu ordenador, sin cuenta y en el plan gratuito.',
+        text: 'La app para Windows trae su propio servidor MCP. Los botones «Añadir a Claude Desktop», «Añadir a Cursor» y «Añadir a Codex» de Ajustes → Fixnote MCP lo escriben en la configuración de esa app por ti. Tú eliges el nivel de acceso y las carpetas que puede ver, y cada cambio queda en el registro de IA, desde donde se puede deshacer. El servidor funciona en tu ordenador, sin cuenta y en el plan gratuito.',
         link: 'Cómo conectar el servidor MCP',
       },
       {

@@ -801,12 +801,21 @@ const en = {
     changed: 'The note has changed since, so this can’t be undone.',
   },
   mcp: {
+    added: 'Added',
+    manual: 'Manual setup',
+    other: 'Other client',
+    codexHint: 'Tasks for your agent',
+    cursorHint: 'Context in your editor',
+    claudeHint: 'Notes in your chat',
+    download: 'Download Fixnote',
+    add: 'Add',
+    localHint: 'Direct connection without Relay. Apps may send notes to their models.',
+    local: 'On your computer · Free',
+    webOnly: 'Connect directly without Relay in Fixnote for macOS or Windows.',
+    body: 'Choose which notes apps can access and what they can do with them.',
+    title: 'Your notes in AI apps',
     'not-built': 'The MCP server is not part of this build.',
     'not-installed': 'Move Fixnote to Applications and open it from there.',
-    title: 'Connected apps (MCP)',
-    body: 'Give Claude, Cursor, Codex and other MCP clients access to your notes. Runs locally.',
-    webOnly:
-      'Adding Fixnote to Claude Desktop, Cursor or Codex is available in the desktop app. Access and visible notes also apply to remote access (Settings → Integrations).',
     notBuilt: 'The MCP server isn’t available in this build.',
     access: 'Access',
     off: 'Off',
@@ -820,7 +829,7 @@ const en = {
     copied: 'Settings copied',
     connected: 'Added to {{path}}. Restart the app.',
     writeNote: 'Can create and edit notes and folders, not delete. Changes show in the AI log.',
-    fullNote: 'Can also delete. Anything deleted can be restored from the AI log.',
+    fullNote: 'Only local apps can delete notes. Restore them in the AI log.',
     scope: 'Visible notes',
     scope_all: 'All notes',
     scope_some: 'Selected folders and notes',
@@ -853,12 +862,18 @@ const en = {
     savingsClose: 'Done',
   },
   remoteMcp: {
-    title: 'Remote access (ChatGPT, Claude…)',
-    body: 'Use your notes from ChatGPT, claude.ai and other AI apps, on any device. The notes are read here, on your device; only the answers go to the app.',
+    claudeSetup:
+      'Enable Relay and copy the server URL. Add a custom connector on claude.ai using this URL, then approve access in Fixnote.',
+    chatgptSetup:
+      'Enable Relay and copy the server URL. Create an MCP app in ChatGPT with this URL, then approve access in Fixnote.',
+    guide: 'Set up',
+    claudeHint: 'Chat in your browser',
+    chatgptHint: 'Notes in ChatGPT',
+    unavailable: 'Relay is unavailable in this build.',
+    body: 'Keep Fixnote open. Requests and replies can include note text and pass through Relay.',
+    title: 'Over the internet · Relay · Pro',
     turnOn: 'Turn on',
     turnOff: 'Turn off',
-    toggleBody:
-      'While Fixnote is open here, AI apps you connect can search and read your notes, and add and change them and create folders if Settings → AI → Connected apps allows writing. They see what that setting allows and never delete.',
     url: 'Server address',
     urlHint:
       'In ChatGPT or Claude, add a custom connector with this address, then approve it here in Fixnote.',
@@ -884,7 +899,7 @@ const en = {
     multiDevice:
       'One device answers each request: a computer before a browser tab, then the one synced most recently. Answers reflect that device’s notes as last synced.',
     scopeNote:
-      'AI apps see the notes chosen in Settings → AI → Connected apps on the device where you last changed them with remote access on. A device never shows more than its own settings allow.',
+      'AI apps see the notes chosen in Settings → Fixnote MCP on the device where you last changed them with remote access on. A device never shows more than its own settings allow.',
     activity: '{{client}} · {{action}}',
     activityLabel: '{{client}} is using your notes through remote access',
     action_search_notes: 'searching notes',
@@ -914,9 +929,8 @@ const en = {
     cannot: 'It cannot',
     canRead: 'Search and read your notes',
     canWrite:
-      'Add notes, change them and create folders, if Settings → AI → Connected apps allows writing. Every change can be undone',
-    canScope:
-      'See only what Settings → AI → Connected apps allows: all notes or the folders you chose',
+      'Add notes, change them and create folders, if Settings → Fixnote MCP allows writing. Every change can be undone',
+    canScope: 'See only what Settings → Fixnote MCP allows: all notes or the folders you chose',
     cannotDelete: 'Delete anything or rename folders',
     cannotClosed: 'Use your notes while Fixnote is closed or Remote access is off',
     privacy:
@@ -1027,6 +1041,10 @@ const en = {
     },
   },
   plan: {
+    freeFeatures:
+      'Notes, folders and search|Offline dictation|Your own model or API key|Local MCP on desktop',
+    proFeatures:
+      'Everything in Free|Encrypted sync|Built-in AI and shared notes|Messengers and MCP via Relay|20 GB for files',
     title: 'Billing',
     planMonthly: 'Pro, monthly',
     planYearly: 'Pro, yearly',
@@ -1066,7 +1084,7 @@ const en = {
     payCrypto:
       'Paid in crypto: USDC, USDT, ETH, SOL or BNB. Renewal is manual: Suby emails you a payment link 2 days before the period ends.',
     statusFree: 'Everything on this device, free forever.',
-    signedOut: 'Sign in to try Pro free for 7 days. No card needed.',
+    signedOut: 'Sign in to try Pro free for 7 days.\nNo card needed.',
     signIn: 'Sign in',
     ai: 'Fixnote AI',
     aiUsed: '{{pct}}% used',
@@ -1198,6 +1216,25 @@ const en = {
     emptyToday: 'Nothing edited today yet.',
   },
   settings: {
+    find: {
+      account: 'email login sync',
+      plan: 'subscription payments',
+      general: 'theme language font layout offline',
+      voice: 'dictation',
+      shortcuts: 'keyboard',
+      data: 'import export',
+      ai: 'models memory history',
+      mcp: 'local remote access',
+      integrations: 'extension',
+      advanced: 'models',
+    },
+    aiMore: 'Mode and memory',
+    voice: 'Voice & microphone',
+    mcp: 'Fixnote MCP',
+    tools: 'Tools',
+    workspace: 'Workspace',
+    personal: 'Personal',
+    search: 'Search settings',
     offlineMode: 'Offline mode',
     title: 'Settings',
     general: 'General',

@@ -118,6 +118,8 @@ interface Kv {
 let kv: Kv | null = null
 
 export async function initLlm(store: Kv) {
+  // Register after module initialization. The account and assistant imports form a cycle.
+  setLocalOnlyCheck(isLocalOnly)
   kv = store
   let settings = DEFAULTS
   try {
@@ -177,7 +179,6 @@ export async function setLocalOnly(on: boolean) {
 }
 
 export const isLocalOnly = () => useLlm.getState().localOnly
-setLocalOnlyCheck(isLocalOnly)
 
 export interface LlmRoute {
   url: string

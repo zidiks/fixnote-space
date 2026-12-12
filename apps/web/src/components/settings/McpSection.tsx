@@ -2,7 +2,7 @@ import { MCP_ACCESS_KEY, type McpAccess, parseMcpAccess, readMcpSavings } from '
 import { useTranslation } from '@fixnote/i18n'
 import { Button, cn } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Copy, Plug, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
@@ -11,8 +11,16 @@ import { kvStore } from '../../lib/kv'
 import { usePlatform } from '../../lib/platform'
 import { remoteAccessChanged } from '../../lib/remote-mcp/bridge'
 import { formatCompactTokens, MCP_SAVINGS_QUERY_KEY } from '../McpSavingsModal'
+import { McpApp, McpApps, McpIllustration } from './McpApps'
 import { McpScopePicker } from './McpScopePicker'
+import { RemoteMcpCard } from './RemoteMcpCard'
 
+const CLIENTS = [
+  ['claude', 'Claude Desktop'],
+  ['cursor', 'Cursor'],
+  ['codex', 'Codex'],
+] as const
+type Client = (typeof CLIENTS)[number][0]
 const ACCESS: readonly McpAccess[] = ['off', 'read', 'write', 'full']
 const KEY = ['mcp', 'access'] as const
 
@@ -21,13 +29,17 @@ const KEY = ['mcp', 'access'] as const
  * app, adding the local server to Claude Desktop, Cursor and Codex.
  */
 export function McpSection() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const lang = i18n.resolvedLanguage
+  const prefix = lang === 'ru' || lang === 'es' ? `/${lang}` : ''
+  const [permissions, setPermissions] = useState(false)
   const platform = usePlatform()
   const { driver } = useDb()
   const qc = useQueryClient()
   const kv = kvStore(driver)
   const mcp = platform.mcp
-  const [connecting, setConnecting] = useState<'claude' | 'cursor' | 'codex' | null>(null)
+  const [connecting, setConnecting] = useState<Client | null>(null)
+  const [added, setAdded] = useState<Client[]>([])
   const info = useQuery({
     queryKey: ['mcp', 'info'],
     queryFn: () => mcp?.info() ?? null,
@@ -50,10 +62,12 @@ export function McpSection() {
     remoteAccessChanged(value)
     await qc.invalidateQueries({ queryKey: KEY })
   }
-  const connect = async (client: 'claude' | 'cursor' | 'codex') => {
+  const connect = async (client: Client) => {
+    if (!mcp) return
     setConnecting(client)
     try {
-      const path = (await mcp?.connect(client)) ?? ''
+      const path = await mcp.connect(client)
+      setAdded((clients) => [...clients, client])
       toast(t('mcp.connected', { path }))
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -74,83 +88,123 @@ export function McpSection() {
   }
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-1.5">
-        <h3 className="font-medium">{t('mcp.title')}</h3>
-        <p className="max-w-md text-sm text-muted-foreground">{t('mcp.body')}</p>
-      </div>
-      {/* Access and scope apply to remote access too (docs/remote-mcp.md), so also on the web. */}
-      <div className="space-y-1.5">
-        <span className="block text-sm">{t('mcp.access')}</span>
-        <div
-          role="radiogroup"
-          aria-label={t('mcp.access')}
-          className="inline-flex max-w-full rounded-lg border p-0.5"
-        >
-          {ACCESS.map((a) => (
-            <button
-              key={a}
-              type="button"
-              aria-pressed={access === a}
-              onClick={() => void setAccess(a)}
-              className={cn(
-                'whitespace-nowrap rounded-md px-3 py-1 text-[13px] text-muted-foreground',
-                access === a && 'bg-accent font-medium text-foreground',
-              )}
+    <div className="@container space-y-7">
+      <div className="rounded-xl border bg-muted/15">
+        <div className="flex items-center justify-between">
+          <div className="space-y-2 p-5">
+            <h3 className="font-medium">{t('mcp.title')}</h3>
+            <p className="max-w-sm text-sm text-muted-foreground">{t('mcp.body')}</p>
+            <Button
+              className="mt-2"
+              variant="outline"
+              size="sm"
+              aria-expanded={permissions}
+              onClick={() => setPermissions(!permissions)}
             >
-              {t(`mcp.${a}`)}
-            </button>
-          ))}
+              {t('mcp.access')} · {t(`mcp.${access}`)}
+              <ChevronDown className={cn(permissions && 'rotate-180')} />
+            </Button>
+          </div>
+          <McpIllustration />
         </div>
+        {permissions ? (
+          <div className="space-y-3 border-t p-5">
+            {/* Access and scope apply to remote access too (docs/remote-mcp.md), so also on the web. */}
+            <div className="space-y-1.5">
+              <span className="block text-sm">{t('mcp.access')}</span>
+              <fieldset
+                aria-label={t('mcp.access')}
+                className="inline-flex flex-wrap max-w-full rounded-lg border p-0.5"
+              >
+                {ACCESS.map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    aria-pressed={access === a}
+                    onClick={() => void setAccess(a)}
+                    className={cn(
+                      'whitespace-nowrap rounded-md px-3 py-1 text-[13px] text-muted-foreground',
+                      access === a && 'bg-accent font-medium text-foreground',
+                    )}
+                  >
+                    {t(`mcp.${a}`)}
+                  </button>
+                ))}
+              </fieldset>
+            </div>
+            {access === 'write' || access === 'full' ? (
+              <p className="max-w-md text-xs text-muted-foreground">
+                {t(access === 'full' ? 'mcp.fullNote' : 'mcp.writeNote')}
+              </p>
+            ) : null}
+            {access !== 'off' ? <McpScopePicker /> : null}
+          </div>
+        ) : null}
       </div>
-      {access === 'write' || access === 'full' ? (
-        <p className="max-w-md text-xs text-muted-foreground">
-          {t(access === 'full' ? 'mcp.fullNote' : 'mcp.writeNote')}
-        </p>
-      ) : null}
-      {access !== 'off' ? <McpScopePicker /> : null}
-      {!mcp ? (
-        <p className="text-sm text-muted-foreground">{t('mcp.webOnly')}</p>
-      ) : info && !info.built ? (
-        <p className="text-sm text-muted-foreground">{t('mcp.notBuilt')}</p>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={access === 'off' || connecting !== null}
-            loading={connecting === 'claude'}
-            onClick={() => void connect('claude')}
-          >
-            <Plug />
-            {t('mcp.claude')}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={access === 'off' || connecting !== null}
-            loading={connecting === 'cursor'}
-            onClick={() => void connect('cursor')}
-          >
-            <Plug />
-            {t('mcp.cursor')}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={access === 'off' || connecting !== null}
-            loading={connecting === 'codex'}
-            onClick={() => void connect('codex')}
-          >
-            <Plug />
-            {t('mcp.codex')}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => void copy()}>
-            <Copy />
-            {t('mcp.copy')}
-          </Button>
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-56 space-y-1">
+            <h3 className="font-medium">{t('mcp.local')}</h3>
+            <p className="text-sm text-muted-foreground">
+              {t(mcp ? 'mcp.localHint' : 'mcp.webOnly')}
+            </p>
+          </div>
+          {!mcp ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void platform.openExternal(`https://fixnote.space${prefix}/download/`)}
+            >
+              {t('mcp.download')}
+              <ArrowUpRight />
+            </Button>
+          ) : null}
         </div>
-      )}
+        {mcp && info && !info.built ? (
+          <p className="text-sm text-muted-foreground">{t('mcp.notBuilt')}</p>
+        ) : (
+          <McpApps>
+            {CLIENTS.map(([client, name]) => (
+              <McpApp key={client} app={client} name={name} description={t(`mcp.${client}Hint`)}>
+                {added.includes(client) ? (
+                  <span
+                    role="status"
+                    className="flex items-center gap-1 text-xs text-muted-foreground"
+                  >
+                    <Check className="size-4 text-brand" />
+                    {t('mcp.added')}
+                  </span>
+                ) : mcp ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={t(`mcp.${client}`)}
+                    disabled={!info || access === 'off' || connecting !== null}
+                    loading={connecting === client}
+                    onClick={() => void connect(client)}
+                  >
+                    {t('mcp.add')}
+                  </Button>
+                ) : null}
+              </McpApp>
+            ))}
+            <McpApp app="manual" name={t('mcp.other')} description={t('mcp.manual')}>
+              {mcp ? (
+                <Button
+                  aria-label={t('mcp.copy')}
+                  variant="outline"
+                  size="sm"
+                  disabled={!info || access === 'off'}
+                  onClick={() => void copy()}
+                >
+                  <Copy /> JSON
+                </Button>
+              ) : null}
+            </McpApp>
+          </McpApps>
+        )}
+      </section>
+      <RemoteMcpCard accessOff={access === 'off'} />
       {savings?.showInSettings ? (
         <button
           type="button"

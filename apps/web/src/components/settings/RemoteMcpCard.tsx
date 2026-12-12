@@ -2,8 +2,8 @@ import { MCP_REMOTE_KEY, remoteLog } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Input, Spinner } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, RadioTower } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { ChevronDown, Copy } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
 import { useAccount } from '../../lib/account/account'
@@ -22,22 +22,19 @@ import {
 } from '../../lib/remote-mcp/bridge'
 import { formatRelative } from '../../lib/time'
 import { actionKey } from '../RemoteActivityPill'
+import { McpApp, McpApps } from './McpApps'
+
+const SERVICES = [
+  ['chatgpt', 'ChatGPT'],
+  ['claude', 'claude.ai'],
+] as const
 
 /**
  * Remote access for ChatGPT, claude.ai and other remote MCP apps (docs/remote-mcp.md): on/off for
  * this device, the address to paste, the apps let in (with Revoke) and what passes the server.
  */
-export function RemoteMcpCard({
-  card,
-}: {
-  card: (props: {
-    icon: ReactNode
-    name: string
-    body: string
-    children: ReactNode
-    settings?: ReactNode
-  }) => ReactNode
-}) {
+export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
+  const [guide, setGuide] = useState<'claude' | 'chatgpt' | null>(null)
   const { t, i18n } = useTranslation()
   const { driver } = useDb()
   const qc = useQueryClient()
@@ -45,7 +42,7 @@ export function RemoteMcpCard({
   const localOnly = useLlm((s) => s.localOnly)
   const status = useRemoteMcp((s) => s.status)
   const enabled = useRemoteEnabled()
-  const api = phase === 'ready' ? remoteMcpApi() : null
+  const api = phase === 'ready' && !localOnly ? remoteMcpApi() : null
   const [revoking, setRevoking] = useState<string | null>(null)
   const overview = useQuery({
     queryKey: REMOTE_OVERVIEW,
@@ -56,7 +53,6 @@ export function RemoteMcpCard({
   const log =
     useQuery({ queryKey: REMOTE_LOG, queryFn: () => remoteLog(driver), enabled: enabled }).data ??
     []
-  if (phase === 'disabled') return null
 
   const setEnabled = async (on: boolean) => {
     qc.setQueryData(REMOTE_KEY, on)
@@ -83,25 +79,27 @@ export function RemoteMcpCard({
     }
   }
 
-  const action = localOnly ? (
-    <span className="text-sm text-muted-foreground">{t('capture.localOnly')}</span>
-  ) : !api ? (
-    <Button variant="outline" size="sm" onClick={() => useUi.getState().openSettings('account')}>
-      {t('capture.signIn')}
-    </Button>
-  ) : enabled ? (
-    <Button variant="ghost" size="sm" onClick={() => void setEnabled(false)}>
-      {t('remoteMcp.turnOff')}
-    </Button>
-  ) : (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() => withPro('integrations', () => void setEnabled(true))}
-    >
-      {t('remoteMcp.turnOn')}
-    </Button>
-  )
+  const action =
+    phase === 'disabled' ? null : localOnly ? (
+      <span className="text-sm text-muted-foreground">{t('capture.localOnly')}</span>
+    ) : !api ? (
+      <Button variant="outline" size="sm" onClick={() => useUi.getState().openSettings('account')}>
+        {t('capture.signIn')}
+      </Button>
+    ) : enabled ? (
+      <Button variant="ghost" size="sm" onClick={() => void setEnabled(false)}>
+        {t('remoteMcp.turnOff')}
+      </Button>
+    ) : (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={accessOff}
+        onClick={() => withPro('integrations', () => void setEnabled(true))}
+      >
+        {t('remoteMcp.turnOn')}
+      </Button>
+    )
 
   const list = overview.data?.clients ?? []
   const devices = (overview.data?.devices ?? []).filter((d) => d.serving)
@@ -116,7 +114,7 @@ export function RemoteMcpCard({
                 {t(`remoteMcp.status_${status}`)}
               </span>
             </p>
-            <p className="max-w-md text-sm text-muted-foreground">{t('remoteMcp.toggleBody')}</p>
+
             <div className="space-y-1.5">
               <span className="block text-sm">{t('remoteMcp.url')}</span>
               <div className="flex max-w-md gap-2">
@@ -169,8 +167,8 @@ export function RemoteMcpCard({
             )}
           </div>
         ) : null}
-        <div className="space-y-1.5">
-          <span className="block text-sm">{t('remoteMcp.devices')}</span>
+        <details className="space-y-1.5">
+          <summary className="cursor-pointer text-sm">{t('remoteMcp.devices')}</summary>
           {devices.length ? (
             <ul className="max-w-md space-y-0.5 text-sm">
               {devices.map((d) => (
@@ -188,7 +186,7 @@ export function RemoteMcpCard({
           )}
           <p className="max-w-md text-xs text-muted-foreground">{t('remoteMcp.multiDevice')}</p>
           <p className="max-w-md text-xs text-muted-foreground">{t('remoteMcp.scopeNote')}</p>
-        </div>
+        </details>
         {enabled && log.length ? (
           <div className="space-y-1.5">
             <span className="block text-sm">{t('remoteMcp.recent')}</span>
@@ -207,15 +205,41 @@ export function RemoteMcpCard({
       </div>
     ) : undefined
 
-  const Card = card
   return (
-    <Card
-      icon={<RadioTower className="size-4" />}
-      name={t('remoteMcp.title')}
-      body={t('remoteMcp.body')}
-      settings={settings}
-    >
-      {action}
-    </Card>
+    <section className="space-y-4 border-t pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-56 space-y-1">
+          <h3 className="font-medium">{t('remoteMcp.title')}</h3>
+          <p className="text-sm text-muted-foreground">
+            {phase === 'disabled' ? t('remoteMcp.unavailable') : t('remoteMcp.body')}
+          </p>
+        </div>
+        {action}
+      </div>
+      {phase !== 'disabled' && !localOnly ? (
+        <>
+          <McpApps>
+            {SERVICES.map(([app, name]) => (
+              <McpApp key={app} app={app} name={name} description={t(`remoteMcp.${app}Hint`)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={guide === app}
+                  aria-label={`${t('remoteMcp.guide')} · ${name}`}
+                  onClick={() => setGuide(guide === app ? null : app)}
+                >
+                  {t('remoteMcp.guide')}
+                  <ChevronDown className={guide === app ? 'rotate-180' : ''} />
+                </Button>
+              </McpApp>
+            ))}
+          </McpApps>
+          {guide ? (
+            <p className="rounded-lg bg-muted/50 p-3 text-sm">{t(`remoteMcp.${guide}Setup`)}</p>
+          ) : null}
+          {settings}
+        </>
+      ) : null}
+    </section>
   )
 }

@@ -39,7 +39,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Open Connected apps in Fixnote',
-          text: 'Install Fixnote on Windows or macOS (on Mac, move it to Applications first) and open Settings → AI → Connected apps (MCP).',
+          text: 'Install Fixnote on Windows or macOS (on Mac, move it to Applications first) and open Settings → Fixnote MCP.',
         },
         {
           title: 'Click "Add to Claude Desktop"',
@@ -92,7 +92,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Abre Apps conectadas en Fixnote',
-          text: 'Instala Fixnote en Windows o macOS (en Mac muévelo a Aplicaciones) y ve a Ajustes → IA → Apps conectadas (MCP).',
+          text: 'Instala Fixnote en Windows o macOS (en Mac muévelo a Aplicaciones) y ve a Ajustes → Fixnote MCP.',
         },
         {
           title: 'Pulsa «Añadir a Claude Desktop»',
@@ -147,7 +147,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Copy the MCP config from Fixnote',
-          text: 'Open Settings → AI → Connected apps (MCP) in the Fixnote desktop app and click "Copy settings" to get the exact local `fixnote-mcp` command and path.',
+          text: 'Open Settings → Fixnote MCP in the Fixnote desktop app and click "Copy settings" to get the exact local `fixnote-mcp` command and path.',
         },
         {
           title: 'Register Fixnote in Claude Code',
@@ -200,7 +200,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Copia la configuración en Fixnote',
-          text: 'Abre Ajustes → IA → Apps conectadas (MCP) en la app de escritorio y pulsa «Copiar configuración» para obtener la ruta exacta de `fixnote-mcp`.',
+          text: 'Abre Ajustes → Fixnote MCP en la app de escritorio y pulsa «Copiar configuración» para obtener la ruta exacta de `fixnote-mcp`.',
         },
         {
           title: 'Añade el servidor a Claude Code',
@@ -255,7 +255,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Open Connected apps in Fixnote',
-          text: 'In the Fixnote desktop app, go to Settings → AI → Connected apps (MCP).',
+          text: 'In the Fixnote desktop app, go to Settings → Fixnote MCP.',
         },
         {
           title: 'Click "Add to Cursor"',
@@ -308,7 +308,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Abre Apps conectadas en Fixnote',
-          text: 'En la app de escritorio, entra en Ajustes → IA → Apps conectadas (MCP).',
+          text: 'En la app de escritorio, entra en Ajustes → Fixnote MCP.',
         },
         {
           title: 'Pulsa «Añadir a Cursor»',
@@ -365,7 +365,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Turn on Remote access in Fixnote',
-          text: 'Open Settings → Integrations → "Remote access (ChatGPT, Claude…)" in the desktop app or at app.fixnote.space and switch it on.',
+          text: 'Open Settings → Fixnote MCP → Relay in the desktop app or at app.fixnote.space and switch it on.',
         },
         {
           title: 'Add the custom connector in ChatGPT',
@@ -420,7 +420,7 @@ export const MCP_CLIENT_DATA: Record<McpClientSlug, Record<SiteLang, McpClientCo
       steps: [
         {
           title: 'Activa el Acceso remoto en Fixnote',
-          text: 'Abre Ajustes → Integraciones → «Acceso remoto (ChatGPT, Claude…)» en el escritorio o en app.fixnote.space y actívalo.',
+          text: 'Abre Ajustes → Fixnote MCP → Relay en el escritorio o en app.fixnote.space y actívalo.',
         },
         {
           title: 'Añade el conector en ChatGPT',

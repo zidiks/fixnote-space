@@ -807,12 +807,21 @@ const es: LocaleResource = {
     changed: 'La nota ya cambió, no se puede deshacer.',
   },
   mcp: {
+    added: 'Añadido',
+    manual: 'Configuración manual',
+    other: 'Otro cliente',
+    codexHint: 'Tareas para tu agente',
+    cursorHint: 'Contexto en el editor',
+    claudeHint: 'Notas en el chat',
+    download: 'Descargar Fixnote',
+    add: 'Añadir',
+    localHint: 'Conexión directa sin Relay. Las apps pueden enviar notas a sus modelos.',
+    local: 'En el ordenador · Gratis',
+    webOnly: 'Conecta sin Relay en Fixnote para macOS o Windows.',
+    body: 'Elige qué notas pueden ver las apps y qué pueden hacer con ellas.',
+    title: 'Tus notas en apps de IA',
     'not-built': 'El servidor MCP no forma parte de esta compilación.',
     'not-installed': 'Mueve Fixnote a Aplicaciones y ábrelo desde ahí.',
-    title: 'Apps conectadas (MCP)',
-    body: 'Da acceso a tus notas a Claude, Cursor, Codex y otros clientes MCP. Funciona en local.',
-    webOnly:
-      'Añadir Fixnote a Claude Desktop, Cursor o Codex está disponible en la app de escritorio. El acceso y las notas visibles también se aplican al acceso remoto (Ajustes → Integraciones).',
     notBuilt: 'El servidor MCP no está disponible en esta versión.',
     access: 'Acceso',
     off: 'Desactivado',
@@ -827,7 +836,7 @@ const es: LocaleResource = {
     connected: 'Añadido a {{path}}. Reinicia la app.',
     writeNote:
       'Pueden crear y editar notas y carpetas, no eliminarlas. Los cambios aparecen en el registro de IA.',
-    fullNote: 'También pueden eliminar. Todo se puede recuperar desde el registro de IA.',
+    fullNote: 'Solo las apps locales pueden borrar notas. Recupéralas en el historial de IA.',
     scope: 'Notas visibles',
     scope_all: 'Todas las notas',
     scope_some: 'Carpetas y notas elegidas',
@@ -861,12 +870,18 @@ const es: LocaleResource = {
     savingsClose: 'Listo',
   },
   remoteMcp: {
-    title: 'Acceso remoto (ChatGPT, Claude…)',
-    body: 'Usa tus notas desde ChatGPT, claude.ai y otras apps de IA, en cualquier dispositivo. Las notas se leen aquí, en tu dispositivo; a la app solo van las respuestas.',
+    claudeSetup:
+      'Activa Relay y copia la URL del servidor. Añade un conector personalizado en claude.ai con esa URL y autoriza el acceso en Fixnote.',
+    chatgptSetup:
+      'Activa Relay y copia la URL del servidor. Crea una app MCP en ChatGPT con esa URL y autoriza el acceso en Fixnote.',
+    guide: 'Configurar',
+    claudeHint: 'Chat en el navegador',
+    chatgptHint: 'Notas en ChatGPT',
+    unavailable: 'Relay no está disponible en esta versión.',
+    body: 'Deja Fixnote abierto. Las solicitudes y respuestas que pasan por Relay pueden incluir texto de notas.',
+    title: 'Por internet · Relay · Pro',
     turnOn: 'Activar',
     turnOff: 'Desactivar',
-    toggleBody:
-      'Mientras Fixnote esté abierto aquí, las apps de IA que conectes pueden buscar y leer tus notas, y también añadirlas, cambiarlas y crear carpetas si Ajustes → IA → Apps conectadas permite escribir. Ven lo que permite ese ajuste y nunca borran.',
     url: 'Dirección del servidor',
     urlHint:
       'En ChatGPT o Claude, añade un conector personalizado con esta dirección y apruébalo aquí, en Fixnote.',
@@ -892,7 +907,7 @@ const es: LocaleResource = {
     multiDevice:
       'Cada solicitud la responde un solo dispositivo: un ordenador antes que una pestaña del navegador, luego el sincronizado más recientemente. Las respuestas reflejan las notas de ese dispositivo según su última sincronización.',
     scopeNote:
-      'Las apps de IA ven las notas elegidas en Ajustes → IA → Apps conectadas en el dispositivo donde las cambiaste por última vez con el acceso remoto activado. Un dispositivo nunca muestra más de lo que permiten sus propios ajustes.',
+      'Las apps de IA ven las notas elegidas en Ajustes → Fixnote MCP en el dispositivo donde las cambiaste por última vez con el acceso remoto activado. Un dispositivo nunca muestra más de lo que permiten sus propios ajustes.',
     activity: '{{client}} · {{action}}',
     activityLabel: '{{client}} está usando tus notas mediante el acceso remoto',
     action_search_notes: 'buscando en las notas',
@@ -922,9 +937,9 @@ const es: LocaleResource = {
     cannot: 'No puede',
     canRead: 'Buscar y leer tus notas',
     canWrite:
-      'Añadir notas, cambiarlas y crear carpetas, si Ajustes → IA → Apps conectadas permite escribir. Cada cambio se puede deshacer',
+      'Añadir notas, cambiarlas y crear carpetas, si Ajustes → Fixnote MCP permite escribir. Cada cambio se puede deshacer',
     canScope:
-      'Ver solo lo que permite Ajustes → IA → Apps conectadas: todas las notas o las carpetas que elegiste',
+      'Ver solo lo que permite Ajustes → Fixnote MCP: todas las notas o las carpetas que elegiste',
     cannotDelete: 'Borrar nada ni renombrar carpetas',
     cannotClosed:
       'Usar tus notas mientras Fixnote está cerrado o el acceso remoto está desactivado',
@@ -1037,6 +1052,10 @@ const es: LocaleResource = {
     },
   },
   plan: {
+    freeFeatures:
+      'Notas, carpetas y búsqueda|Dictado sin conexión|Tu modelo o clave API|MCP local en el ordenador',
+    proFeatures:
+      'Todo lo de Free|Sincronización cifrada|IA integrada y notas compartidas|Mensajería y MCP por Relay|20 GB para archivos',
     title: 'Facturación',
     planMonthly: 'Pro, mensual',
     planYearly: 'Pro, anual',
@@ -1077,7 +1096,7 @@ const es: LocaleResource = {
     payCrypto:
       'Pago en cripto: USDC, USDT, ETH, SOL o BNB. La renovación es manual: Suby te envía un enlace de pago 2 días antes de que termine el periodo.',
     statusFree: 'Todo en este dispositivo, gratis para siempre.',
-    signedOut: 'Inicia sesión para probar Pro gratis 7 días. Sin tarjeta.',
+    signedOut: 'Inicia sesión para probar Pro gratis 7 días.\nSin tarjeta.',
     signIn: 'Iniciar sesión',
     ai: 'Fixnote AI',
     aiUsed: '{{pct}}% usado',
@@ -1211,6 +1230,25 @@ const es: LocaleResource = {
     emptyToday: 'Hoy aún no has editado nada.',
   },
   settings: {
+    find: {
+      account: 'correo cuenta sincronizar',
+      plan: 'suscripción pago',
+      general: 'tema idioma fuente diseño sin conexión',
+      voice: 'dictado',
+      shortcuts: 'teclado',
+      data: 'importar exportar',
+      ai: 'modelos memoria historial',
+      mcp: 'local remoto acceso',
+      integrations: 'extensión',
+      advanced: 'modelos',
+    },
+    aiMore: 'Modo y memoria',
+    voice: 'Voz y micrófono',
+    mcp: 'Fixnote MCP',
+    tools: 'Herramientas',
+    workspace: 'Espacio de trabajo',
+    personal: 'Personal',
+    search: 'Buscar ajustes',
     offlineMode: 'Modo sin conexión',
     title: 'Ajustes',
     general: 'General',

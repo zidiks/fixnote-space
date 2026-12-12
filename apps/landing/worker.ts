@@ -1,25 +1,9 @@
-/**
- * Minimal Cloudflare Worker for fixnote.space static assets + cookieless PostHog EU proxy (/e).
- *
- * All static routes (including _redirects) are served directly by Cloudflare Assets without
- * invoking this Worker (see `run_worker_first: ["/e"]` in wrangler.jsonc). Only POST /e runs here:
- * - Validates same-origin and event whitelist (prevents third-party spam).
- * - Derives an anonymous daily-rotating distinct_id from SHA-256(salt + UTC date + IP + UA),
- *   so same-day multi-page funnels work in PostHog with zero cookies, zero localStorage, and
- *   zero cross-day tracking. Raw IP is never sent to PostHog.
- * - Forwards to PostHog EU (`eu.i.posthog.com/capture/`) with `$process_person_profile: false`.
- *
- * Required Wrangler secret (in apps/landing):
- *   npx wrangler secret put POSTHOG_API_KEY
- * Optional Wrangler secret (random string for daily hash salting; defaults to API key):
- *   npx wrangler secret put POSTHOG_HASH_SALT
- */
-
+// Only POST /e reaches this Worker. Configure POSTHOG_API_KEY as a Wrangler secret.
+// No request headers, visitor IPs, raw URLs or client-supplied PostHog overrides forwarded.
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> }
   POSTHOG_API_KEY?: string
   POSTHOG_HOST?: string
-  POSTHOG_HASH_SALT?: string
 }
 
 interface ExecutionContext {
@@ -37,6 +21,11 @@ const ALLOWED_EVENTS = new Set([
   'download_page_click',
   'open_web_app',
   'pricing_toggle',
+  'page_summary',
+  'faq_open',
+  'demo_click',
+  'outbound_click',
+  'navigation_click',
 ])
 
 const ALLOWED_HOSTS = new Set(['fixnote.space', 'www.fixnote.space', 'localhost', '127.0.0.1'])
@@ -46,47 +35,73 @@ const BOT_RE =
 
 const MAX_BODY_BYTES = 4096
 
-async function dailyDistinctId(salt: string, ip: string, ua: string): Promise<string> {
-  const day = new Date().toISOString().slice(0, 10)
-  const data = new TextEncoder().encode(`${salt}|${day}|${ip}|${ua}`)
-  const hash = await crypto.subtle.digest('SHA-256', data)
-  const bytes = new Uint8Array(hash)
-  let hex = ''
-  for (let i = 0; i < 16; i++) {
-    hex += (bytes[i] ?? 0).toString(16).padStart(2, '0')
-  }
-  return `anon_${hex}`
-}
-
 function isAllowedOrigin(request: Request): boolean {
   const origin = request.headers.get('origin') || request.headers.get('referer')
   if (!origin) return false
   try {
-    return ALLOWED_HOSTS.has(new URL(origin).hostname)
+    return (
+      new URL(origin).origin === new URL(request.url).origin &&
+      ALLOWED_HOSTS.has(new URL(origin).hostname)
+    )
   } catch {
     return false
   }
 }
 
-function sanitizeProperties(raw: unknown): Record<string, string | number | boolean> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  const out: Record<string, string | number | boolean> = {}
-  let count = 0
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (count >= 20) break
-    if (k.length > 64) continue
-    if (typeof v === 'string') {
-      out[k] = v.slice(0, 512)
-      count++
-    } else if (typeof v === 'number' && Number.isFinite(v)) {
-      out[k] = v
-      count++
-    } else if (typeof v === 'boolean') {
-      out[k] = v
-      count++
-    }
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+const sections = [
+  'intro',
+  'experience',
+  'voice',
+  'tidy',
+  'recall',
+  'integrations',
+  'privacy',
+  'pricing',
+  'faq',
+  'closing',
+]
+
+function sanitizeProperties(event: string, raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null
+  const p = raw as Record<string, unknown>
+  const valid = (key: string, re: RegExp) => typeof p[key] === 'string' && re.test(p[key])
+  if (!valid('session', uuid) || !valid('view', uuid) || !valid('path', /^\/[a-z0-9_/-]{0,160}$/i))
+    return null
+  const result: Record<string, unknown> = {
+    view: p.view,
+    $pathname: p.path,
+    $current_url: 'https://fixnote.space' + p.path,
   }
-  return out
+  const copy = (key: string, re: RegExp) => {
+    if (valid(key, re)) result[key] = p[key]
+  }
+  copy('lang', /^(en|ru|es)$/)
+  copy('device', /^(mobile|tablet|desktop)$/)
+  for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) copy(key, /^[a-z0-9_-]{1,48}$/i)
+  if (event === '$pageview') copy('source', /^[a-z0-9.-]{1,100}$/i)
+  if (event === 'pricing_toggle') copy('plan', /^(monthly|yearly)$/)
+  if (event === 'download_click') copy('platform', /^(windows|mac-arm|mac-intel)$/)
+  if (event.endsWith('_click') || event === 'open_web_app') copy('cta_id', /^[a-z0-9_-]{1,40}$/i)
+  const count = (key: string, max: number) => {
+    const value = p[key]
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0)
+      result[key] = Math.min(value, max)
+  }
+  if (event === 'faq_open') count('question', 100)
+  if (event === 'page_summary') {
+    count('scroll_depth', 100)
+    count('sections_seen', sections.length)
+    count('interactions', 10000)
+    for (const key of [
+      'active_seconds',
+      'visible_seconds',
+      'elapsed_seconds',
+      ...sections.map((s) => 'sec_' + s),
+    ])
+      count(key, 86400)
+  }
+  return { distinctId: 'tab_' + p.session, result }
 }
 
 async function handleEvent(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -110,30 +125,28 @@ async function handleEvent(request: Request, env: Env, ctx: ExecutionContext): P
     return new Response(null, { status: 400 })
   }
 
-  if (typeof body.event !== 'string' || !ALLOWED_EVENTS.has(body.event)) {
+  if (!body || typeof body.event !== 'string' || !ALLOWED_EVENTS.has(body.event)) {
     return new Response(null, { status: 204 })
   }
 
-  const ip = request.headers.get('cf-connecting-ip') ?? ''
-  const salt = env.POSTHOG_HASH_SALT?.trim() || apiKey
-  const distinctId = await dailyDistinctId(salt, ip, ua)
+  const clean = sanitizeProperties(body.event, body.properties)
+  if (!clean) return new Response(null, { status: 400 })
   const cf = (request as Request & { cf?: { country?: string; continent?: string } }).cf
-
-  const properties: Record<string, unknown> = {
-    ...sanitizeProperties(body.properties),
+  const properties = {
+    ...clean.result,
     $process_person_profile: false,
     $lib: 'fixnote-beacon',
-    $raw_user_agent: ua.slice(0, 300),
+    $geoip_disable: true,
     $ip: null,
+    visitor_country: cf?.country || 'unknown',
+    visitor_continent: cf?.continent || 'unknown',
   }
-  if (cf?.country) properties.$geoip_country_code = cf.country
-  if (cf?.continent) properties.$geoip_continent_code = cf.continent
 
   const host = (env.POSTHOG_HOST?.trim() || 'https://eu.i.posthog.com').replace(/\/$/, '')
   const payload = JSON.stringify({
     api_key: apiKey,
     event: body.event,
-    distinct_id: distinctId,
+    distinct_id: clean.distinctId,
     properties,
     timestamp: new Date().toISOString(),
   })

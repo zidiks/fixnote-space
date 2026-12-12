@@ -1,0 +1,162 @@
+// Marketing pages only. One random tab session after consent, never carried into the app.
+export function measure(path: string) {
+  let started = false
+  const enable = () => {
+    if (started || document.documentElement.dataset.measure !== 'yes') return
+    started = true
+    const id = () => crypto.randomUUID()
+    let session: string = id()
+    try {
+      session = sessionStorage.getItem('fixnote.visit') || session
+      sessionStorage.setItem('fixnote.visit', session)
+    } catch {
+      /* Storage denied: one page only. */
+    }
+    const base: Record<string, string> = {
+      path,
+      session,
+      view: id(),
+      lang: document.documentElement.lang.split('-')[0] || 'en',
+      device: innerWidth < 640 ? 'mobile' : innerWidth < 1024 ? 'tablet' : 'desktop',
+    }
+    const q = new URLSearchParams(location.search)
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
+      const value = q.get(key)
+      if (value && /^[a-z0-9_-]{1,48}$/i.test(value)) base[key] = value
+    }
+    const send = (event: string, props: Record<string, string | number> = {}) => {
+      if (document.documentElement.dataset.measure !== 'yes') return
+      const body = JSON.stringify({ event, properties: { ...base, ...props } })
+      if (!navigator.sendBeacon?.('/e', body))
+        void fetch('/e', { method: 'POST', body, keepalive: true }).catch(() => {})
+    }
+    let source = 'direct'
+    try {
+      const host = new URL(document.referrer).hostname
+      source = host === location.hostname ? 'internal' : host
+    } catch {}
+    send('$pageview', { source })
+    const now = () => performance.now()
+    const visible = new Set<string>()
+    const seen = new Set<string>()
+    const dwell: Record<string, number> = {}
+    const start = now()
+    let last = start,
+      action = last,
+      active = 0,
+      shown = 0,
+      depth = 0,
+      interactions = 0
+    let running = !document.hidden
+    const tick = () => {
+      const t = now()
+      if (running) {
+        const dt = t - last
+        shown += dt
+        active += Math.max(0, Math.min(t, action + 30000) - last)
+        for (const key of visible) dwell[key] = (dwell[key] || 0) + dt
+      }
+      last = t
+    }
+    const activity = () => {
+      tick()
+      action = last
+    }
+    for (const type of ['pointerdown', 'keydown', 'scroll'])
+      addEventListener(type, activity, { passive: true })
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          tick()
+          for (const e of entries) {
+            const key = e.target.id
+            if (!e.isIntersecting) visible.delete(key)
+            else {
+              visible.add(key)
+              if (running) seen.add(key)
+            }
+          }
+        },
+        { rootMargin: '-10% 0px -10%' },
+      )
+      for (const el of document.querySelectorAll('main section[id]')) observer.observe(el)
+    }
+    const seconds = (n: number) => Math.round(n / 1000)
+    const hide = () => {
+      if (!running) return
+      tick()
+      sample()
+      running = false
+      const times: Record<string, number> = {}
+      for (const key of seen) times['sec_' + key] = seconds(dwell[key] || 0)
+      send('page_summary', {
+        ...times,
+        visible_seconds: seconds(shown),
+        active_seconds: seconds(active),
+        elapsed_seconds: seconds(last - start),
+        scroll_depth: depth,
+        interactions,
+        sections_seen: seen.size,
+      })
+    }
+    const resume = () => {
+      if (running || document.hidden) return
+      running = true
+      last = now()
+      for (const key of visible) seen.add(key)
+    }
+    addEventListener('pagehide', hide)
+    addEventListener('pageshow', resume)
+    document.addEventListener('visibilitychange', () => (document.hidden ? hide() : resume()))
+    // Read layout only after scrolling settles or on first idle, never in the scroll handler.
+    const sample = () => {
+      const pct = (100 * (scrollY + innerHeight)) / document.documentElement.scrollHeight
+      depth = Math.max(depth, Math.min(100, Math.floor(pct / 5) * 5))
+    }
+    let timer = setTimeout(sample, 300)
+    addEventListener(
+      'scroll',
+      () => {
+        clearTimeout(timer)
+        timer = setTimeout(sample, 150)
+      },
+      { passive: true },
+    )
+    document.addEventListener('click', (e) => {
+      if (!(e.target instanceof Element)) return
+      const target = e.target
+      const area = target.closest('section[id],header,footer')
+      const cta_id =
+        target.closest<HTMLElement>('[data-analytics]')?.dataset.analytics ||
+        area?.id ||
+        area?.localName ||
+        'content'
+      const a = target.closest('a')
+      if (target.closest('#consent,[data-consent-open]')) return
+      interactions++
+      const details = target.closest('details')
+      if (target.closest('#faq summary') && details && !details.open) {
+        send('faq_open', {
+          question: [...document.querySelectorAll('#faq details')].indexOf(details) + 1,
+        })
+      }
+      if (target.closest('[data-hero-app], [data-one-prompt-away], [data-refine-card]'))
+        send('demo_click', { cta_id })
+      if (!a) return
+      const download = a.pathname.match(/^\/download\/(windows|mac-arm|mac-intel)$/)
+      if (a.origin === 'https://app.fixnote.space') send('open_web_app', { cta_id })
+      else if (a.origin !== location.origin) send('outbound_click', { cta_id })
+      else if (download?.[1]) send('download_click', { cta_id, platform: download[1] })
+      else if (/^(\/(es|ru))?\/download\/?$/.test(a.pathname))
+        send('download_page_click', { cta_id })
+      else send('navigation_click', { cta_id })
+    })
+    document.getElementById('plans-yearly')?.addEventListener('change', (e) => {
+      send('pricing_toggle', {
+        plan: (e.target as HTMLInputElement).checked ? 'yearly' : 'monthly',
+      })
+    })
+  }
+  addEventListener('site-consent', enable)
+  enable()
+}

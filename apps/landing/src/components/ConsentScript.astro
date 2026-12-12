@@ -14,12 +14,12 @@ import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
       // Analytics (src/data/analytics.ts): GA4 and X pixel load only after "Allow"; "Cookies" in
       // the footer asks again. Downloads and opening the app are events.
       ;(() => {
-        const KEY = 'fixnote.consent'
+        const KEY = 'fixnote.consent.v2'
         const banner = document.getElementById('consent')
         if (!banner) return
         const read = () => {
           try {
-            return localStorage.getItem(KEY)
+            return localStorage.getItem(KEY) ?? (localStorage.getItem('fixnote.consent') === 'no' ? 'no' : null)
           } catch {
             return null
           }
@@ -67,18 +67,40 @@ import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
             banner.hidden = false
           }
         })
+        const apply = (choice) => {
+          const root = document.documentElement
+          const wasMeasuring = root.dataset.measure === 'yes'
+          const allowed = choice === 'yes' || choice === 'stats'
+          root.dataset.measure = allowed ? 'yes' : 'no'
+          if (choice === 'yes') load()
+          if (!allowed) {
+            try {
+              sessionStorage.removeItem('fixnote.visit')
+            } catch {}
+          }
+          // Stop listeners and discard in-memory page totals on withdrawal.
+          if ((wasMeasuring && !allowed) || (on && choice !== 'yes')) {
+            location.reload()
+            return
+          }
+          window.dispatchEvent(new Event('site-consent'))
+        }
         for (const b of banner.querySelectorAll('[data-consent]')) {
           b.addEventListener('click', () => {
-            const was = read()
             save(b.dataset.consent)
             banner.hidden = true
-            if (b.dataset.consent === 'yes') load()
-            else if (was === 'yes') location.reload()
+            apply(b.dataset.consent)
           })
         }
+        window.addEventListener('storage', (e) => {
+          if (e.key === KEY || e.key === null) apply(read())
+        })
+        window.addEventListener('pageshow', (e) => {
+          if (e.persisted) apply(read())
+        })
         const choice = read()
-        if (choice === 'yes') load()
-        else if (choice === null) banner.hidden = false
+        apply(choice)
+        if (choice === null) banner.hidden = false
       })()
     </script>
   )

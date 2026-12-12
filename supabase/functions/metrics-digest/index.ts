@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { renderChartPng } from './chart.ts'
+import { engagement } from './engagement.ts'
 import {
   type AuthOtpDayStats,
   type Cohort,
@@ -320,6 +321,7 @@ Deno.serve((req) => {
       rpc<ProductSeriesPoint[]>('metrics_series', { p_day: day, p_days: days }),
     site,
     siteSeries,
+    engagement,
     renderChart: renderChartPng,
     send: botToken && chatId ? send : null,
     sendPhoto: botToken && chatId ? sendPhoto : null,

@@ -13,6 +13,7 @@ import { timingSafeEqual } from '../_shared/auth.ts'
 import type { TrendPoint } from './chart.ts'
 
 export interface DayStats {
+  registration?: { started: number; confirmed: number; completed: number; synced: number }
   accounts: number
   signups: number
   active_day: number
@@ -88,7 +89,14 @@ export interface AuthOtpDayStats {
   complaints: number
 }
 
+export interface Engagement {
+  views: number
+  active: number
+  pricing: number
+  engaged: number
+}
 export interface DigestDeps {
+  engagement?(day: string): Promise<Engagement | null>
   now: number
   /** False when the report of that day was already sent; true when claimed for this run. */
   claim(day: string): Promise<boolean>
@@ -180,17 +188,18 @@ async function sendReport(
   options: FormatOptions,
 ): Promise<void> {
   const send = deps.send as (text: string) => Promise<void>
-  const [stats, cohorts, site, productSeries, siteSeries, authOtp] = await Promise.all([
+  const [stats, cohorts, site, productSeries, siteSeries, engagement, authOtp] = await Promise.all([
     deps.day(day),
     withCohorts ? deps.cohorts(day) : Promise.resolve(null),
     deps.site(day).catch(() => null),
     deps.series ? deps.series(day, TREND_DAYS).catch(() => []) : Promise.resolve([]),
     deps.siteSeries ? deps.siteSeries(day, TREND_DAYS).catch(() => []) : Promise.resolve([]),
+    deps.engagement?.(day).catch(() => null) ?? null,
     deps.authOtp ? deps.authOtp(day).catch(() => null) : Promise.resolve(null),
   ])
 
   const trend = mergeSeries(productSeries, siteSeries)
-  const summary = formatDigest(day, stats, site, null, { ...options, trend, authOtp })
+  const summary = formatDigest(day, stats, site, null, { ...options, trend, authOtp, engagement })
 
   let photoSent = false
   if (deps.sendPhoto && deps.renderChart && trend.length >= 2 && summary.length <= MAX_CAPTION) {
@@ -299,6 +308,7 @@ export interface FormatOptions {
   /** Optional 14-day trend points for computing 7-day average deltas. */
   trend?: TrendPoint[]
   /** Optional daily Auth OTP stats (shown when any blocks/bounces/sends occurred). */
+  engagement?: Engagement | null
   authOtp?: AuthOtpDayStats | null
 }
 
@@ -358,9 +368,22 @@ export function formatDigest(
       .slice(0, 3)
       .map(([name, n]) => `${name || 'напрямую'} ${num(n)}`)
       .join(', ')
+    if (site.countries.length)
+      out.push(
+        '   🌍 ' +
+          site.countries
+            .slice(0, 3)
+            .map(([name, n]) => name + ' ' + num(n))
+            .join(', '),
+      )
     if (topRefs) out.push(`   топ: ${topRefs}`)
   }
 
+  const e = options.engagement
+  if (e?.views)
+    out.push(
+      `   PostHog · главная · ${num(e.views)} сводок · медиана ${Math.round(e.active)} с · ≥10 с ${pct(e.engaged, e.views)} · тарифы ${pct(e.pricing, e.views)}`,
+    )
   const dauDelta = !options.until
     ? avgDelta(
         trend.map((p) => p.active_day),
@@ -387,6 +410,11 @@ export function formatDigest(
   )
   if (paymentParts.length) out.push(`   выручка: ${paymentParts.join(' · ')}`)
 
+  const r = s.registration
+  if (r)
+    out.push(
+      `   Начали в этот день: ${num(r.started)} → почта ${num(r.confirmed)} → ключи ${num(r.completed)} → есть синхр. заметки ${num(r.synced)}`,
+    )
   const otp = options.authOtp
   if (
     otp &&

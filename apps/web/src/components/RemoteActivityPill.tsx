@@ -38,7 +38,7 @@ export function RemoteActivityPill() {
       type="button"
       tabIndex={-1}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => useUi.getState().openSettings('integrations')}
+      onClick={() => useUi.getState().openSettings('mcp')}
       title={t('remoteMcp.activityLabel', { client: shown.client })}
       aria-label={t('remoteMcp.activityLabel', { client: shown.client })}
       className={cn(

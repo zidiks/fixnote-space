@@ -1,10 +1,12 @@
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Spinner } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Globe, Link2Off, MessageCircle, Send } from 'lucide-react'
+import { Link2Off } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
+import discord from '../../assets/discord.png'
+import telegram from '../../assets/telegram.png'
 import { captureBackend, useAccount } from '../../lib/account/account'
 import { useLlm } from '../../lib/assistant/llm'
 import { CAPTURE_TO_DAILY, captureToDaily } from '../../lib/daily'
@@ -13,7 +15,6 @@ import { env } from '../../lib/env'
 import { kvStore } from '../../lib/kv'
 import { withPro } from '../../lib/plan'
 import { usePlatform } from '../../lib/platform'
-import { RemoteMcpCard } from './RemoteMcpCard'
 
 /**
  * Services that send things into Fixnote. One card each; more messengers and social networks go
@@ -21,11 +22,10 @@ import { RemoteMcpCard } from './RemoteMcpCard'
  */
 export function IntegrationsSection() {
   return (
-    <div className="space-y-3">
+    <div className="divide-y">
       <ExtensionCard />
       <TelegramCard />
       <DiscordCard />
-      <RemoteMcpCard card={IntegrationCard} />
     </div>
   )
 }
@@ -46,15 +46,15 @@ function IntegrationCard({
   settings?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border p-4">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-3 py-5 first:pt-0">
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-card shadow-xs">
         {icon}
       </span>
       <div className="min-w-0 flex-1 basis-48">
         <p className="text-sm font-medium">{name}</p>
-        <p className="text-sm text-muted-foreground">{body}</p>
+        <p className="mt-1 text-[13px] text-muted-foreground break-words">{body}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
       {settings ? <div className="basis-full border-t pt-3">{settings}</div> : null}
     </div>
   )
@@ -202,7 +202,7 @@ function DiscordCard() {
   return (
     <CaptureCard
       channel="discord"
-      icon={<MessageCircle className="size-4" />}
+      icon={<img alt="" className="size-9" src={discord} />}
       name={t('discord.title')}
       body={t('discord.body')}
       waitingText={t('discord.waiting')}
@@ -234,7 +234,7 @@ function ExtensionCard() {
   return (
     <CaptureCard
       channel="extension"
-      icon={<Globe className="size-4" />}
+      icon={<img alt="" className="size-7 rounded-lg" src="/icon-192.png" />}
       name={t('extension.title')}
       body={`${t('extension.body')} ${t('extension.howTo')}`}
       extra={
@@ -276,7 +276,7 @@ function TelegramCard() {
   return (
     <CaptureCard
       channel="telegram"
-      icon={<Send className="size-4" />}
+      icon={<img alt="" className="size-9" src={telegram} />}
       name={t('capture.title')}
       body={t('capture.body')}
       waitingText={t('capture.waiting')}

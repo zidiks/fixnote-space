@@ -44,7 +44,9 @@ const jsonLd = [app(lang, d.meta.home.description, image), faqPage(d.landing.faq
     },
   }}
 >
-  <link slot="head" rel="stylesheet" href={lang === 'ru' ? '/recall-en.css' : `/recall-${lang}.css`} />
+  <!-- Only animation keyframes for the fourth section. Card dimensions come from home.css. -->
+  <link slot="head" rel="stylesheet" media="print" onload="this.setAttribute('media','all')" href={lang === 'ru' ? '/recall-en.css' : `/recall-${lang}.css`} />
+  <noscript slot="head"><link rel="stylesheet" href={lang === 'ru' ? '/recall-en.css' : `/recall-${lang}.css`} /></noscript>
   <Intro lang={lang} />
   <Tidy lang={lang} />
   <Integrations lang={lang} />

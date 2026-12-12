@@ -29,6 +29,17 @@
     pointer-events: none;
   }
   /* macOS desktop window with native NSVisualEffectMaterial::Sidebar behind the docked sidebar. */
+  /* The 44px header and 26px sidebar row (8px inset + 1px border) share a
+     22px center. Follow AppKit on displays/OS versions with different metrics. */
+  html[data-mac-vibrancy="true"] .fx-mac-inset {
+    padding-left: var(--mac-inset, 92px);
+    position: relative;
+    top: var(--mac-offset, 0px);
+  }
+  html[data-mac-fullscreen] .fx-mac-inset {
+    padding-left: 12px;
+    top: 0;
+  }
   html[data-mac-vibrancy="true"],
   html[data-mac-vibrancy="true"] body {
     background: transparent;

@@ -1,6 +1,6 @@
 import { i18n, useTranslation } from '@fixnote/i18n'
 import { Button, ConfirmDialog, cn, Spinner } from '@fixnote/ui'
-import { Download } from 'lucide-react'
+import { Check, Download } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
@@ -71,6 +71,35 @@ function Bar({ label, value, detail }: { label: string; value: number; detail: s
   )
 }
 
+function ComparePlans() {
+  const { t } = useTranslation()
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      {(['free', 'pro'] as const).map((plan) => (
+        <div
+          key={plan}
+          className={cn('rounded-xl border p-5', plan === 'pro' && 'border-brand/40 bg-brand/5')}
+        >
+          <h3 className="text-lg font-semibold">{t(`plan.${plan}`)}</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {plan === 'pro' ? `${t('plan.monthly')} · ${t('plan.yearly')}` : t('plan.statusFree')}
+          </p>
+          <ul className="mt-4 space-y-2 border-t pt-4">
+            {t(`plan.${plan}Features`)
+              .split('|')
+              .map((item) => (
+                <li key={item} className="flex items-start gap-2 text-sm">
+                  <Check className="mt-0.5 size-4 shrink-0 text-brand" />
+                  {item}
+                </li>
+              ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /**
  * Settings → Billing: which plan, until when and how much of it is used (like Claude's usage);
  * the subscription as Suby has it (switch to yearly, cancel) and its payments with receipts.
@@ -118,8 +147,10 @@ export function PlanSection() {
   if (phase !== 'ready') {
     return (
       <div className="space-y-4">
-        <PlanHeading name={t('plan.free')} body={t('plan.statusFree')} />
-        <p className="max-w-md text-sm text-muted-foreground">{t('plan.signedOut')}</p>
+        <ComparePlans />
+        <p className="max-w-md whitespace-pre-line text-sm text-muted-foreground">
+          {t('plan.signedOut')}
+        </p>
         <Button onClick={() => openSettings('account')}>{t('plan.signIn')}</Button>
       </div>
     )
@@ -188,13 +219,7 @@ export function PlanSection() {
           />
         </div>
       ) : (
-        <ul className="max-w-md list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>{t('plan.promptSync')}</li>
-          <li>{t('plan.promptAi')}</li>
-          <li>{t('plan.promptShare')}</li>
-          <li>{t('plan.promptIntegrations')}</li>
-          <li>{t('plan.promptFiles')}</li>
-        </ul>
+        <ComparePlans />
       )}
       {info.filesDeleteAt ? (
         <p className="max-w-md rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">

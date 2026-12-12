@@ -11,7 +11,7 @@ problem: Decisions, drafts and lists live in your notes, while the work happens 
 stepsTitle: How to connect
 steps:
   - title: Open the settings
-    text: In the desktop app, go to Settings → AI → "Connected apps (MCP)".
+    text: In the desktop app, go to Settings → Fixnote MCP.
   - title: Add the app
     text: Click "Add to Claude Desktop", "Add to Cursor" or "Add to Codex" and restart that app. For any other client, use "Copy settings".
   - title: Set the limits
@@ -30,7 +30,7 @@ faq:
 
 ## How to connect Fixnote to Claude, Cursor or Codex
 
-In the desktop app, open Settings → AI → "Connected apps (MCP)". The "Add to Claude Desktop", "Add to Cursor" and "Add to Codex" buttons write the settings into that app's config for you; restart the app afterwards. On a Mac, first move Fixnote to Applications and open it from there, otherwise Fixnote will ask you to.
+In the desktop app, open Settings → Fixnote MCP. The "Add to Claude Desktop", "Add to Cursor" and "Add to Codex" buttons write the settings into that app's config for you; restart the app afterwards. On a Mac, first move Fixnote to Applications and open it from there, otherwise Fixnote will ask you to.
 
 There are four access levels. "Off" blocks everything. "Read only" is the default: the app can search and read notes, see recent ones and the daily note, and open images and files. "Read and write" adds creating and editing notes and folders, moving notes and attaching files, but not deleting. "Full" allows deleting too.
 
@@ -42,7 +42,7 @@ Every change made through MCP is recorded under "AI activity" in Settings → AI
 
 claude.ai, ChatGPT and other AI apps on the web connect to Fixnote over the internet, on any device. The server address is `https://mcp.fixnote.space/mcp`.
 
-1. In Fixnote (the desktop app or app.fixnote.space), open Settings → Integrations → "Remote access (ChatGPT, Claude…)" and turn it on. Remote access is part of Pro.
+1. In Fixnote (the desktop app or app.fixnote.space), open Settings → Fixnote MCP → Relay and turn it on. Remote access is part of Pro.
 2. In claude.ai, open Settings → Connectors → "Add custom connector" and paste the address. In ChatGPT, add a custom connector (app) with the same address in its settings.
 3. Sign in with your Fixnote account and allow the connection. Fixnote shows what the app will and will not be able to do before you allow it.
 

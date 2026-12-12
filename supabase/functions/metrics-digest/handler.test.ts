@@ -233,3 +233,15 @@ Deno.test('formats the day compactly without names, only counts', () => {
   assertStringIncludes(text, 'выручка: 15.98 USD (2) · Suby 1')
   assertStringIncludes(text, 'заметки +312 · AI 1 240 (54 акк)')
 })
+
+Deno.test('signup cohort and page summaries have separate denominators', () => {
+  const text = formatDigest(
+    '2026-12-10',
+    { ...stats, registration: { started: 12, confirmed: 10, completed: 8, synced: 6 } },
+    null,
+    null,
+    { engagement: { views: 10, active: 17, engaged: 6, pricing: 3 } },
+  )
+  assertStringIncludes(text, '12 → почта 10 → ключи 8 → есть синхр. заметки 6')
+  assertStringIncludes(text, 'медиана 17 с · ≥10 с 60% · тарифы 30%')
+})

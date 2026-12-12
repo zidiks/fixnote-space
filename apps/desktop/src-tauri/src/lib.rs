@@ -29,6 +29,35 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use tauri::{Manager, State};
 
+/// Read AppKit's final geometry in logical points. The overlay never repositions native
+/// controls itself. A synchronous Tauri command runs on the main thread.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn traffic_light_bounds(window: tauri::WebviewWindow) -> Option<(f64, f64)> {
+    use objc2::{msg_send, runtime::AnyObject, MainThreadMarker};
+    use objc2_foundation::NSRect;
+
+    let _main = MainThreadMarker::new()?;
+    let native = window.ns_window().ok()?.cast::<AnyObject>();
+    // SAFETY: the WebviewWindow owns this NSWindow for this synchronous main-thread
+    // call. NSWindowZoomButton (2) is the rightmost standard button in the overlay.
+    unsafe {
+        let button: *mut AnyObject = msg_send![native, standardWindowButton: 2usize];
+        if button.is_null() {
+            return None;
+        }
+        let bounds: NSRect = msg_send![button, bounds];
+        let nil = std::ptr::null_mut::<AnyObject>();
+        let rect: NSRect = msg_send![button, convertRect: bounds, toView: nil];
+        let frame: NSRect = msg_send![native, frame];
+        let right = rect.origin.x + rect.size.width;
+        let center = frame.size.height - rect.origin.y - rect.size.height / 2.0;
+        // Discard transient frames during Space changes.
+        ((48.0..=120.0).contains(&right) && (16.0..=32.0).contains(&center))
+            .then_some((right, center))
+    }
+}
+
 #[derive(Serialize)]
 struct AppInfo {
     version: String,
@@ -137,6 +166,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            #[cfg(target_os = "macos")]
+            traffic_light_bounds,
             app_icon::set_app_icon,
             window_ready,
             apple_notes::apple_notes_folders,

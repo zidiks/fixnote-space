@@ -35,7 +35,7 @@ ChatGPT / Claude ──HTTPS (MCP Streamable HTTP) + OAuth 2.1──▶ mcp.fixn
 | `apps/relay` | Cloudflare Worker `fixnote-mcp-relay` + Durable Object `UserRelay` (one per account, SQLite-backed). `src/index.ts` routes, `auth.ts` token checks, `mcp.ts` JSON-RPC, `hub.ts` device routing. |
 | `apps/relay/src/demo*.ts`, `packages/core/src/remote-mcp/headless.ts` | The demo device of the reviewers' account (`DEMO_ACCOUNTS`, docs/mcp-directories.md): Durable Object `DemoDevice` runs `RemoteExecutor` over its own SQLite with demo notes when none of that account's devices is online. Demo notes only. |
 | `apps/web/src/lib/remote-mcp/` | `api.ts` (grants from Supabase, overview from the relay), `bridge.ts` (runs the bridge when signed in + unlocked + Remote access on + not Free + not local-only; activity store), `dev.ts` (in-page relay for `?dev-backend`; `fixnoteRemote.call(tool, args)` in the console). |
-| `apps/web/src/components/settings/RemoteMcpCard.tsx` | Settings → Integrations → Remote access. |
+| `apps/web/src/components/settings/RemoteMcpCard.tsx` | Settings → Fixnote MCP → Relay. |
 | `apps/web/src/components/RemoteActivityPill.tsx` | The quiet "Claude · searching notes" pill while a call runs here (also in the tray menu). |
 | `apps/web/src/components/connect/` | `ConnectPage` (`/oauth/consent`, Supabase Auth's consent step, a page of its own), `ConnectDialog` (the app answers `fixnote://connect`), shared `ConnectParts`. |
 | `apps/web/src/lib/remote-mcp/connect*.ts`, `consent.ts` | The page's steps (`connectReducer`, `waitForAnswer`), its backend (tab-only session, relay polling, dev fakes), the dialog's logic (`loadConnect`, `answerConnect`), Supabase's consent API. |
@@ -108,7 +108,7 @@ AI app ──authorize (PKCE)──▶ Supabase Auth ──302──▶ app.fixn
 
 - **Before sign-in** Supabase shows nothing (`getAuthorizationDetails` needs a session), so the page
   says "An AI app wants to use your notes" with what it can do (search and read; add and change
-  notes and create folders if writing is allowed; only what Settings → AI → Connected apps allows)
+  notes and create folders if writing is allowed; only what Settings → Fixnote MCP allows)
   and cannot (delete anything or rename folders; use the notes while Fixnote is closed). The client's name, site, logo and redirect host appear in the app's dialog, or on the
   page once signed in there. A browser with the web app's session goes straight to Allow/Deny.
 - **Fallback / phones**: "Sign in with an email code instead": an OTP session that lives only in
