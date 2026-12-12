@@ -1,3 +1,4 @@
+import announcements from '../../../../packages/i18n/src/releases.json'
 import type { SiteLang } from '../i18n'
 
 /** One released version: its date and what changed for people, newest first. Empty notes mean only the site changed. */
@@ -9,6 +10,7 @@ export interface Release {
 }
 
 export const RELEASES: readonly Release[] = [
+  ...announcements,
   {
     version: '0.2.2',
     date: '2026-11-29',

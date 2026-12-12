@@ -21,6 +21,7 @@ import { markCommentsRead, requestOpenComment, useCommentAlerts } from '../lib/c
 import { useDb } from '../lib/db'
 import { errorMessage } from '../lib/errors'
 import { formatRelative } from '../lib/time'
+import { ReleaseDialog, ReleaseRow, useReleaseNotice } from './ReleaseNotice'
 
 const INVITES = 'shared-invites'
 
@@ -71,7 +72,8 @@ export function NotificationsButton() {
     [commentEvents],
   )
 
-  const totalCount = pending.length + commentEvents.length
+  const release = useReleaseNotice()
+  const totalCount = pending.length + commentEvents.length + Number(release.unread)
 
   const answer = async (invite: SharedInvite, accept: boolean) => {
     if (!ctx) return
@@ -104,8 +106,9 @@ export function NotificationsButton() {
     if (target) requestOpenComment(target.id, ev.threadId)
   }
 
-  const markAllCommentsRead = () => {
-    void markCommentsRead(ctx?.shared ?? null)
+  const markAllRead = () => {
+    if (release.unread) release.markRead()
+    if (commentEvents.length) void markCommentsRead(ctx?.shared ?? null)
   }
 
   return (
@@ -130,15 +133,20 @@ export function NotificationsButton() {
         </TooltipTrigger>
         <TooltipContent>{t('notifications.open')}</TooltipContent>
       </Tooltip>
-      <PopoverContent className="w-80 p-1.5">
+      <PopoverContent
+        className="w-80 max-w-[calc(100vw-1rem)] p-1.5"
+        onCloseAutoFocus={(event) => {
+          if (release.shown) event.preventDefault()
+        }}
+      >
         <div className="flex items-center justify-between px-2 pt-1 pb-1">
           <span className="text-xs font-medium text-muted-foreground">
             {t('notifications.title')}
           </span>
-          {commentEvents.length > 0 ? (
+          {commentEvents.length > 0 || release.unread ? (
             <button
               type="button"
-              onClick={markAllCommentsRead}
+              onClick={markAllRead}
               className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <CheckCheck className="size-3" />
@@ -146,8 +154,24 @@ export function NotificationsButton() {
             </button>
           ) : null}
         </div>
-        {list.length || commentEvents.length ? (
+        {list.length ||
+        commentEvents.length ||
+        release.notice ||
+        (pending.length && invites.isLoading) ? (
           <div className="max-h-[min(60dvh,420px)] overflow-y-auto">
+            <ReleaseRow
+              release={release}
+              onOpen={() => {
+                setOpen(false)
+                release.open()
+              }}
+            />
+            {pending.length && invites.isLoading ? (
+              <p className="flex items-center gap-2 p-2 text-sm text-muted-foreground">
+                <Spinner />
+                {t('common.loading')}
+              </p>
+            ) : null}
             {list.length ? (
               <ul>
                 {list.map((inv) => (
@@ -268,17 +292,11 @@ export function NotificationsButton() {
           </div>
         ) : (
           <p className="flex items-center gap-2 px-2.5 pt-1 pb-3 text-sm text-muted-foreground">
-            {pending.length && invites.isLoading ? (
-              <>
-                <Spinner />
-                {t('common.loading')}
-              </>
-            ) : (
-              t('notifications.empty')
-            )}
+            {t('notifications.empty')}
           </p>
         )}
       </PopoverContent>
+      <ReleaseDialog release={release} />
     </Popover>
   )
 }

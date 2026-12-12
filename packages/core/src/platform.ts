@@ -140,6 +140,8 @@ export interface AvailableUpdate {
   version: string
   /** Release notes, if any. */
   notes: string | null
+  /** Optional localized release copy from the updater manifest. Validate before display. */
+  announcement?: unknown
   /** Downloads and installs, reporting progress 0…1 when the size is known, then restarts. */
   install(onProgress?: (fraction: number | null) => void): Promise<void>
 }

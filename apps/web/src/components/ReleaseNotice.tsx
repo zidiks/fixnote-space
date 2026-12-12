@@ -1,0 +1,272 @@
+import { currentLanguage, useTranslation } from '@fixnote/i18n'
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Logo } from '@fixnote/ui'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowUpRight, Check, ChevronRight, Download, Sparkles, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useUi } from '../app/store'
+import { useAccount } from '../lib/account/account'
+import { useDb } from '../lib/db'
+import { kvStore } from '../lib/kv'
+import { useBackLayer } from '../lib/nav-history'
+import { usePlatform } from '../lib/platform'
+import { type ReleaseNotice, releaseNotice } from '../lib/release-notes'
+import { installUpdate, useUpdates } from '../lib/updates'
+
+const readKey = (version: string) => `updates.read.${version}`
+
+export function useReleaseNotice() {
+  const { t } = useTranslation()
+  const { driver } = useDb()
+  const qc = useQueryClient()
+  const { updater } = usePlatform()
+  const pending = useUpdates((s) => s.pending)
+  const info = useQuery({
+    queryKey: ['updates', 'info'],
+    queryFn: () => updater?.info() ?? null,
+    enabled: Boolean(updater),
+    staleTime: Infinity,
+  })
+  const lang = currentLanguage()
+  const notice = useMemo(
+    () =>
+      updater && !info.data && !pending
+        ? null
+        : releaseNotice(lang, info.data ?? null, pending, t('updates.newVersion')),
+    [lang, updater, info.data, pending, t],
+  )
+  const version = notice?.version
+  const read = useQuery({
+    queryKey: ['updates', 'read', version],
+    enabled: Boolean(version),
+    queryFn: async () => version && (await kvStore(driver).get(readKey(version))) === '1',
+  }).data
+  const unread = read === false
+  const markRead = (id = version) => {
+    if (!id || qc.getQueryData(['updates', 'read', id]) === true) return
+    qc.setQueryData(['updates', 'read', id], true)
+    void kvStore(driver)
+      .set(readKey(id), '1')
+      .catch((err) => console.warn('release read state', err))
+  }
+
+  // Snapshot the announcement so a new background check cannot swap a dialog under the user.
+  const [shown, setShown] = useState<ReleaseNotice | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [firstRun] = useState(() => useUi.getState().layout === null)
+  const offered = useRef(false)
+  const open = useCallback(() => {
+    if (!notice) return
+    offered.current = true
+    setExpanded(false)
+    setShown(notice)
+  }, [notice])
+  const close = () => {
+    if (shown) markRead(shown.version)
+    setShown(null)
+  }
+  useBackLayer(Boolean(shown), close)
+
+  // On first launch the layout picker has priority. The bell remains available immediately.
+  // Limit automatic offers to startup, including the first desktop update check, never the 6h poll.
+  const [started] = useState(Date.now)
+  useEffect(() => {
+    if (firstRun || !notice || !unread || offered.current || Date.now() - started > 60_000) return
+    const timer = setInterval(() => {
+      if (offered.current || Date.now() - started > 60_000) {
+        clearInterval(timer)
+        return
+      }
+      if (document.hidden || useAccount.getState().phase === 'loading') return
+      const ui = useUi.getState()
+      if (ui.settings || ui.spotlightOpen || ui.drawerOpen) return
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return
+      clearInterval(timer)
+      if (document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return
+      open()
+    }, 850)
+    return () => clearInterval(timer)
+  }, [firstRun, notice, unread, started, open])
+
+  return {
+    notice,
+    unread,
+    markRead,
+    open,
+    shown,
+    close,
+    expanded,
+    expand: () => {
+      if (shown) markRead(shown.version)
+      setExpanded(true)
+    },
+  }
+}
+
+type ReleaseState = ReturnType<typeof useReleaseNotice>
+
+export function ReleaseRow({ release, onOpen }: { release: ReleaseState; onOpen: () => void }) {
+  const { t } = useTranslation()
+  const { notice, unread } = release
+  if (!notice) return null
+  return (
+    <button
+      type="button"
+      className="flex w-full items-start gap-2.5 rounded-md px-2 py-2.5 text-left transition-colors hover:bg-accent focus-visible:bg-accent"
+      onClick={onOpen}
+    >
+      <span className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
+        <Sparkles className="size-4" />
+        {unread ? (
+          <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-brand ring-2 ring-popover">
+            <span className="sr-only">{t('updates.unread')}</span>
+          </span>
+        ) : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium leading-snug">
+          {notice.update
+            ? t('updates.available', { version: notice.version })
+            : t('updates.whatsNew')}
+        </span>
+        {!notice.update ? (
+          <span className="text-xs text-muted-foreground">
+            {t('updates.version', { version: notice.version })}
+          </span>
+        ) : null}
+        <span className="mt-1 line-clamp-3 text-xs leading-relaxed text-muted-foreground break-words">
+          {notice.summary}
+        </span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 self-center text-muted-foreground" />
+    </button>
+  )
+}
+
+export function ReleaseDialog({ release }: { release: ReleaseState }) {
+  const { t } = useTranslation()
+  const platform = usePlatform()
+  const { shown, expanded, expand, close } = release
+  const installing = useUpdates((s) => s.phase.kind === 'installing')
+  if (!shown) return null
+  const { version, summary, notes, update } = shown
+  const releasePage = () => {
+    const lang = currentLanguage()
+    void platform.openExternal(
+      `https://fixnote.space${lang === 'en' ? '' : `/${lang}`}/release-notes/#v${encodeURIComponent(version)}`,
+    )
+    close()
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent
+        data-back-layer
+        className="top-1/2 max-h-[90dvh] max-w-[460px] -translate-y-1/2 overflow-hidden rounded-2xl p-0 flex flex-col"
+      >
+        <div
+          className="relative flex h-[clamp(74px,18dvh,148px)] shrink-0 items-end bg-[color-mix(in_oklch,var(--color-brand)_14%,var(--color-card))] p-6"
+          aria-hidden
+        >
+          <svg
+            className="absolute inset-0 size-full text-brand"
+            viewBox="0 0 480 148"
+            preserveAspectRatio="none"
+            aria-hidden
+          >
+            <path
+              d="M66 0C178 14 178 148 401 148H480V0Z"
+              fill="color-mix(in oklch, currentColor 45%, white)"
+            />
+            <path
+              d="M156 0C250 20 264 130 480 130V0Z"
+              fill="color-mix(in oklch, currentColor 75%, white)"
+            />
+            <path d="M254 0C314 21 348 90 480 90V0Z" fill="currentColor" />
+            <path
+              d="M350 0C391 18 424 49 480 49V0Z"
+              fill="color-mix(in oklch, currentColor 80%, black)"
+            />
+          </svg>
+          <Logo className="relative" height={24} />
+        </div>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={t('window.close')}
+          onClick={close}
+          className="absolute top-3 right-3 size-8 rounded-full bg-background/85 hover:bg-background"
+        >
+          <X />
+        </Button>
+        <div className="min-h-0 overflow-y-auto px-6 pt-5 pb-2">
+          <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+            {update ? t('updates.title') : t('updates.version', { version })}
+          </p>
+          <DialogTitle className="text-[22px] font-semibold leading-tight tracking-tight">
+            {update ? t('updates.available', { version }) : t('updates.whatsNew')}
+          </DialogTitle>
+          <DialogDescription
+            className={
+              expanded && notes.length
+                ? 'sr-only'
+                : 'mt-2 text-sm leading-relaxed text-muted-foreground break-words'
+            }
+          >
+            {summary}
+          </DialogDescription>
+          {expanded && notes.length > 0 ? (
+            <ul className="mt-4 space-y-3 border-t pt-4 text-sm leading-relaxed">
+              {notes.map((line) => (
+                <li className="flex gap-2.5 break-words" key={line}>
+                  <Check className="mt-1 size-4 shrink-0 text-brand" />
+                  <span className="min-w-0">{line}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {expanded && !notes.length ? (
+            <Button variant="link" className="mt-2 px-0" onClick={releasePage}>
+              {t('updates.releasePage')}
+              <ArrowUpRight />
+            </Button>
+          ) : null}
+          {expanded && update ? (
+            <p className="mt-3 text-xs text-muted-foreground">{t('updates.availableBody')}</p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-6 pt-3 pb-6">
+          <Button
+            variant={expanded && !update ? 'default' : 'ghost'}
+            className="rounded-full"
+            onClick={close}
+          >
+            {t('window.close')}
+          </Button>
+          {!expanded ? (
+            <Button className="rounded-full" onClick={expand}>
+              {t('updates.details')}
+              <ChevronRight />
+            </Button>
+          ) : null}
+          {expanded && update ? (
+            <Button
+              className="rounded-full"
+              disabled={installing}
+              onClick={() => {
+                close()
+                void installUpdate(update)
+              }}
+            >
+              <Download />
+              {t('updates.install')}
+            </Button>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -314,6 +314,10 @@ jobs:
     env:
       TAG: ${{ needs.version.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packages/i18n/src
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -352,9 +356,12 @@ jobs:
               const tag = process.env.TAG
               const url = (name) => `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${tag}/${name}`
               const entry = (sig, name) => ({ signature: fs.readFileSync(sig, "utf8").trim(), url: url(name) })
+              const version = tag.replace(/^v/, "")
+              const announcement = require("./packages/i18n/src/releases.json").find(r => r.version === version)
               const manifest = {
-                version: tag.replace(/^v/, ""),
-                notes: "",
+                version,
+                notes: announcement?.summary.en ?? "",
+                fixnote: announcement,
                 pub_date: new Date().toISOString(),
                 platforms: {
                   "windows-x86_64": entry(process.env.WIN_SIG, "FixNote-Windows-x64-setup.exe"),

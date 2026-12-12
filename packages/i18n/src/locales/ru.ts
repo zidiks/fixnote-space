@@ -248,6 +248,11 @@ const ru: LocaleResource = {
     },
   },
   updates: {
+    whatsNew: 'Что нового в Fixnote',
+    details: 'Подробнее',
+    newVersion: 'Вышла новая версия Fixnote. Посмотрите, что изменилось, перед установкой.',
+    releasePage: 'Все изменения',
+    unread: 'Не прочитано',
     title: 'Обновления',
     version: 'Версия {{version}}',
     devBuild: 'сборка для разработки, без автообновления',

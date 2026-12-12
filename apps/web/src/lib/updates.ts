@@ -23,7 +23,11 @@ type Phase =
   | { kind: 'installing'; version: string; progress: number | null }
   | { kind: 'failed'; message: string }
 
-export const useUpdates = create<{ phase: Phase }>(() => ({ phase: { kind: 'idle' } }))
+// Keep the last confirmed update in the bell across background checks and transient errors.
+export const useUpdates = create<{ phase: Phase; pending: AvailableUpdate | null }>(() => ({
+  phase: { kind: 'idle' },
+  pending: null,
+}))
 const set = (phase: Phase) => useUpdates.setState({ phase })
 
 const TOAST_ID = 'app-update'
@@ -36,10 +40,12 @@ export async function checkForUpdate(updater: AppUpdater, quiet: boolean) {
   try {
     const update = await updater.check()
     if (!update) {
-      set({ kind: 'latest' })
+      useUpdates.setState({ phase: { kind: 'latest' }, pending: null })
       return
     }
-    set({ kind: 'available', update })
+    useUpdates.setState({ phase: { kind: 'available', update }, pending: update })
+    // Automatic checks use the bell and release dialog. Manual checks still get immediate feedback.
+    if (quiet) return
     toast(i18n.t('updates.available', { version: update.version }), {
       id: TOAST_ID,
       duration: Number.POSITIVE_INFINITY,

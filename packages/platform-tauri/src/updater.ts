@@ -32,6 +32,7 @@ export function tauriUpdater(): AppUpdater {
       return {
         version: update.version,
         notes: update.body?.trim() || null,
+        announcement: update.rawJson?.fixnote,
         install: async (onProgress) => {
           let total = 0
           let done = 0

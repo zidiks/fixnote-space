@@ -385,6 +385,12 @@ CI builds with the repository variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON
   `major`). The workflow takes the next version after the latest `v*` tag, stamps it into the app
   and the MCP server, builds, then creates the tag and the release. Pushing a `v*` tag by hand
   works too. The version in `tauri.conf.json` only matters for local builds.
+- For a user-facing update, prepend a dated entry to `packages/i18n/src/releases.json` with
+  the target version (without `v`), a short summary and details in English, Spanish and Russian.
+  The web app shows the first entry and the site lists these above the historical release notes.
+  Signed desktop builds and Store builds match the installed version. The release workflow also
+  includes the matching entry in `latest.json` for the desktop update prompt. An update without
+  copy still offers installation. The app remembers acknowledgement per version on the device.
 - Installed desktop apps update themselves from those releases (Tauri updater: a check shortly after
   start and every 6 hours, or Settings → General → Check for updates). Updates are signed; set the
   key up once:

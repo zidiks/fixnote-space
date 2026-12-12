@@ -246,6 +246,11 @@ const en = {
     },
   },
   updates: {
+    whatsNew: 'What’s new in Fixnote',
+    details: 'Learn more',
+    newVersion: 'A new version of Fixnote is available. See what changed before installing.',
+    releasePage: 'All release notes',
+    unread: 'Unread',
     title: 'Updates',
     version: 'Version {{version}}',
     devBuild: 'development build, no automatic updates',

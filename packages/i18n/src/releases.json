@@ -1,0 +1,28 @@
+[
+  {
+    "version": "0.2.10",
+    "date": "2026-12-12",
+    "summary": {
+      "ru": "Поиск по папкам стал точнее. Теперь AI может прочитать несколько заметок за один запрос и быстрее найти нужный фрагмент.",
+      "en": "Search within folders is more accurate. AI apps can now read several notes in one request and find the passage they need faster.",
+      "es": "Las búsquedas en carpetas son más precisas. Ahora la IA puede leer varias notas en una sola petición y encontrar antes el fragmento que necesita."
+    },
+    "notes": {
+      "ru": [
+        "Поиск по смыслу лучше находит подходящие заметки внутри выбранной папки, даже если слова в запросе отличаются от текста заметки.",
+        "Через MCP можно запросить сразу несколько заметок или только нужные строки большой заметки.",
+        "Если поиск по смыслу недоступен, Fixnote сообщает AI-приложению, что результаты получены только по ключевым словам."
+      ],
+      "en": [
+        "Semantic search finds more relevant notes in the selected folder, even when your wording differs from the text in the note.",
+        "MCP apps can request multiple notes at once or just the lines they need from a long note.",
+        "When semantic search is unavailable, Fixnote tells the AI app that results are based on keywords alone."
+      ],
+      "es": [
+        "La búsqueda semántica encuentra más notas relevantes en la carpeta elegida, aunque uses palabras distintas a las de la nota.",
+        "Las apps MCP pueden pedir varias notas a la vez o solo las líneas que necesitan de una nota larga.",
+        "Si la búsqueda semántica no está disponible, Fixnote avisa a la app de IA de que los resultados se basan solo en palabras clave."
+      ]
+    }
+  }
+]

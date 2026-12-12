@@ -248,6 +248,11 @@ const es: LocaleResource = {
     },
   },
   updates: {
+    whatsNew: 'Novedades de Fixnote',
+    details: 'Más información',
+    newVersion: 'Hay una nueva versión de Fixnote. Consulta los cambios antes de instalarla.',
+    releasePage: 'Todas las novedades',
+    unread: 'Sin leer',
     title: 'Actualizaciones',
     version: 'Versión {{version}}',
     devBuild: 'versión de desarrollo, sin actualizaciones automáticas',
