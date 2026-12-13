@@ -11,6 +11,7 @@ import { ExtensionConnectDialog } from '../components/connect/ExtensionConnectDi
 import { DeleteKey } from '../components/DeleteKey'
 import { DesktopTray } from '../components/DesktopTray'
 import { DropLayer } from '../components/DropLayer'
+import { GiftDialog } from '../components/GiftDialog'
 import { Home } from '../components/Home'
 import { InvitesDialog } from '../components/InvitesDialog'
 import { LayoutOnboarding } from '../components/LayoutOnboarding'
@@ -34,6 +35,7 @@ import { AssistantProvider } from '../lib/assistant/provider'
 import { DbProvider, useDb } from '../lib/db'
 import { askExtension, parseExtensionLink, takeExtensionParam } from '../lib/extension-connect'
 import { useExternalChanges } from '../lib/external-changes'
+import { receiveGift, takeGift, useGift } from '../lib/gifts'
 import { isInvitesLink, takeInvitesParam } from '../lib/invites-link'
 import { kvStore } from '../lib/kv'
 import { currentListRoute, listKey, useDocking, useLayout, useOpenNoteId } from '../lib/layout'
@@ -62,6 +64,7 @@ const SettingsDialog = lazy(() =>
 const TidyView = lazy(() => import('../components/TidyView').then((m) => ({ default: m.TidyView })))
 const PrivacyLibrary = lazy(() => import('../components/editor/PrivacyLibrary'))
 
+takeGift()
 const queryClient = new QueryClient({
   defaultOptions: {
     // Local SQLite is the source of truth: no network, so no background refetching. And none to
@@ -192,6 +195,7 @@ function AppShell() {
   const theme = useUi((s) => s.theme)
   const fontMode = useUi((s) => s.fontMode)
   const drawerOpen = useUi((s) => s.drawerOpen)
+  const gifting = useGift((s) => !!s.active)
   const settingsOpen = useUi((s) => s.settings !== null)
   const toggleSidebar = useUi((s) => s.toggleSidebar)
   const toggleChat = useUi((s) => s.toggleChat)
@@ -227,6 +231,7 @@ function AppShell() {
       (usesDevBackend() ? (await import('../lib/remote-mcp/dev')).devDeepLinks : null))()
       .then((links) =>
         links?.listen((link) => {
+          if (link.startsWith('fixnote://gift') && receiveGift(link)) return
           const result = billingLink(link)
           if (result) paymentReturned(result)
           const connect = parseConnectLink(link)
@@ -422,8 +427,8 @@ function AppShell() {
         </Suspense>
       ) : null}
       <ProDialog />
-      <TrialEndedDialog />
-      <Paywall />
+      {!gifting && <TrialEndedDialog />}
+      {!gifting && <Paywall />}
       <PaymentDialog />
       <CardPaymentDialog />
       <VoiceBar />
@@ -438,7 +443,8 @@ function AppShell() {
       <McpSavingsModal />
       <ConnectDialog />
       <ExtensionConnectDialog />
-      <LayoutOnboarding />
+      <GiftDialog />
+      {!gifting && <LayoutOnboarding />}
       <Toaster
         theme={theme}
         position="bottom-right"

@@ -226,7 +226,7 @@ export function ImportSection() {
         </p>
       ) : null}
       {state.phase === 'apple-denied' ? (
-        <div className="max-w-md space-y-3 rounded-lg border bg-card p-3 text-sm">
+        <div className="space-y-3 rounded-lg border bg-card p-3 text-sm">
           <p>{t('data.apple.denied')}</p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -284,7 +284,7 @@ export function ImportSection() {
         </p>
       ) : null}
       {state.phase === 'ready' ? (
-        <div className="max-w-md space-y-3 rounded-lg border bg-card p-3 text-sm">
+        <div className="space-y-3 rounded-lg border bg-card p-3 text-sm">
           {state.plan.notes.length ? (
             <>
               <p className="font-medium">{t(`data.source.${state.plan.source}`)}</p>
@@ -341,7 +341,7 @@ function ApplePicker({
   // It opens below the buttons, at the bottom of the settings: bring it into view.
   useEffect(() => box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), [])
   return (
-    <div ref={box} className="max-w-md space-y-3 rounded-lg border bg-card p-3 text-sm">
+    <div ref={box} className="space-y-3 rounded-lg border bg-card p-3 text-sm">
       <p className="font-medium">{t('data.source.apple')}</p>
       {folders.some((f) => f.count) ? (
         <>

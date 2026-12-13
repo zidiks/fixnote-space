@@ -161,9 +161,9 @@ export function SettingsDialog() {
           </Button>
           <div
             key={section}
-            className="min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-10 sm:pr-14 sm:py-7"
+            className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-7 lg:px-10"
           >
-            <h2 className="mb-6 text-2xl tracking-tight font-semibold max-sm:sr-only">
+            <h2 className="mb-6 pr-8 text-2xl tracking-tight font-semibold max-sm:sr-only">
               {section ? t(`settings.${section}`) : ''}
             </h2>
             {section === 'mcp' ? <McpSection /> : null}

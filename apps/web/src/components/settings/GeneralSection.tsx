@@ -104,7 +104,7 @@ export function GeneralSection() {
           </Select>
         </div>
       </div>
-      <div className="max-w-lg space-y-2 pt-1">
+      <div className="space-y-2 pt-1">
         <p className="text-sm text-muted-foreground">{t('layout.setting')}</p>
         <LayoutPicker value={layout} onChange={setLayout} />
       </div>
@@ -128,7 +128,7 @@ export function VoiceSection() {
       <div className="grid grid-cols-[minmax(0,140px)_minmax(0,1fr)] items-center gap-3">
         <MicrophoneRow />
       </div>
-      <label className="flex max-w-lg items-start gap-3 pt-2">
+      <label className="flex items-start gap-3 pt-2">
         <input
           type="checkbox"
           className="mt-1 size-4 accent-brand"
@@ -299,7 +299,7 @@ function OfflineModeSetting() {
   const { t } = useTranslation()
   const enabled = useLlm((s) => s.localOnly)
   return (
-    <label className="flex w-full max-w-xl cursor-pointer items-start gap-3 rounded-lg border bg-card px-3.5 py-3 transition-colors hover:bg-accent/50">
+    <label className="flex w-full cursor-pointer items-start gap-3 rounded-lg border bg-card px-3.5 py-3 transition-colors hover:bg-accent/50">
       <WifiOff className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1">
         <span id="offline-mode-label" className="block text-sm font-semibold">
@@ -347,7 +347,7 @@ function AppIconPicker() {
     void setAppIcon(driver, icon).catch(() => undefined)
   }
   return (
-    <div className="max-w-lg space-y-2 pt-1">
+    <div className="space-y-2 pt-1">
       <p className="text-sm text-muted-foreground">{t('settings.appIcon')}</p>
       <div className="flex gap-3">
         {APP_ICONS.map((icon) => (

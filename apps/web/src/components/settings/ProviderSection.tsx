@@ -42,7 +42,7 @@ function Choice({
       disabled={disabled}
       onClick={onSelect}
       className={cn(
-        'flex w-full max-w-xl flex-col items-start gap-0.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors',
+        'flex w-full flex-col items-start gap-0.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors',
         active ? 'border-brand/60 bg-brand/5' : 'hover:bg-accent',
         disabled && 'opacity-50',
       )}
@@ -55,7 +55,7 @@ function Choice({
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex max-w-xl items-center gap-3">
+    <div className="flex items-center gap-3">
       <span className="w-28 shrink-0 text-sm text-muted-foreground">{label}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>

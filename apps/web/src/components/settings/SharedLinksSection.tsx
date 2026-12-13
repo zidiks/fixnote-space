@@ -35,7 +35,7 @@ export function SharedLinksSection() {
         <h3 className="font-medium">{t('share.links')}</h3>
         <p className="max-w-md text-sm text-muted-foreground">{t('share.linksBody')}</p>
       </div>
-      <ul className="max-w-md space-y-1">
+      <ul className="space-y-1">
         {list.map((share) => {
           const title = titles.data?.get(share.noteId)
           const exists = title !== null && title !== undefined

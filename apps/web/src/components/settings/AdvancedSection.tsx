@@ -192,7 +192,7 @@ function ModelsSection() {
   }
 
   const single = (kind: 'search' | 'ocr' | 'russian', model: ModelInfo) => (
-    <div className="flex max-w-xl flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2.5">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2.5">
       <span className="min-w-0 flex-1 basis-48 space-y-0.5">
         <span className="block text-sm font-medium">{t(`models.${kind}`)}</span>
         <span className="block text-sm text-muted-foreground">{t(`models.${kind}Body`)}</span>
@@ -217,11 +217,7 @@ function ModelsSection() {
         <h4 className="text-sm font-medium">{t('models.speech')}</h4>
         {single('russian', RUSSIAN_SPEECH_MODEL)}
         <h5 className="pt-2 text-sm text-muted-foreground">{t('models.otherLanguages')}</h5>
-        <div
-          role="radiogroup"
-          aria-label={t('models.otherLanguages')}
-          className="max-w-xl space-y-2"
-        >
+        <div role="radiogroup" aria-label={t('models.otherLanguages')} className="space-y-2">
           {(Object.keys(SPEECH_MODELS) as SpeechModelKey[]).map((kind) => {
             const model = SPEECH_MODELS[kind]
             const active = speech === model.id

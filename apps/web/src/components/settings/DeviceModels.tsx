@@ -79,7 +79,7 @@ export function DeviceModels() {
   }
 
   return (
-    <div className="max-w-xl space-y-2 pt-1">
+    <div className="space-y-2 pt-1">
       <p className="text-xs text-muted-foreground">{t('deviceModels.intro')}</p>
       {KEYS.map((key) => {
         const model = LOCAL_LLM_MODELS[key]

@@ -46,7 +46,7 @@ function size(bytes: number, lang: string | undefined): string {
 function Bar({ label, value, detail }: { label: string; value: number; detail: string }) {
   const pct = Math.min(Math.max(value, 0), 1)
   return (
-    <div className="max-w-md space-y-1.5">
+    <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="font-medium">{label}</span>
         <span className="text-muted-foreground tabular-nums">{detail}</span>
@@ -222,7 +222,7 @@ export function PlanSection() {
         <ComparePlans />
       )}
       {info.filesDeleteAt ? (
-        <p className="max-w-md rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+        <p className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
           {t('plan.filesDeleteAt', {
             size: size(info.storage.used, i18n.resolvedLanguage),
             date: date(info.filesDeleteAt),
@@ -230,7 +230,7 @@ export function PlanSection() {
         </p>
       ) : null}
       {info.plan === 'free' && info.trialAvailable ? (
-        <div className="max-w-md space-y-2 rounded-lg border p-4">
+        <div className="space-y-2 rounded-lg border p-4">
           <p className="text-sm font-medium">{t('plan.paywallTitle')}</p>
           <p className="text-sm text-muted-foreground">{t('plan.paywallBody')}</p>
           <TrialButton label={t('plan.tryFreeDays')} />
@@ -282,7 +282,7 @@ function Subscription({
   const price = money(sub.priceCents, sub.currency, lang)
   const end = day(sub.periodEnd, lang)
   return (
-    <div className="max-w-md space-y-3 rounded-lg border p-4">
+    <div className="space-y-3 rounded-lg border p-4">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-sm font-medium">
           {sub.plan === 'year' ? t('plan.planYearly') : t('plan.planMonthly')}
@@ -351,7 +351,7 @@ function History({
   // Nothing to show to someone who never paid.
   if (state === 'ready' && !overview?.payments.length && !overview?.subscription) return null
   return (
-    <div className="max-w-md space-y-2">
+    <div className="space-y-2">
       <p className="text-sm font-medium">{t('plan.history')}</p>
       {state === 'loading' && !overview ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -519,7 +519,7 @@ function Extend({ until }: { until: number | null }) {
     }
   }
   return (
-    <div className="max-w-md space-y-3 rounded-lg border p-4">
+    <div className="space-y-3 rounded-lg border p-4">
       <p className="text-sm font-medium">{t('plan.extend')}</p>
       {ending ? (
         <p className="text-sm text-brand">{t('plan.prepaidEnding', { date: end })}</p>

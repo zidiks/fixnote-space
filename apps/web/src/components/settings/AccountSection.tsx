@@ -34,6 +34,7 @@ import {
   verifyCode,
 } from '../../lib/account/account'
 import { formatRelative } from '../../lib/time'
+import { GiftInvites } from '../GiftInvites'
 import { SharedLinksSection } from './SharedLinksSection'
 
 function Heading({ title, body }: { title: string; body?: string }) {
@@ -145,7 +146,7 @@ function SignIn() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <Heading title={t('account.signInTitle')} body={t('account.signInBody')} />
-      <div className="flex max-w-md gap-2">
+      <div className="flex gap-2">
         <Input
           type="email"
           autoComplete="email"
@@ -189,7 +190,7 @@ function EnterCode() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <Heading title={t('account.signInTitle')} body={t('account.codeSent', { email })} />
-      <div className="flex max-w-md gap-2">
+      <div className="flex gap-2">
         <Input
           autoFocus
           inputMode="numeric"
@@ -297,7 +298,7 @@ function ConfirmPhrase() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <Heading title={t('account.confirmTitle')} body={t('account.confirmBody')} />
-      <div className="grid max-w-md grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {picks.map((idx, i) => (
           <div key={idx} className="space-y-1">
             <span className="text-xs text-muted-foreground">
@@ -417,7 +418,7 @@ function Unlock() {
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
-        className="w-full max-w-md resize-none rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="w-full resize-none rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
       />
       <ErrorText>{error}</ErrorText>
       <div className="flex gap-2">
@@ -497,7 +498,7 @@ function RecoveryPhrase({ email, secret }: { email: string; secret: Uint8Array |
         <p className="max-w-md text-sm text-muted-foreground">
           {t('account.phraseCodeSent', { email })}
         </p>
-        <div className="flex max-w-md gap-2">
+        <div className="flex gap-2">
           <Input
             autoFocus
             inputMode="numeric"
@@ -730,6 +731,7 @@ function Ready() {
           {t('account.syncNow')}
         </Button>
       </div>
+      <GiftInvites />
       <RecoveryPhrase email={email} secret={secret} />
       <SharedLinksSection />
       <Button variant="outline" onClick={() => setConfirmOut(true)}>

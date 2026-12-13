@@ -38,7 +38,7 @@ export function UpdatesSection() {
       </p>
       {info.enabled ? (
         <>
-          <label className="flex max-w-lg items-center gap-3 pt-1">
+          <label className="flex items-center gap-3 pt-1">
             <input
               type="checkbox"
               className="size-4 accent-brand"

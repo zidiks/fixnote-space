@@ -209,7 +209,7 @@ export function McpSection() {
         <button
           type="button"
           onClick={() => openSavingsModal(true)}
-          className="flex w-full max-w-md items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/60"
+          className="flex w-full items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/60"
         >
           <div className="flex items-center gap-2.5">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-brand/12 text-brand">

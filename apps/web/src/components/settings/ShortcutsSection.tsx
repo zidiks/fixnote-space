@@ -161,7 +161,7 @@ export function ShortcutsSection() {
   }
 
   return (
-    <div className="max-w-xl space-y-6">
+    <div className="space-y-6">
       <section className="space-y-2">
         <h3 className="font-medium">{t('shortcuts.inApp')}</h3>
         <p className="text-sm text-muted-foreground">{t('shortcuts.inAppBody')}</p>

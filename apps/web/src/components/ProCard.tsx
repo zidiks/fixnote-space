@@ -6,6 +6,7 @@ import { useUi } from '../app/store'
 import { startTrial, useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
 import { type ProFeature, showPaywall, usePlan } from '../lib/plan'
+import { GiftPromo } from './GiftInvites'
 import { useLayoutAsking } from './LayoutOnboarding'
 import { ART, PRO_BENEFITS } from './pro-look'
 
@@ -76,7 +77,8 @@ export function ProCard() {
             : null
   // Nothing while the app starts: the account and this device's settings are not known yet.
   if (phase === 'loading' || !settingsLoaded) return null
-  if (!card || localOnly || phase === 'disabled' || hiddenRecently(card.kind)) return null
+  if (!card) return <GiftPromo />
+  if (localOnly || phase === 'disabled' || hiddenRecently(card.kind)) return null
 
   return (
     <div className="relative mx-2 mb-2 overflow-hidden rounded-xl border bg-card shadow-xs">

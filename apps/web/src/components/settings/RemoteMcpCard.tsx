@@ -117,7 +117,7 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
 
             <div className="space-y-1.5">
               <span className="block text-sm">{t('remoteMcp.url')}</span>
-              <div className="flex max-w-md gap-2">
+              <div className="flex gap-2">
                 <Input readOnly value={api.serverUrl} onFocus={(e) => e.currentTarget.select()} />
                 <Button variant="outline" size="sm" onClick={() => void copy()}>
                   <Copy />
@@ -134,7 +134,7 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
             {overview.isLoading ? (
               <Spinner />
             ) : list.length ? (
-              <ul className="max-w-md divide-y rounded-lg border">
+              <ul className="divide-y rounded-lg border">
                 {list.map((c) => (
                   <li key={c.id} className="flex items-center gap-3 px-3 py-2">
                     <div className="min-w-0 flex-1">
@@ -170,7 +170,7 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
         <details className="space-y-1.5">
           <summary className="cursor-pointer text-sm">{t('remoteMcp.devices')}</summary>
           {devices.length ? (
-            <ul className="max-w-md space-y-0.5 text-sm">
+            <ul className="space-y-0.5 text-sm">
               {devices.map((d) => (
                 <li key={`${d.device}-${d.connectedAt}`} className="flex items-center gap-2">
                   <span className="size-1.5 shrink-0 rounded-full bg-brand" aria-hidden />
@@ -190,7 +190,7 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
         {enabled && log.length ? (
           <div className="space-y-1.5">
             <span className="block text-sm">{t('remoteMcp.recent')}</span>
-            <ul className="max-w-md space-y-0.5 text-xs text-muted-foreground">
+            <ul className="space-y-0.5 text-xs text-muted-foreground">
               {log.slice(0, 5).map((e) => (
                 <li key={`${e.at}-${e.tool}`}>
                   {formatRelative(e.at, i18n.resolvedLanguage)} · {e.client} ·{' '}

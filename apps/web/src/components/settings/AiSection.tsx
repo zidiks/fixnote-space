@@ -37,7 +37,7 @@ function AuditLogList() {
         <p className="max-w-md text-sm text-muted-foreground">{t('audit.body')}</p>
       </div>
       {actions.length ? (
-        <ul className="max-w-xl divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border">
           {actions.map((a) => (
             <li key={a.id} className="flex items-center gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
@@ -118,7 +118,7 @@ function AssistantMemorySection() {
         placeholder={t('aiMemory.placeholder')}
         aria-label={t('aiMemory.title')}
         onChange={(e) => setText(e.target.value)}
-        className="block w-full max-w-xl resize-y rounded-md border bg-transparent px-3 py-2 text-sm pointer-coarse:text-base"
+        className="block w-full resize-y rounded-md border bg-transparent px-3 py-2 text-sm pointer-coarse:text-base"
       />
       <p className="max-w-xl text-xs text-muted-foreground">{t('aiMemory.local')}</p>
       <div className="flex gap-2">
@@ -150,7 +150,7 @@ function AiModeSection() {
         <h3 className="font-medium">{t('aiMode.title')}</h3>
         <p className="max-w-md text-sm text-muted-foreground">{t('aiMode.body')}</p>
       </div>
-      <div role="radiogroup" aria-label={t('aiMode.title')} className="max-w-xl space-y-2">
+      <div role="radiogroup" aria-label={t('aiMode.title')} className="space-y-2">
         {AI_MODES.map((m) => (
           <label
             key={m}
@@ -189,7 +189,7 @@ function AiLevelSection() {
         <h3 className="font-medium">{t('aiLevel.title')}</h3>
         <p className="max-w-md text-sm text-muted-foreground">{t('aiLevel.body')}</p>
       </div>
-      <div role="radiogroup" aria-label={t('aiLevel.title')} className="max-w-xl space-y-2">
+      <div role="radiogroup" aria-label={t('aiLevel.title')} className="space-y-2">
         {AI_LEVELS.map((l) => (
           <label
             key={l}

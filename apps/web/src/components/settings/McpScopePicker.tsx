@@ -80,7 +80,7 @@ export function McpScopePicker() {
   const setNotes = (notes: string[]) => void save({ kind: 'some', folders: chosen.folders, notes })
 
   return (
-    <div className="max-w-lg space-y-3">
+    <div className="space-y-3">
       <div role="radiogroup" aria-label={t('mcp.scope')} className="space-y-1.5">
         <span className="text-sm">{t('mcp.scope')}</span>
         {(['all', 'some'] as const).map((kind) => (
