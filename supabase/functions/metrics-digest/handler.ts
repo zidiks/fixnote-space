@@ -96,6 +96,7 @@ export interface Engagement {
   engaged: number
 }
 export interface DigestDeps {
+  overview?(day: string, stats: DayStats, cohorts: Cohort[] | null): Promise<void>
   engagement?(day: string): Promise<Engagement | null>
   now: number
   /** False when the report of that day was already sent; true when claimed for this run. */
@@ -155,7 +156,13 @@ export async function handle(req: Request, deps: DigestDeps): Promise<Response> 
   const claimed = await deps.claim(day)
   if (!claimed) return Response.json({ skipped: true })
   try {
-    await sendReport(deps, day, monday, {})
+    const { stats, cohorts } = await sendReport(deps, day, monday, {})
+    // Only the claimed daily report exports. Never unlock a delivered Telegram report on failure.
+    try {
+      await deps.overview?.(day, stats, cohorts)
+    } catch {
+      console.error('metrics-digest: overview delivery failed')
+    }
     return Response.json({ sent: day })
   } catch (e) {
     await deps.release(day).catch(() => undefined)
@@ -186,7 +193,7 @@ async function sendReport(
   day: string,
   withCohorts: boolean,
   options: FormatOptions,
-): Promise<void> {
+) {
   const send = deps.send as (text: string) => Promise<void>
   const [stats, cohorts, site, productSeries, siteSeries, engagement, authOtp] = await Promise.all([
     deps.day(day),
@@ -217,6 +224,7 @@ async function sendReport(
     const cohortsText = formatCohorts(cohorts)
     if (cohortsText) await send(cohortsText)
   }
+  return { stats, cohorts }
 }
 
 export const HELP = [

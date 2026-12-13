@@ -245,3 +245,70 @@ Deno.test('signup cohort and page summaries have separate denominators', () => {
   assertStringIncludes(text, '12 → почта 10 → ключи 8 → есть синхр. заметки 6')
   assertStringIncludes(text, 'медиана 17 с · ≥10 с 60% · тарифы 30%')
 })
+
+Deno.test('overview is daily only and a delivery error never unlocks the Telegram report', async () => {
+  const calls: string[] = []
+  const { d, claimed } = deps({
+    overview: async (day) => {
+      calls.push(day)
+      throw new Error('test delivery failure')
+    },
+  })
+  await handle(message('/week'), d)
+  assertEquals(calls, [])
+  assertEquals((await handle(post(), d)).status, 200)
+  assertEquals(await (await handle(post(), d)).json(), { skipped: true })
+  assertEquals(calls, ['2026-11-16'])
+  assertEquals(claimed.size, 1)
+})
+
+Deno.test('overview emits only numeric allowed counts, suppresses small groups and repeated identities', async () => {
+  const { overviewCounts, publishOverview } = await import('./overview.ts')
+  const input = {
+    ...stats,
+    email: 'private@example.org',
+    user_id: 55555,
+    ai_accounts: 1,
+    registration: { started: 24, confirmed: 15, completed: 14, synced: 13 },
+    capture_total: { telegram: 15, arbitrary: 400 },
+  }
+  const values = overviewCounts(input, [cohort])
+  assertEquals(values, {
+    accounts: 1204,
+    signups: 9,
+    active_day: 88,
+    active_7: 146,
+    pro: 37,
+    trialing: 12,
+    canceled: 0,
+    notes_changed: 1020,
+    notes_accounts: 61,
+    shared_total: 41,
+    links_new: 5,
+    telegram: 15,
+    reg_started: 24,
+    reg_confirmed: 15,
+    w1_size: 40,
+    w1_return: 24,
+  })
+  const bodies: string[] = []
+  const send = async (url: string | Request | URL, init?: RequestInit) => {
+    assertEquals(String(url), 'https://eu.i.posthog.com/i/v0/e/')
+    assertEquals(init?.redirect, 'error')
+    bodies.push(String(init?.body))
+    return new Response('ok')
+  }
+  for (let i = 0; i < 2; i++) await publishOverview('phc_test', '2026-12-12', input, [cohort], send)
+  assertEquals(bodies[0], bodies[1])
+  const payload = JSON.parse(bodies[0] ?? '')
+  assertEquals(payload.properties, {
+    distinct_id: 'fixnote-aggregate-v1',
+    report_day: '2026-12-12',
+    $process_person_profile: false,
+    $geoip_disable: true,
+    $ip: null,
+    ...values,
+  })
+  assertEquals(payload.timestamp, '2026-12-12T09:00:00.000Z')
+  assertEquals(payload.uuid.length, 36)
+})

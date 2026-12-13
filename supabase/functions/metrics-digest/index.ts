@@ -12,6 +12,8 @@ import {
   type SiteStats,
 } from './handler.ts'
 
+import { publishOverview } from './overview.ts'
+
 // Service role: the counts cover every account (security definer functions in *_metrics.sql).
 const db = createClient(
   Deno.env.get('SUPABASE_URL') ?? '',
@@ -299,7 +301,7 @@ async function sendPhoto(photo: Uint8Array, caption: string) {
   const form = new FormData()
   form.set('chat_id', chatId ?? '')
   form.set('caption', caption)
-  form.set('photo', new Blob([photo], { type: 'image/png' }), 'fixnote-metrics.png')
+  form.set('photo', new Blob([new Uint8Array(photo)], { type: 'image/png' }), 'fixnote-metrics.png')
   const res = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
     method: 'POST',
     body: form,
@@ -308,7 +310,12 @@ async function sendPhoto(photo: Uint8Array, caption: string) {
 }
 
 Deno.serve((req) => {
+  const token = env('FIXNOTE_OVERVIEW_PROJECT_TOKEN')
   const deps: DigestDeps = {
+    overview:
+      token && env('POSTHOG_PROJECT_ID') === '381138'
+        ? (day, stats, cohorts) => publishOverview(token, day, stats, cohorts)
+        : undefined,
     now: Date.now(),
     claim: async (day) => (await rpc<unknown>('metrics_claim', { p_day: day })) !== null,
     async release(day) {
