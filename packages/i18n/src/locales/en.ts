@@ -1046,9 +1046,10 @@ const en = {
     },
   },
   gift: {
+    issueError: 'Couldn’t create a link. Try again in a minute.',
     invite: 'Give Pro to 10 friends',
-    one: 'One month of Pro each. Send everyone the same link. No card needed.',
-    three: 'Three months of Pro each. Send everyone the same link. No card needed.',
+    one: 'One month of Pro each. Copy a new link for each friend. No card needed.',
+    three: 'Three months of Pro each. Copy a new link for each friend. No card needed.',
     send: 'Share invite',
     left: '{{n}} of 10 left',
     full: 'All invites have been accepted',

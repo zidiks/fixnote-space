@@ -7,6 +7,8 @@ declare
   next_id uuid;
   gift uuid;
   first_link uuid;
+  spare uuid;
+  previous_link uuid;
   upgraded uuid;
   info jsonb;
   finish timestamptz;
@@ -35,7 +37,10 @@ begin
   assert not exists(select from public.plan_events where user_id=payer and kind in ('paid','renewed'));
   info := public.my_pro_invite();
   assert info->>'months'='1' and info->>'show'='true';
-  first_link := split_part(info->>'link','=',2)::uuid;
+  assert not exists(select from public.pro_gifts where inviter_id=payer);
+  first_link := split_part(public.my_pro_invite('issue')->>'single_use_link','=',2)::uuid;
+  spare := split_part(public.my_pro_invite('issue')->>'single_use_link','=',2)::uuid;
+  assert first_link<>spare and public.my_pro_invite()->>'remaining'='10';
   assert public.pro_gift(first_link,true,payer)->>'state'='wrong';
   assert public.my_pro_invite('dismiss')->>'show'='false';
   update public.pro_invite_prompts set dismissed_at=now()-interval '8 days' where owner_id=auth.uid();
@@ -44,8 +49,8 @@ begin
   update public.pro_invite_prompts set dismissed_at=now()-interval '8 days' where owner_id=auth.uid();
   assert public.my_pro_invite()->>'show'='false';
   update public.subscriptions set prepaid_until=now()+interval '1 month' where user_id=payer;
-  info := public.my_pro_invite();
-  upgraded := split_part(info->>'link','=',2)::uuid;
+  info := public.my_pro_invite('issue');
+  upgraded := split_part(info->>'single_use_link','=',2)::uuid;
   assert info->>'months'='3' and upgraded<>first_link;
   insert into public.pro_gifts(max_uses) values(null) returning id into gift;
   assert public.pro_gift(gift,true,payer)->>'state'='paid';
@@ -60,11 +65,21 @@ begin
     insert into auth.users(id,email,email_confirmed_at) values(next_id,next_id||'@example.org',now());
     insert into public.user_keys(user_id,public_key,key_check) values(next_id,repeat('c',44),'test');
     perform set_config('request.jwt.claim.sub',next_id::text,true);
+    assert public.pro_gift(first_link,true,next_id)->>'state'='unavailable';
+    if previous_link is not null then
+      assert public.pro_gift(previous_link,true,next_id)->>'state'='unavailable';
+    end if;
     info := public.pro_gift(upgraded,true,next_id);
+    previous_link := upgraded;
+    perform set_config('request.jwt.claim.sub',payer::text,true);
+    upgraded := split_part(public.my_pro_invite('issue')->>'single_use_link','=',2)::uuid;
+    perform set_config('request.jwt.claim.sub',next_id::text,true);
     if i<=10 then
+      if i=10 then assert upgraded is null; upgraded:=spare; end if;
       assert (info->>'until')::timestamptz=now()+interval '3 months';
     else
-      assert info->>'state'='unavailable';
+      assert upgraded is null;
+      assert public.pro_gift(spare,true,next_id)->>'state'='unavailable';
       assert public.pro_gift(first_link)->>'state'='unavailable';
     end if;
   end loop;

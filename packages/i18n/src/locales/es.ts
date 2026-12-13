@@ -1056,9 +1056,10 @@ const es: LocaleResource = {
     },
   },
   gift: {
+    issueError: 'No se pudo crear el enlace. Inténtalo en un minuto.',
     invite: 'Regala Pro a 10 amigos',
-    one: 'Un mes de Pro por persona. Comparte el mismo enlace. Sin tarjeta.',
-    three: 'Tres meses de Pro por persona. Comparte el mismo enlace. Sin tarjeta.',
+    one: 'Un mes de Pro por persona. Copia un enlace nuevo para cada amigo. Sin tarjeta.',
+    three: 'Tres meses de Pro por persona. Copia un enlace nuevo para cada amigo. Sin tarjeta.',
     send: 'Compartir',
     left: 'Quedan {{n}} de 10',
     full: 'Se aceptaron todas las invitaciones',
