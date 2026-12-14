@@ -117,6 +117,9 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
 }
 
 .gift-signature .fx-logo-box {
+  /* Center the 17px word throughout. Let the initial f descend below it. */
+  max-height: 17px;
+  overflow: visible;
   color: var(--primary);
 }
 
