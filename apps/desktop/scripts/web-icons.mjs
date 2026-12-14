@@ -25,6 +25,11 @@ const out = [
   [png(bleed, 180).flatten(), 'apps/web/public/apple-touch-icon.png'],
   [png(bleed, 180).flatten(), 'apps/landing/public/apple-touch-icon.png'],
   [png(icon, 512), 'apps/landing/public/logo.png'],
+  // Shared email wordmark. Keep the wide aspect ratio of the original lettering.
+  [
+    sharp(join(repo, 'brand/fixnote-wordmark.svg')).tint('#211f1c').png({ compressionLevel: 9 }),
+    'apps/landing/public/fixnote-wordmark.png',
+  ],
   // A black shape that macOS tints (tray.rs): the mark, 40 px wide on a 44 px canvas.
   [
     sharp(mark, { density: 72 })

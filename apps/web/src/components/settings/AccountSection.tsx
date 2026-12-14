@@ -34,7 +34,7 @@ import {
   verifyCode,
 } from '../../lib/account/account'
 import { formatRelative } from '../../lib/time'
-import { GiftInvites } from '../GiftInvites'
+import { GiftInvites, PendingGifts } from '../GiftInvites'
 import { SharedLinksSection } from './SharedLinksSection'
 
 function Heading({ title, body }: { title: string; body?: string }) {
@@ -131,7 +131,7 @@ function parseOtpSendError(err: unknown): { message: string; retryAfter?: number
   return { message: i18n.t('account.sendFailed') }
 }
 
-function SignIn() {
+function SignIn({ gift }: { gift: boolean }) {
   const { t } = useTranslation()
   const [email, setEmail] = useState('')
   const { busy, error, setError, run } = useBusy()
@@ -145,10 +145,11 @@ function SignIn() {
   }
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Heading title={t('account.signInTitle')} body={t('account.signInBody')} />
-      <div className="flex gap-2">
+      {gift ? null : <Heading title={t('account.signInTitle')} body={t('account.signInBody')} />}
+      <div className={cn('flex gap-2', gift && 'max-sm:flex-col')}>
         <Input
           type="email"
+          className={gift ? 'sm:h-9 sm:flex-1' : undefined}
           autoComplete="email"
           placeholder={t('account.email')}
           aria-label={t('account.email')}
@@ -164,7 +165,7 @@ function SignIn() {
   )
 }
 
-function EnterCode() {
+function EnterCode({ gift }: { gift: boolean }) {
   const { t } = useTranslation()
   const email = useAccount((s) => s.email)
   const [code, setCode] = useState('')
@@ -189,7 +190,11 @@ function EnterCode() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Heading title={t('account.signInTitle')} body={t('account.codeSent', { email })} />
+      {gift ? (
+        <p className="text-sm text-muted-foreground">{t('account.codeSent', { email })}</p>
+      ) : (
+        <Heading title={t('account.signInTitle')} body={t('account.codeSent', { email })} />
+      )}
       <div className="flex gap-2">
         <Input
           autoFocus
@@ -637,7 +642,15 @@ function LeaveDialog({
  * The device is bound to an account (signed out of it, or another account tried to sign in): sign
  * in to that account, or unbind the device to use another one.
  */
-function BoundDevice({ ownerEmail, other }: { ownerEmail: string; other: boolean }) {
+function BoundDevice({
+  ownerEmail,
+  other,
+  gift,
+}: {
+  ownerEmail: string
+  other: boolean
+  gift: boolean
+}) {
   const { t } = useTranslation()
   const { busy, error, run } = useBusy()
   const [unbind, setUnbind] = useState(false)
@@ -645,7 +658,9 @@ function BoundDevice({ ownerEmail, other }: { ownerEmail: string; other: boolean
     <div className="space-y-4">
       <Heading
         title={t('account.boundTitle', { email: ownerEmail })}
-        body={other ? t('account.boundOther') : t('account.boundSignedOut')}
+        body={
+          gift ? t('gift.bound') : other ? t('account.boundOther') : t('account.boundSignedOut')
+        }
       />
       <div className="flex flex-wrap gap-2">
         <Button
@@ -659,14 +674,16 @@ function BoundDevice({ ownerEmail, other }: { ownerEmail: string; other: boolean
         >
           {other ? t('account.signInAs', { email: ownerEmail }) : t('account.signIn')}
         </Button>
-        <Button
-          variant="outline"
-          className="text-destructive hover:text-destructive"
-          disabled={busy}
-          onClick={() => setUnbind(true)}
-        >
-          {t('account.unbind')}
-        </Button>
+        {gift ? null : (
+          <Button
+            variant="outline"
+            className="text-destructive hover:text-destructive"
+            disabled={busy}
+            onClick={() => setUnbind(true)}
+          >
+            {t('account.unbind')}
+          </Button>
+        )}
       </div>
       <ErrorText>{error}</ErrorText>
       <LeaveDialog
@@ -752,6 +769,15 @@ function Ready() {
 }
 
 export function AccountSection() {
+  return (
+    <>
+      <PendingGifts />
+      <AccountFlow />
+    </>
+  )
+}
+
+export function AccountFlow({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
   const phase = useAccount((s) => s.phase)
   const ownerEmail = useAccount((s) => s.ownerEmail)
@@ -761,9 +787,13 @@ export function AccountSection() {
     case 'loading':
       return <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
     case 'signed-out':
-      return ownerEmail ? <BoundDevice ownerEmail={ownerEmail} other={false} /> : <SignIn />
+      return ownerEmail ? (
+        <BoundDevice gift={gift} ownerEmail={ownerEmail} other={false} />
+      ) : (
+        <SignIn gift={gift} />
+      )
     case 'code-sent':
-      return <EnterCode />
+      return <EnterCode gift={gift} />
     case 'new-account':
       return <NewPhrase />
     case 'confirm-phrase':
@@ -771,8 +801,8 @@ export function AccountSection() {
     case 'needs-phrase':
       return <Unlock />
     case 'wrong-account':
-      return <BoundDevice ownerEmail={ownerEmail} other />
+      return <BoundDevice gift={gift} ownerEmail={ownerEmail} other />
     case 'ready':
-      return <Ready />
+      return gift ? null : <Ready />
   }
 }

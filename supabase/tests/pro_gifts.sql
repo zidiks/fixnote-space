@@ -20,9 +20,12 @@ begin
     values(payer,payer||'@example.org',now()),(friend_id,friend_id||'@example.org',now());
   insert into public.user_keys(user_id,public_key,key_check)
     values(payer,repeat('a',44),'test'),(friend_id,repeat('b',44),'test');
-  insert into public.pro_gifts(recipient_email,message,months)
-    values(payer||'@example.org','private',6) returning id into gift;
-  assert not (public.pro_gift(gift) ? 'message');
+  insert into public.pro_gifts(recipient_email,message,months,expires_at)
+    values(payer||'@example.org','private',6,now()+interval '1 day') returning id into gift;
+  info := public.pro_gift(gift);
+  assert info->>'state'='login' and (info->>'expires_at')::timestamptz=now()+interval '1 day';
+  assert not (info ?| array['message','signature','recipient_email']);
+  assert not exists(select from public.pro_gift_claims where gift_id=gift);
   perform set_config('request.jwt.claim.sub',friend_id::text,true);
   assert public.pro_gift(gift,true,friend_id)->>'state'='wrong';
   perform set_config('request.jwt.claim.sub',payer::text,true);
@@ -36,7 +39,7 @@ begin
   assert public.pro_gift(gift,true,payer)->>'state'='claimed';
   assert not exists(select from public.plan_events where user_id=payer and kind in ('paid','renewed'));
   info := public.my_pro_invite();
-  assert info->>'months'='1' and info->>'show'='true';
+  assert info->>'days'='14' and info->>'show'='true';
   assert not exists(select from public.pro_gifts where inviter_id=payer);
   first_link := split_part(public.my_pro_invite('issue')->>'single_use_link','=',2)::uuid;
   spare := split_part(public.my_pro_invite('issue')->>'single_use_link','=',2)::uuid;
@@ -49,17 +52,28 @@ begin
   update public.pro_invite_prompts set dismissed_at=now()-interval '8 days' where owner_id=auth.uid();
   assert public.my_pro_invite()->>'show'='false';
   update public.subscriptions set prepaid_until=now()+interval '1 month' where user_id=payer;
+  assert public.my_pro_invite()->>'months'='1';
+  update public.subscriptions set founding_member=true where user_id=payer;
+  assert public.my_pro_invite()->>'months'='3';
+  update public.subscriptions set founding_member=false where user_id=payer;
+  insert into public.card_orders(user_id,plan,amount,status,period_start,period_end)
+    values(payer,'year',60,'paid',now(),now()+interval '1 year');
   info := public.my_pro_invite('issue');
   upgraded := split_part(info->>'single_use_link','=',2)::uuid;
   assert info->>'months'='3' and upgraded<>first_link;
   insert into public.pro_gifts(max_uses) values(null) returning id into gift;
   assert public.pro_gift(gift,true,payer)->>'state'='paid';
   perform set_config('request.jwt.claim.sub',friend_id::text,true);
-  assert public.pro_gift(first_link)->>'months'='1';
-  assert (public.pro_gift(first_link,true,friend_id)->>'until')::timestamptz=now()+interval '1 month';
+  assert public.pro_gift(first_link)->>'days'='14';
+  assert (public.pro_gift(first_link,true,friend_id)->>'until')::timestamptz=now()+interval '14 days';
   assert public.pro_gift(upgraded,true,friend_id)->>'state'='used';
-  assert public.my_pro_invite()->>'months'='1';
+  assert public.my_pro_invite()->>'days'='14';
   assert public.my_pro_invite('share')->>'show'='false';
+  update public.subscriptions set prepaid_until=now()+interval '1 month' where user_id=friend_id;
+  assert public.referral_months_this_year(payer)=1;
+  update public.subscriptions set prepaid_until=now()+interval '2 months' where user_id=friend_id;
+  assert public.referral_months_this_year(payer)=1;
+  assert (select bonus_until=finish+interval '1 month' from public.subscriptions where user_id=payer);
   for i in 2..11 loop
     next_id := gen_random_uuid();
     insert into auth.users(id,email,email_confirmed_at) values(next_id,next_id||'@example.org',now());
@@ -77,12 +91,25 @@ begin
     if i<=10 then
       if i=10 then assert upgraded is null; upgraded:=spare; end if;
       assert (info->>'until')::timestamptz=now()+interval '3 months';
+      update public.subscriptions set status='active',provider='suby',suby_plan='year',
+        current_period_end=now()+interval '1 year' where user_id=next_id;
+      assert public.my_pro_invite()->>'months'='3';
+      assert public.referral_months_this_year(payer)=least(3,i);
     else
       assert upgraded is null;
       assert public.pro_gift(spare,true,next_id)->>'state'='unavailable';
       assert public.pro_gift(first_link)->>'state'='unavailable';
     end if;
   end loop;
+  assert (select count(*)=1 from public.plan_events where user_id=payer and kind in ('paid','renewed'));
+  perform set_config('request.jwt.claim.sub',payer::text,true);
+  assert public.my_pro_invite()->>'earned'='3';
+  update public.subscriptions set prepaid_until=now()+interval '1 year' where user_id=payer;
+  assert (select bonus_start=prepaid_until and bonus_until>bonus_start from public.subscriptions where user_id=payer);
+  update public.subscriptions set status='canceled',current_period_end=now(),prepaid_until=now() where user_id=payer;
+  assert public.my_plan()->>'status'='bonus';
+  assert public.plan_of(payer)='pro';
+  perform set_config('request.jwt.claim.sub',next_id::text,true);
   update public.pro_gifts set revoked=true where id=gift;
   assert public.pro_gift(gift,true,next_id)->>'state'='unavailable';
   update public.pro_gifts set revoked=false,expires_at=now()-interval '1 day' where id=gift;

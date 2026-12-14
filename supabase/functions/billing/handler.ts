@@ -93,6 +93,7 @@ export function envFromDeno(): BillingEnv {
 
 /** The account's Suby ids, from `subscriptions` (written by suby-webhook). */
 export interface BillingAccounts {
+  backfillPlan?(userId: string, subscriptionId: string, plan: Plan): Promise<void>
   of(userId: string): Promise<{ subscriptionId: string | null; customerId: string | null } | null>
   /** After a cancellation: Pro until the end of the paid period (the webhook says the same). */
   canceled(userId: string, periodEnd: string | null): Promise<void>
@@ -248,8 +249,14 @@ async function manage(
     productId === env.products.year ? 'year' : productId === env.products.month ? 'month' : null
 
   switch (action) {
-    case 'overview':
+    case 'overview': {
+      const current = live?.subscription
+      const verified = current?.productId ? planOf(current.productId) : null
+      if (current?.status === 'ACTIVE' && verified && current.id === subscriptionId) {
+        await ctx.accounts.backfillPlan?.(ctx.user, current.id, verified)
+      }
       return json(await overview(ctx, live, customerId, planOf))
+    }
     case 'receipt': {
       const id = typeof body.paymentId === 'string' ? body.paymentId : ''
       const payment = id ? await suby.payment(id) : null

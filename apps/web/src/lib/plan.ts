@@ -10,9 +10,10 @@ import { create } from 'zustand'
 export interface PlanInfo {
   plan: 'free' | 'pro'
   /** 'prepaid': paid by card (ListoPays) until `prepaidUntil`, nothing renews by itself. */
-  status: 'trialing' | 'active' | 'past_due' | 'canceled' | 'prepaid' | 'free'
+  status: 'bonus' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'prepaid' | 'free'
   /** Only a label ("Beta"): plans work the same either way. */
   beta: boolean
+  bonusUntil?: number | null
   trialEndsAt: number | null
   periodEnd: number | null
   /** End of the time paid by card (a prepaid month or year), also once it is over. */
@@ -121,6 +122,7 @@ export function toPlanInfo(raw: Record<string, unknown>): PlanInfo {
     status: (raw.status as PlanInfo['status']) ?? 'free',
     beta: raw.beta === true,
     trialEndsAt: time(raw.trial_ends_at),
+    bonusUntil: time(raw.bonus_until),
     periodEnd: time(raw.current_period_end),
     prepaidUntil: time(raw.prepaid_until),
     paidBefore: raw.paid_before === true,

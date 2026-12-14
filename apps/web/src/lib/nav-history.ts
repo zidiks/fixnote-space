@@ -43,6 +43,8 @@ export interface NavEnv {
   removeEventListener(type: 'popstate', fn: (e: { state: unknown }) => void): void
   /** Closes the topmost dialog or menu that has no entry of its own; false when there is none. */
   closeStray: () => boolean
+  /** Open an incoming same-page link before treating its empty entry as an older page. */
+  takeLink?: () => boolean
 }
 
 const isEntry = (s: unknown): s is Entry =>
@@ -73,7 +75,9 @@ export function startNavHistory(env: NavEnv): () => void {
   const push = (entry: Omit<Entry, 'fx' | 'i' | 'n'>) => {
     const i = current.i + 1
     current = { ...entry, fx, i, n: n0 + i }
-    history.pushState(current, '')
+    // A same-page URL with a new fragment already pushed an entry for its overlay.
+    if (entry.layer && history.state === null) history.replaceState(current, '')
+    else history.pushState(current, '')
   }
 
   const unsubscribe = useUi.subscribe((s, prev) => {
@@ -99,6 +103,7 @@ export function startNavHistory(env: NavEnv): () => void {
 
   const onPop = (e: { state: unknown }) => {
     const st = e.state
+    if (st === null && env.takeLink?.()) return
     if (!isEntry(st) || st.fx !== fx) {
       // An entry of an earlier load (before a reload): back leaves the app, forward returns.
       const n = isEntry(st) ? st.n : -1
@@ -220,7 +225,7 @@ export function closeStrayOverlay(): boolean {
 }
 
 /** Follows the window's history (web only). */
-export function useNavHistory(enabled: boolean) {
+export function useNavHistory(enabled: boolean, takeLink?: () => boolean) {
   useEffect(() => {
     if (!enabled) return
     return startNavHistory({
@@ -228,6 +233,7 @@ export function useNavHistory(enabled: boolean) {
       addEventListener: (type, fn) => window.addEventListener(type, fn),
       removeEventListener: (type, fn) => window.removeEventListener(type, fn),
       closeStray: closeStrayOverlay,
+      takeLink,
     })
-  }, [enabled])
+  }, [enabled, takeLink])
 }

@@ -55,10 +55,11 @@ let h: FakeHistory
 let stop: () => void
 let stray = 0
 
-function start(entries?: unknown[]) {
+function start(entries?: unknown[], takeLink?: () => boolean) {
   h = new FakeHistory(entries)
   stop = startNavHistory({
     history: h,
+    takeLink,
     addEventListener: (_, fn) => h.listeners.add(fn),
     removeEventListener: (_, fn) => h.listeners.delete(fn),
     closeStray: () => {
@@ -76,6 +77,27 @@ beforeEach(() => {
 afterEach(() => stop())
 
 describe('browser history', () => {
+  it('uses the fragment entry for an incoming gift and closes it with one back', async () => {
+    let opened = false
+    start([null], () => {
+      opened = true
+      return true
+    })
+    h.pushState(null)
+    for (const fn of h.listeners) fn({ state: h.state })
+    expect(opened).toBe(true)
+    openLayer(() => {
+      opened = false
+    })
+    await settle()
+    expect(opened).toBe(true)
+    expect(h.entries).toHaveLength(2)
+    h.back()
+    await settle()
+    expect(opened).toBe(false)
+    expect(h.left).toBe(false)
+  })
+
   it('back and forward in the browser move through the app', async () => {
     start()
     useUi.getState().navigate(note('a'))

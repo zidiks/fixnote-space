@@ -49,32 +49,34 @@ export function ProCard() {
     new Date(ms).toLocaleDateString(i18n.resolvedLanguage, { day: 'numeric', month: 'long' })
   const card: { kind: CardKind; title: string; body: string } | null = signedOut
     ? { kind: 'offer', title: t('plan.cardTitle'), body: t('plan.cardBody') }
-    : info?.status === 'trialing' && info.trialEndsAt && info.trialEndsAt - now < 2 * DAY
-      ? {
-          kind: 'ending',
-          title: t('plan.cardTrialEnds', { date: date(info.trialEndsAt) }),
-          body: t('plan.cardKeepPro'),
-        }
-      : // Paid by card: nothing renews, so 3 days before the end a reminder to extend.
-        info?.status === 'prepaid' && info.prepaidUntil && info.prepaidUntil - now < 3 * DAY
+    : (info?.bonusUntil ?? 0) > now
+      ? null
+      : info?.status === 'trialing' && info.trialEndsAt && info.trialEndsAt - now < 2 * DAY
         ? {
-            kind: 'renew',
-            title: t('plan.cardTrialEnds', { date: date(info.prepaidUntil) }),
-            body: t('plan.cardExtend'),
+            kind: 'ending',
+            title: t('plan.cardTrialEnds', { date: date(info.trialEndsAt) }),
+            body: t('plan.cardKeepPro'),
           }
-        : info?.plan === 'free' && info.filesDeleteAt && info.filesDeleteAt - now < 30 * DAY
+        : // Paid by card: nothing renews, so 3 days before the end a reminder to extend.
+          info?.status === 'prepaid' && info.prepaidUntil && info.prepaidUntil - now < 3 * DAY
           ? {
-              kind: 'files',
-              title: t('plan.cardTitle'),
-              body: t('plan.cardFiles', { date: date(info.filesDeleteAt) }),
+              kind: 'renew',
+              title: t('plan.cardTrialEnds', { date: date(info.prepaidUntil) }),
+              body: t('plan.cardExtend'),
             }
-          : info?.plan === 'free'
+          : info?.plan === 'free' && info.filesDeleteAt && info.filesDeleteAt - now < 30 * DAY
             ? {
-                kind: 'offer',
+                kind: 'files',
                 title: t('plan.cardTitle'),
-                body: info.trialAvailable ? t('plan.cardBody') : t('plan.cardBodyFree'),
+                body: t('plan.cardFiles', { date: date(info.filesDeleteAt) }),
               }
-            : null
+            : info?.plan === 'free'
+              ? {
+                  kind: 'offer',
+                  title: t('plan.cardTitle'),
+                  body: info.trialAvailable ? t('plan.cardBody') : t('plan.cardBodyFree'),
+                }
+              : null
   // Nothing while the app starts: the account and this device's settings are not known yet.
   if (phase === 'loading' || !settingsLoaded) return null
   if (!card) return <GiftPromo />

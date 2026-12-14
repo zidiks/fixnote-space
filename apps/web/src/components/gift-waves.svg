@@ -1,34 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 360" preserveAspectRatio="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 112" preserveAspectRatio="none">
   <title>Fixnote gift waves</title>
-  <defs>
-    <linearGradient id="sky" x2=".8" y2="1">
-      <stop stop-color="#ff9957"/>
-      <stop offset=".48" stop-color="#ec6100"/>
-      <stop offset="1" stop-color="#ff9062"/>
-    </linearGradient>
-    <linearGradient id="fold" x1=".2" y1=".24" x2=".7" y2=".8">
-      <stop stop-color="#ffb994"/>
-      <stop offset=".54" stop-color="#fff0cf"/>
-      <stop offset=".66" stop-color="#ffae49"/>
-      <stop offset="1" stop-color="#ffdcaa"/>
-    </linearGradient>
-    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="38"/>
-    </filter>
-    <filter id="silk" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="9"/>
-    </filter>
-  </defs>
-  <path fill="url(#sky)" d="M0 0h800v360H0z"/>
-  <g filter="url(#soft)">
-    <path fill="#ffe1bd" d="M-90-40Q190 15 300 425H-90Z"/>
-    <path fill="#ff9840" d="M-80 60Q140 140 270 420H-80Z"/>
-    <path fill="#ffcf71" d="M-50 355Q100 30 180 400H-50Z"/>
-    <path fill="#ffbc91" d="M240 420C540 360 550 150 870 110V420Z"/>
-  </g>
-  <g filter="url(#silk)">
-    <path fill="url(#fold)" d="M285 405C545 363 626 105 850 165V410Z"/>
-    <path fill="#fff1d2" opacity=".55" d="M375 391Q610 176 725 172Q613 194 418 385Z"/>
-  </g>
-  <path filter="url(#soft)" fill="#ff935c" d="M605 390Q810 240 865 210V425Z"/>
+  <path fill="#ffc59e" d="M102 112C220 112 239 0 355 0H480V112Z"/>
+  <path fill="#ff9859" d="M192 112C310 112 329 0 445 0H480V112Z"/>
+  <path fill="#ec6100" d="M282 112C378 112 412 39 480 11V112Z"/>
+  <path fill="#bc4904" d="M372 112C417 112 450 95 480 75V112Z"/>
 </svg>

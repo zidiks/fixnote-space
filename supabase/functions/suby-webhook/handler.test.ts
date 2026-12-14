@@ -250,3 +250,16 @@ Deno.test('subscription.updated cannot reactivate or extend a refunded/disputed 
   )
   assertEquals(rows.get('user-ann')?.status, 'active')
 })
+
+Deno.test('the verified paid product determines the invite term, never a trial', async () => {
+  const products = { month: 'pro_month', year: 'pro_year' }
+  const { deps, rows, subscription } = setup({ productId: products.year }, { products })
+  await deliver(paid, deps)
+  assertEquals(rows.get('user-ann')?.paidPlan, 'year')
+  subscription.productId = products.month
+  await deliver({ ...paid, id: 'monthly' }, deps)
+  assertEquals(rows.get('user-ann')?.paidPlan, 'month')
+  subscription.status = 'TRIALING'
+  await deliver({ ...paid, id: 'trial' }, deps)
+  assertEquals(rows.get('user-ann')?.paidPlan, null)
+})

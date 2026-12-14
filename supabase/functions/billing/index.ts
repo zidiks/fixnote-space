@@ -36,6 +36,17 @@ const accounts: BillingAccounts = {
         }
       : null
   },
+  async backfillPlan(userId, subscriptionId, plan) {
+    // Older rows lack the product. Never overwrite newer webhook data.
+    const { error } = await db
+      .from('subscriptions')
+      .update({ suby_plan: plan })
+      .eq('user_id', userId)
+      .eq('provider', 'suby')
+      .eq('provider_subscription_id', subscriptionId)
+      .is('suby_plan', null)
+    if (error) console.warn('Could not backfill Suby plan', error.code)
+  },
   async canceled(userId, periodEnd) {
     const { error } = await db
       .from('subscriptions')

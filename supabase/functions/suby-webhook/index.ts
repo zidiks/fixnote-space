@@ -60,6 +60,7 @@ const store: BillingStore = {
         status: row.status,
         current_period_end: row.currentPeriodEnd,
         provider: 'suby',
+        suby_plan: row.paidPlan ?? null,
         provider_customer_id: row.customerId,
         provider_subscription_id: row.subscriptionId,
         ...(row.trialEndsAt ? { trial_ends_at: row.trialEndsAt } : {}),
@@ -73,10 +74,11 @@ const store: BillingStore = {
 
 const key = Deno.env.get('SUBY_API_KEY')
 const secret = Deno.env.get('SUBY_WEBHOOK_SECRET')
-const allowedProducts = [
-  Deno.env.get('SUBY_PRODUCT_MONTH')?.trim(),
-  Deno.env.get('SUBY_PRODUCT_YEAR')?.trim(),
-].filter((id): id is string => Boolean(id))
+const products = {
+  month: Deno.env.get('SUBY_PRODUCT_MONTH')?.trim(),
+  year: Deno.env.get('SUBY_PRODUCT_YEAR')?.trim(),
+}
+const allowedProducts = Object.values(products).filter((id): id is string => Boolean(id))
 Deno.serve((req) =>
-  handle(req, { secret, suby: key ? subyApi(key) : null, store, allowedProducts }),
+  handle(req, { secret, suby: key ? subyApi(key) : null, store, allowedProducts, products }),
 )

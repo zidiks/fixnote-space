@@ -1,22 +1,42 @@
 import { useTranslation } from '@fixnote/i18n'
 import { Button } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Gift, Share2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Check, Copy, Gift, X } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
 import { useUi } from '../app/store'
-import { sharedContext, useAccount } from '../lib/account/account'
+import { billingApi, sharedContext, useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
-import { forgetGift, useGift } from '../lib/gifts'
+import { forgetGift, receiveGift, useGift } from '../lib/gifts'
 import { usePlan } from '../lib/plan'
 import { supabase } from '../lib/supabase'
 import { GiftArt } from './GiftArt'
 
-type Invite = { single_use_link: string | null; remaining: number; months: 1 | 3; show: boolean }
+type Invite = {
+  single_use_link: string | null
+  remaining: number
+  months: 1 | 3 | null
+  days: 14 | null
+  earned: number
+  show: boolean
+}
+
+function giftTerm(data: Invite) {
+  return data.days === 14 ? 'gift.fortnight' : data.months === 1 ? 'gift.one' : 'gift.three'
+}
 
 async function invite(action: 'read' | 'dismiss' | 'issue' | 'share'): Promise<Invite | null> {
   if (!supabase || useLlm.getState().localOnly) return null
   const { data, error } = await supabase.rpc('my_pro_invite', { p_action: action })
   if (error) throw error
+  if (data?.needs_plan) {
+    if (action !== 'read') return null
+    const api = billingApi()
+    if (!api) return null
+    await api.overview()
+    const refreshed = await supabase.rpc('my_pro_invite', { p_action: action })
+    if (refreshed.error) throw refreshed.error
+    return refreshed.data?.needs_plan ? null : refreshed.data
+  }
   return data
 }
 
@@ -64,7 +84,7 @@ export function GiftPromo() {
       <GiftArt variant="sidebar" />
       <button
         type="button"
-        className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-card/90 hover:bg-card"
+        className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-[6px] bg-card/80 hover:bg-card"
         aria-label={t('window.close')}
         onClick={() => void mark('dismiss')}
       >
@@ -73,7 +93,7 @@ export function GiftPromo() {
       <div className="space-y-2 p-3">
         <p className="text-sm font-semibold">{t('gift.invite')}</p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {t(data.months === 1 ? 'gift.one' : 'gift.three')}
+          {t(data.earned >= 3 ? 'gift.shareOnly' : 'gift.together')}
         </p>
         <Button
           variant="outline"
@@ -88,49 +108,12 @@ export function GiftPromo() {
   )
 }
 
-export function GiftInvites() {
+export function PendingGifts() {
   const { t } = useTranslation()
-  const { data, mark, issue } = useInvitation()
   const pending = useGift((s) => s.pending)
-  const [result, setResult] = useState<'copy' | 'error' | 'busy' | null>(null)
-  const [fallback, setFallback] = useState<string | null>(null)
-  useEffect(() => {
-    if (result !== 'copy') return
-    const timer = setTimeout(() => setResult(null), 1800)
-    return () => clearTimeout(timer)
-  }, [result])
-  async function send(native: boolean) {
-    if (!data || result === 'busy') return
-    setResult('busy')
-    setFallback(null)
-    const issued = issue().catch(() => null)
-    try {
-      // WebKit requires the clipboard operation to start inside the click.
-      if (!native && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-        const text = issued.then((link) => {
-          if (!link) throw new Error('invite_unavailable')
-          return new Blob([link], { type: 'text/plain' })
-        })
-        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })])
-      } else {
-        const link = await issued
-        if (!link) throw new Error('invite_unavailable')
-        if (native) await navigator.share({ title: 'Fixnote Pro', url: link })
-        else await navigator.clipboard.writeText(link)
-      }
-      setResult(native ? null : 'copy')
-      void mark('share')
-    } catch (e) {
-      if (e instanceof Error && e.name === 'AbortError') {
-        setResult(null)
-        return
-      }
-      setFallback(await issued)
-      setResult('error')
-    }
-  }
+  if (!pending.length) return null
   return (
-    <>
+    <div className="mb-4 space-y-2">
       {pending.map((id, i) => (
         <div key={id} className="flex items-center gap-2 rounded-xl border p-3">
           <Gift className="size-5 text-brand" />
@@ -139,7 +122,7 @@ export function GiftInvites() {
             className="flex-1 text-left text-sm font-medium hover:underline"
             onClick={() => {
               useUi.getState().openSettings(null)
-              useGift.setState({ active: id })
+              receiveGift(`#gift=${id}`)
             }}
           >
             {t('gift.open')} {pending.length > 1 ? i + 1 : ''}
@@ -154,53 +137,112 @@ export function GiftInvites() {
           </Button>
         </div>
       ))}
+    </div>
+  )
+}
+
+export function GiftInvites() {
+  const { t } = useTranslation()
+  const { data, mark, issue } = useInvitation()
+  const [result, setResult] = useState<'copy' | 'error' | 'busy' | null>(null)
+  const detailsId = useId()
+  const [expanded, setExpanded] = useState(false)
+  const [fallback, setFallback] = useState<string | null>(null)
+  useEffect(() => {
+    if (result !== 'copy') return
+    const timer = setTimeout(() => setResult(null), 1800)
+    return () => clearTimeout(timer)
+  }, [result])
+  async function copyInvite() {
+    if (!data || result === 'busy') return
+    setResult('busy')
+    setFallback(null)
+    const issued = issue().catch(() => null)
+    try {
+      // WebKit requires the clipboard operation to start inside the click.
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const text = issued.then((link) => {
+          if (!link) throw new Error('invite_unavailable')
+          return new Blob([link], { type: 'text/plain' })
+        })
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })])
+      } else {
+        const link = await issued
+        if (!link) throw new Error('invite_unavailable')
+        await navigator.clipboard.writeText(link)
+      }
+      setResult('copy')
+      void mark('share')
+    } catch {
+      setFallback(await issued)
+      setResult('error')
+    }
+  }
+  return (
+    <>
       {data ? (
         <section className="flex flex-col overflow-hidden rounded-xl border bg-card sm:flex-row">
           <GiftArt variant="account" />
           <div className="min-w-0 flex-1 space-y-3 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-1">
               <h3 className="font-medium">{t('gift.invite')}</h3>
-              <span className="rounded-full bg-muted px-2 py-1 text-xs tabular-nums">
-                {t('gift.left', { n: data.remaining })}
-              </span>
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  !data.remaining
+                    ? 'gift.full'
+                    : data.earned >= 3
+                      ? 'gift.shareOnly'
+                      : 'gift.together',
+                )}
+              </p>
             </div>
-            <p className="text-sm text-muted-foreground">
-              {data.remaining ? t(data.months === 1 ? 'gift.one' : 'gift.three') : t('gift.full')}
-            </p>
-            {data.remaining > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={result === 'busy'} onClick={() => void send(false)}>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {data.remaining > 0 ? (
+                <Button size="sm" disabled={result === 'busy'} onClick={() => void copyInvite()}>
                   {result === 'copy' ? <Check /> : <Copy />}
                   {t(result === 'copy' ? 'gift.copied' : 'gift.copy')}
                 </Button>
-                {typeof navigator.share === 'function' ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={result === 'busy'}
-                    onClick={() => void send(true)}
-                  >
-                    <Share2 />
-                    {t('gift.send')}
-                  </Button>
-                ) : null}
-                {result === 'error' && !fallback ? (
-                  <p role="alert" className="w-full text-sm text-destructive">
-                    {t('gift.issueError')}
-                  </p>
-                ) : null}
-                {fallback ? (
-                  <input
-                    aria-label={t('gift.copy')}
-                    readOnly
-                    value={fallback}
-                    onCopy={() => void mark('share')}
-                    onFocus={(e) => e.target.select()}
-                    className="w-full rounded-md border p-2 text-sm"
-                  />
-                ) : null}
-              </div>
-            ) : null}
+              ) : null}
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={detailsId}
+                onClick={() => setExpanded((value) => !value)}
+                className="h-8 cursor-pointer rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {t('gift.how')}
+              </button>
+              {result === 'error' && !fallback ? (
+                <p role="alert" className="w-full text-sm text-destructive">
+                  {t('gift.issueError')}
+                </p>
+              ) : null}
+              {fallback ? (
+                <input
+                  aria-label={t('gift.copy')}
+                  readOnly
+                  value={fallback}
+                  onCopy={() => void mark('share')}
+                  onFocus={(e) => e.target.select()}
+                  className="w-full rounded-md border p-2 text-sm"
+                />
+              ) : null}
+            </div>
+            <div
+              id={detailsId}
+              hidden={!expanded}
+              className="space-y-1.5 text-xs leading-relaxed text-muted-foreground"
+            >
+              {data.remaining > 0 ? (
+                <p>
+                  {t(giftTerm(data))} {t('gift.newLink')}
+                </p>
+              ) : null}
+              <p>{t(data.earned >= 3 ? 'gift.cap' : 'gift.thanks')}</p>
+              <p className="tabular-nums">
+                {t('gift.left', { n: data.remaining })} · {t('gift.earned', { n: data.earned })}
+              </p>
+            </div>
           </div>
         </section>
       ) : null}

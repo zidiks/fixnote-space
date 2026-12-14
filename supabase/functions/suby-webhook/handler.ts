@@ -12,6 +12,7 @@ import type { Suby, SubySubscription } from '../_shared/suby.ts'
 export type PlanStatus = 'trialing' | 'active' | 'past_due' | 'canceled'
 
 export interface SubscriptionRow {
+  paidPlan?: 'month' | 'year' | null
   status: PlanStatus
   currentPeriodEnd: string | null
   /** Set while the subscription is in its free trial (the card is on file, not charged yet). */
@@ -43,6 +44,7 @@ export interface WebhookDeps {
   store: BillingStore
   /** Allowed Fixnote Pro Suby product IDs; when non-empty, other products are ignored. */
   allowedProducts?: string[]
+  products?: { month?: string; year?: string }
   now?: () => number
 }
 
@@ -201,7 +203,23 @@ export async function handle(req: Request, deps: WebhookDeps): Promise<Response>
         }
       }
     }
-    if (!skipSave) await deps.store.save(user, { ...plan, customerId, subscriptionId })
+    if (!skipSave) {
+      // Only trust the verified subscription, never checkout metadata or a pending plan switch.
+      const paidPlan =
+        sub.status !== 'ACTIVE' || !sub.productId
+          ? null
+          : sub.productId === deps.products?.year
+            ? 'year'
+            : sub.productId === deps.products?.month
+              ? 'month'
+              : null
+      await deps.store.save(user, {
+        ...plan,
+        customerId,
+        subscriptionId,
+        ...(deps.products ? { paidPlan } : {}),
+      })
+    }
   }
   await deps.store.markSeen(id, type)
   return new Response('ok')

@@ -1,0 +1,126 @@
+.gift-scene[data-state] {
+  inset: 0;
+  translate: none;
+  transform: none;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  isolation: isolate;
+  overscroll-behavior: contain;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  background: color-mix(in oklch, var(--color-brand) 12%, var(--color-card));
+  box-shadow: none;
+  animation: none;
+}
+
+.gift-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--color-sidebar);
+}
+
+.gift-toolbar {
+  position: absolute;
+  inset: max(env(safe-area-inset-top), 14px) clamp(16px, 3vw, 32px) auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+html[data-mac-vibrancy="true"] .gift-toolbar {
+  top: 4px;
+  left: 0;
+  right: 4px;
+}
+
+.gift-center {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: calc(68px + env(safe-area-inset-top)) 16px calc(68px + env(safe-area-inset-bottom));
+}
+
+.gift-paper {
+  width: min(100%, 464px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gift-account .flex {
+  flex-wrap: wrap;
+}
+
+@media (width < 40rem) {
+  .gift-account input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 460px) {
+  .gift-account ol[aria-label="recovery phrase"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* One pass, like drawing on paper. No motion is required to use the form. */
+@media (prefers-reduced-motion: no-preference) {
+  .gift-wait {
+    animation: gift-entry 150ms 350ms backwards;
+  }
+  .gift-scene[data-intro="true"] .gift-backdrop {
+    animation: gift-sheet 420ms ease-out both;
+  }
+  .gift-paper[data-reveal="true"] {
+    animation: gift-entry 300ms 110ms ease-out both;
+    .gift-folds {
+      animation: gift-unfold 490ms 120ms var(--ease-apple) both;
+    }
+    .gift-outline,
+    .gift-bow {
+      stroke-dasharray: 1;
+      animation: gift-draw 320ms 220ms ease-out both;
+    }
+    .gift-bow {
+      animation-delay: 400ms;
+      animation-duration: 380ms;
+    }
+  }
+}
+
+@keyframes gift-sheet {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes gift-entry {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes gift-unfold {
+  from {
+    transform: translateX(80%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes gift-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}

@@ -301,7 +301,7 @@ function AppShell() {
     void initShortcuts(kvStore(driver))
   }, [driver])
 
-  useNavHistory(platform.kind === 'web')
+  useNavHistory(platform.kind === 'web', takeGift)
   useVisualViewport(platform.kind === 'web')
   // On a phone, back closes the panels that open over the content.
   useBackLayer(sidebarDrawer && drawerOpen, () => useUi.setState({ drawerOpen: false }))

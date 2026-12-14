@@ -22,7 +22,11 @@ begin
   assert (select count(*)=2 from public.pro_gift_campaign_status where campaign='test-personal');
   assert (select count(*)=1 from public.pro_gift_mail_merge where campaign='test-personal');
   assert (select email=mail and position(link in body)>0 and position('secret letter' in body)=0
-      and position('UTC' in body)>0 from public.pro_gift_mail_merge where campaign='test-personal');
+      and position('UTC' in body)>0 and position('С любовью, команда Fixnote' in body) between 1 and position(link in body)
+      and position('href="'||link||'"' in html_body)>0 and position('secret letter' in html_body)=0
+      and position('С любовью, команда <img src="https://fixnote.space/fixnote-wordmark.png" alt="Fixnote"' in html_body) between 1 and position(link in html_body)
+      and position('UTC' in html_body)>0 and regexp_count(html_body,'<img')=1
+      and position(mail in html_body)=0 from public.pro_gift_mail_merge where campaign='test-personal');
   select id into first_id from public.pro_gifts where campaign='test-personal' and recipient_email=mail;
   assert public.pro_gift(first_id)->>'message'='secret letter';
   assert public.pro_gift(first_id,true,u)->>'state'='success';
@@ -39,7 +43,9 @@ begin
   assert (select count(*)=3 from public.pro_gift_mail_merge where campaign='test-codes');
   assert (select remaining=25 from public.pro_gift_campaign_status where campaign='test-shared');
   assert (select max_uses is null from public.pro_gift_campaign_status where campaign='test-open');
-  assert (select subject like '%6 months%' from public.pro_gift_mail_merge where campaign='test-shared');
+  assert (select bool_and(position('Con cariño, el equipo de <img' in html_body)>0 and
+    position(link in body)>0 and position('UTC' in html_body)=0) from public.pro_gift_mail_merge where campaign='test-codes');
+  assert (select position('With love, the <img' in html_body)>0 and subject like '%6 months%' from public.pro_gift_mail_merge where campaign='test-shared');
   select id into first_id from public.pro_gifts where campaign='test-codes' limit 1;
   select id into second_id from public.pro_gifts where campaign='test-codes' and id<>first_id limit 1;
   assert public.pro_gift(first_id,true,u)->>'state'='success';

@@ -164,17 +164,19 @@ export function PlanSection() {
   }
 
   const status =
-    info.status === 'trialing'
-      ? t('plan.statusTrial', { date: date(info.trialEndsAt) })
-      : info.status === 'canceled'
-        ? t('plan.statusCanceled', { date: date(info.periodEnd) })
-        : info.status === 'past_due'
-          ? t('plan.statusPastDue')
-          : info.status === 'active'
-            ? t('plan.statusActive', { date: date(info.periodEnd) })
-            : info.status === 'prepaid'
-              ? t('plan.statusPrepaid', { date: date(info.prepaidUntil) })
-              : t('plan.statusFree')
+    info.status === 'bonus'
+      ? t('gift.bonusActive', { date: date(info.bonusUntil ?? null) })
+      : info.status === 'trialing'
+        ? t('plan.statusTrial', { date: date(info.trialEndsAt) })
+        : info.status === 'canceled'
+          ? t('plan.statusCanceled', { date: date(info.periodEnd) })
+          : info.status === 'past_due'
+            ? t('plan.statusPastDue')
+            : info.status === 'active'
+              ? t('plan.statusActive', { date: date(info.periodEnd) })
+              : info.status === 'prepaid'
+                ? t('plan.statusPrepaid', { date: date(info.prepaidUntil) })
+                : t('plan.statusFree')
   const pro = info.plan === 'pro'
   const sub = overview?.subscription ?? null
   // A subscription that still runs (also one cancelled, until its period ends): no new checkout.
@@ -198,6 +200,9 @@ export function PlanSection() {
         body={sub && live ? null : status}
         beta={info.beta}
       />
+      {info.status !== 'bonus' && (info.bonusUntil ?? 0) > Date.now() ? (
+        <p className="text-sm text-muted-foreground">{t('gift.bonusPending')}</p>
+      ) : null}
       {pro ? (
         <div className="space-y-5">
           <Bar

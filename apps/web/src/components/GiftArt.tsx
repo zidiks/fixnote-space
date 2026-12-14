@@ -1,21 +1,54 @@
-import { Gift } from 'lucide-react'
+import { Check } from 'lucide-react'
 import waves from './gift-waves.svg'
 
 const sizes = {
-  dialog:
-    'h-32 [&>svg]:size-14 motion-safe:[&>svg]:animate-in motion-safe:[&>svg]:slide-in-from-bottom-6 motion-safe:[&>svg]:duration-700',
-  sidebar: 'h-16 [&>svg]:size-8',
-  account: 'h-20 sm:h-auto sm:w-1/5 sm:max-w-36 [&>svg]:size-10',
+  sidebar: 'h-16 px-3 [&>svg]:size-8',
+  account: 'h-20 px-4 sm:h-auto sm:w-1/5 sm:min-w-24 sm:max-w-36 [&>svg]:size-9',
+  letter: 'h-24 px-6 sm:h-28 sm:px-7 [&>svg]:size-12',
 }
 
-export function GiftArt({ variant }: { variant: keyof typeof sizes }) {
+export function GiftArt({
+  variant,
+  accepted = false,
+}: {
+  variant: keyof typeof sizes
+  accepted?: boolean
+}) {
   return (
     <div
       aria-hidden
-      className={`grid shrink-0 place-items-center overflow-hidden bg-brand bg-no-repeat text-white ${sizes[variant]}`}
-      style={{ backgroundImage: `url("${waves}")`, backgroundSize: '100% 100%' }}
+      className={`relative flex shrink-0 items-center overflow-hidden bg-[color-mix(in_oklch,var(--color-brand)_12%,var(--color-card))] ${sizes[variant]}`}
     >
-      <Gift strokeWidth={2.25} />
+      <div
+        className="gift-folds absolute inset-0"
+        style={{ backgroundImage: `url("${waves}")`, backgroundSize: '100% 100%' }}
+      />
+      {accepted ? (
+        <Check className="relative" strokeWidth={1.6} />
+      ) : (
+        <svg
+          className="relative"
+          aria-hidden="true"
+          viewBox="0 0 48 48"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path
+            className="gift-outline"
+            pathLength="1"
+            d="M7 25v15a2 2 0 0 0 2 2h30a2 2 0 0 0 2-2V25"
+          />
+          <path
+            className="gift-bow text-brand"
+            pathLength="1"
+            d="M24 39.5V16C21 8 18 4 14 4a6 6 0 0 0 0 12h10c3-8 6-12 10-12a6 6 0 0 1 0 12H24"
+          />
+          <rect className="gift-outline" pathLength="1" x="4" y="16" width="40" height="9" rx="2" />
+        </svg>
+      )}
     </div>
   )
 }

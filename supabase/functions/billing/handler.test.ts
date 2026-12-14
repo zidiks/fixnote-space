@@ -441,3 +441,16 @@ Deno.test('card payments are in the history, with our own receipt', async () => 
   assertEquals(pdf.includes('tok_1'), true)
   assertEquals((await cardCall({ action: 'receipt', paymentId: id }, card, bob)).status, 404)
 })
+
+Deno.test('overview backfills the verified current product for older subscriptions', async () => {
+  const { suby, accounts } = subyAccount()
+  const saved: string[][] = []
+  const res = await handle(post({ action: 'overview' }), env, suby, {
+    ...accounts,
+    backfillPlan: async (...args) => {
+      saved.push(args)
+    },
+  })
+  assertEquals(res.status, 200)
+  assertEquals(saved, [['user-1', 'sub_1', 'month']])
+})
