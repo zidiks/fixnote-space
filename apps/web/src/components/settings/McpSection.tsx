@@ -39,11 +39,13 @@ export function McpSection() {
   const kv = kvStore(driver)
   const mcp = platform.mcp
   const [connecting, setConnecting] = useState<Client | null>(null)
-  const [added, setAdded] = useState<Client[]>([])
   const info = useQuery({
     queryKey: ['mcp', 'info'],
     queryFn: () => mcp?.info() ?? null,
     enabled: Boolean(mcp),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 15_000,
   }).data
   const access =
     useQuery({
@@ -67,7 +69,7 @@ export function McpSection() {
     setConnecting(client)
     try {
       const path = await mcp.connect(client)
-      setAdded((clients) => [...clients, client])
+      await qc.invalidateQueries({ queryKey: ['mcp', 'info'] })
       toast(t('mcp.connected', { path }))
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
@@ -165,14 +167,14 @@ export function McpSection() {
         ) : (
           <McpApps>
             {CLIENTS.map(([client, name]) => (
-              <McpApp key={client} app={client} name={name} description={t(`mcp.${client}Hint`)}>
-                {added.includes(client) ? (
+              <McpApp key={client} app={client} name={name}>
+                {info?.configured?.includes(client) ? (
                   <span
                     role="status"
                     className="flex items-center gap-1 text-xs text-muted-foreground"
                   >
                     <Check className="size-4 text-brand" />
-                    {t('mcp.added')}
+                    {t('mcp.configured')}
                   </span>
                 ) : mcp ? (
                   <Button
@@ -188,7 +190,7 @@ export function McpSection() {
                 ) : null}
               </McpApp>
             ))}
-            <McpApp app="manual" name={t('mcp.other')} description={t('mcp.manual')}>
+            <McpApp app="manual" name={t('mcp.other')}>
               {mcp ? (
                 <Button
                   aria-label={t('mcp.copy')}

@@ -13,6 +13,7 @@ pub struct McpInfo {
     command: String,
     /// False for the development placeholder (see build.rs).
     built: bool,
+    configured: Vec<&'static str>,
 }
 
 fn server_path() -> Result<PathBuf, String> {
@@ -38,10 +39,66 @@ pub fn mcp_info() -> Result<McpInfo, String> {
     } else {
         path
     };
+    let command = command.to_string_lossy().into_owned();
+    // Never return client config contents (which can include credentials) to the webview.
+    let configured = ["claude", "cursor", "codex"]
+        .into_iter()
+        .filter(|client| {
+            config_path(client)
+                .ok()
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .is_some_and(|text| has_server(client, &text, &command))
+        })
+        .collect();
     Ok(McpInfo {
-        command: command.to_string_lossy().into_owned(),
+        configured,
+        command,
         built,
     })
+}
+
+fn has_server(client: &str, text: &str, command: &str) -> bool {
+    let matches = |value: &str| {
+        if cfg!(windows) {
+            value
+                .replace('/', "\\")
+                .eq_ignore_ascii_case(&command.replace('/', "\\"))
+        } else {
+            value == command
+        }
+    };
+    if client == "codex" {
+        let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else {
+            return false;
+        };
+        return doc
+            .get("mcp_servers")
+            .and_then(|s| s.as_table_like())
+            .is_some_and(|servers| {
+                servers.iter().any(|(_, server)| {
+                    server
+                        .get("command")
+                        .and_then(|c| c.as_str())
+                        .is_some_and(matches)
+                        && server.get("enabled").and_then(|v| v.as_bool()) != Some(false)
+                })
+            });
+    }
+    let Ok(doc) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
+    doc.get("mcpServers")
+        .and_then(Value::as_object)
+        .is_some_and(|servers| {
+            servers.values().any(|server| {
+                server
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(matches)
+                    && server.get("disabled").and_then(Value::as_bool) != Some(true)
+                    && server.get("enabled").and_then(Value::as_bool) != Some(false)
+            })
+        })
 }
 
 fn home() -> Result<PathBuf, String> {
@@ -152,7 +209,35 @@ fn with_fixnote_toml(existing: &str, command: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{with_fixnote, with_fixnote_toml};
+    use super::{has_server, with_fixnote, with_fixnote_toml};
+
+    #[test]
+    fn detects_only_enabled_local_servers() {
+        let cmd = "/app/fixnote-mcp";
+        let toml = with_fixnote_toml("", cmd).unwrap();
+        assert!(has_server("codex", &toml, cmd));
+        assert!(!has_server(
+            "codex",
+            &format!("{toml}enabled = false\n"),
+            cmd
+        ));
+        assert!(!has_server(
+            "codex",
+            "[mcp_servers.fixnote]\nurl='https://example.org'",
+            cmd
+        ));
+        for client in ["cursor", "claude"] {
+            let config = with_fixnote("", cmd).unwrap();
+            assert!(has_server(client, &config, cmd));
+            assert!(!has_server(client, &config, "/other/fixnote-mcp"));
+            assert!(!has_server(
+                client,
+                r#"{"mcpServers":{"fixnote":{"command":"/app/fixnote-mcp","disabled":true}}}"#,
+                cmd
+            ));
+            assert!(!has_server(client, "{", cmd));
+        }
+    }
 
     #[test]
     fn adds_the_server_to_codex_and_keeps_the_rest() {

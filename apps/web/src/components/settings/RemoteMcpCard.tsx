@@ -2,11 +2,11 @@ import { MCP_REMOTE_KEY, remoteLog } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Input, Spinner } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Copy } from 'lucide-react'
+import { Check, ChevronDown, Copy } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
-import { useAccount } from '../../lib/account/account'
+import { sharedContext, useAccount } from '../../lib/account/account'
 import { useLlm } from '../../lib/assistant/llm'
 import { useDb } from '../../lib/db'
 import { kvStore } from '../../lib/kv'
@@ -20,6 +20,7 @@ import {
   useRemoteEnabled,
   useRemoteMcp,
 } from '../../lib/remote-mcp/bridge'
+import { relayService } from '../../lib/remote-mcp/service'
 import { formatRelative } from '../../lib/time'
 import { actionKey } from '../RemoteActivityPill'
 import { McpApp, McpApps } from './McpApps'
@@ -45,7 +46,9 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
   const api = phase === 'ready' && !localOnly ? remoteMcpApi() : null
   const [revoking, setRevoking] = useState<string | null>(null)
   const overview = useQuery({
-    queryKey: REMOTE_OVERVIEW,
+    queryKey: [...REMOTE_OVERVIEW, api ? sharedContext()?.userId : null],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     queryFn: () => api?.overview() ?? { clients: [], devices: [] },
     enabled: Boolean(api),
     refetchInterval: 30_000,
@@ -101,7 +104,8 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
       </Button>
     )
 
-  const list = overview.data?.clients ?? []
+  const list = api ? (overview.data?.clients ?? []) : []
+  const authorized = new Set(list.map(relayService))
   const devices = (overview.data?.devices ?? []).filter((d) => d.serving)
   const settings =
     api && !localOnly ? (
@@ -219,20 +223,26 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
       {phase !== 'disabled' && !localOnly ? (
         <>
           <McpApps>
-            {SERVICES.map(([app, name]) => (
-              <McpApp key={app} app={app} name={name} description={t(`remoteMcp.${app}Hint`)}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-expanded={guide === app}
-                  aria-label={`${t('remoteMcp.guide')} · ${name}`}
-                  onClick={() => setGuide(guide === app ? null : app)}
-                >
-                  {t('remoteMcp.guide')}
-                  <ChevronDown className={guide === app ? 'rotate-180' : ''} />
-                </Button>
-              </McpApp>
-            ))}
+            {SERVICES.map(([app, name]) => {
+              const granted = authorized.has(app)
+              const label = t(granted ? 'remoteMcp.authorized' : 'remoteMcp.guide')
+              return (
+                <McpApp key={app} app={app} name={name}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1 px-1.5 text-xs"
+                    aria-expanded={guide === app}
+                    aria-label={`${label} · ${name}`}
+                    onClick={() => setGuide(guide === app ? null : app)}
+                  >
+                    {granted ? <Check className="text-brand" /> : null}
+                    {label}
+                    <ChevronDown className={guide === app ? 'rotate-180' : ''} />
+                  </Button>
+                </McpApp>
+              )
+            })}
           </McpApps>
           {guide ? (
             <p className="rounded-lg bg-muted/50 p-3 text-sm">{t(`remoteMcp.${guide}Setup`)}</p>

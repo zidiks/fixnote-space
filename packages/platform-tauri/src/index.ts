@@ -146,7 +146,7 @@ export function createTauriPlatform(): Platform {
     openExternal: (url) => openUrl(url),
     updater: tauriUpdater(),
     mcp: {
-      info: () => invoke<{ command: string; built: boolean }>('mcp_info'),
+      info: () => invoke('mcp_info'),
       connect: (client) => invoke<string>('mcp_connect', { client }),
     },
     saveFile: async (name, data) =>

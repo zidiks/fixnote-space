@@ -38,7 +38,7 @@ function IntegrationCard({
   children,
   settings,
 }: {
-  icon: ReactNode
+  icon: Channel
   name: string
   body: string
   children: ReactNode
@@ -48,7 +48,13 @@ function IntegrationCard({
   return (
     <div className="flex flex-wrap items-center gap-3 py-5 first:pt-0">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-card shadow-xs">
-        {icon}
+        <span className="flex size-7 items-center justify-center overflow-hidden rounded-[7px]">
+          <img
+            alt=""
+            className={icon === 'extension' ? 'size-7' : 'size-9 max-w-none shrink-0'}
+            src={integrationIcons[icon]}
+          />
+        </span>
       </span>
       <div className="min-w-0 flex-1 basis-48">
         <p className="text-sm font-medium">{name}</p>
@@ -62,7 +68,8 @@ function IntegrationCard({
 
 const LINKS = ['capture-links'] as const
 
-type Channel = 'telegram' | 'discord' | 'extension'
+const integrationIcons = { telegram, discord, extension: '/icon-192.png' }
+type Channel = keyof typeof integrationIcons
 
 /**
  * A capture channel's card: Connect makes a one-time code and opens where the channel takes it
@@ -72,7 +79,6 @@ type Channel = 'telegram' | 'discord' | 'extension'
  */
 function CaptureCard({
   channel,
-  icon,
   name,
   body,
   waitingText,
@@ -81,7 +87,6 @@ function CaptureCard({
   extra,
 }: {
   channel: Channel
-  icon: ReactNode
   name: string
   body: string
   waitingText?: string
@@ -177,7 +182,7 @@ function CaptureCard({
 
   return (
     <IntegrationCard
-      icon={icon}
+      icon={channel}
       name={name}
       body={
         list.length
@@ -202,7 +207,6 @@ function DiscordCard() {
   return (
     <CaptureCard
       channel="discord"
-      icon={<img alt="" className="size-9" src={discord} />}
       name={t('discord.title')}
       body={t('discord.body')}
       waitingText={t('discord.waiting')}
@@ -234,7 +238,6 @@ function ExtensionCard() {
   return (
     <CaptureCard
       channel="extension"
-      icon={<img alt="" className="size-7 rounded-lg" src="/icon-192.png" />}
       name={t('extension.title')}
       body={`${t('extension.body')} ${t('extension.howTo')}`}
       extra={
@@ -276,7 +279,6 @@ function TelegramCard() {
   return (
     <CaptureCard
       channel="telegram"
-      icon={<img alt="" className="size-9" src={telegram} />}
       name={t('capture.title')}
       body={t('capture.body')}
       waitingText={t('capture.waiting')}

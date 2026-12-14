@@ -332,7 +332,7 @@ export interface Platform {
    * Absent on the web: a page cannot run a process for Claude Desktop to talk to.
    */
   readonly mcp?: {
-    info(): Promise<{ command: string; built: boolean }>
+    info(): Promise<{ command: string; built: boolean; configured: string[] }>
     /** Adds Fixnote to the client's config; resolves with the config file path. */
     connect(client: 'claude' | 'cursor' | 'codex'): Promise<string>
   }

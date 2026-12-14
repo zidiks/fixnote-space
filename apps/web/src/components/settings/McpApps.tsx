@@ -1,3 +1,4 @@
+import { useTranslation } from '@fixnote/i18n'
 import { cn, Logo } from '@fixnote/ui'
 import { Braces } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -63,26 +64,19 @@ export function McpIllustration() {
 }
 
 export function McpApps({ children }: { children: ReactNode }) {
-  return <div className="grid gap-x-8 gap-y-5 @min-[640px]:grid-cols-2">{children}</div>
+  return <div className="grid gap-x-5 gap-y-5 @min-[736px]:grid-cols-2">{children}</div>
 }
 
-export function McpApp({
-  app,
-  name,
-  description,
-  children,
-}: {
-  app: App
-  name: string
-  description: string
-  children?: ReactNode
-}) {
+export function McpApp({ app, name, children }: { app: App; name: string; children?: ReactNode }) {
+  const { t } = useTranslation()
   return (
-    <div className="flex items-center gap-3 @max-[315px]:flex-wrap">
+    <div className="flex flex-wrap items-center gap-3">
       <AppMark app={app} />
-      <div className="min-w-0 flex-1 basis-24">
+      <div className="min-w-0 flex-1 basis-[164px]">
         <p className="text-sm font-medium">{name}</p>
-        <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+        <p className="text-xs leading-relaxed text-muted-foreground whitespace-pre-line">
+          {app === 'manual' ? t('mcp.manual') : t('mcp.toolHint', { name })}
+        </p>
       </div>
       {children}
     </div>
