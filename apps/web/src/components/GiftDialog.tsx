@@ -90,6 +90,7 @@ function Presentation({ id }: { id: string }) {
       }}
     >
       <DialogContent
+        fullScreen
         data-back-layer
         data-intro={intro}
         className="gift-scene"

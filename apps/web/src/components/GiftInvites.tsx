@@ -1,8 +1,16 @@
 import { useTranslation } from '@fixnote/i18n'
-import { Button } from '@fixnote/ui'
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, Gift, X } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useUi } from '../app/store'
 import { billingApi, sharedContext, useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
@@ -145,8 +153,6 @@ export function GiftInvites() {
   const { t } = useTranslation()
   const { data, mark, issue } = useInvitation()
   const [result, setResult] = useState<'copy' | 'error' | 'busy' | null>(null)
-  const detailsId = useId()
-  const [expanded, setExpanded] = useState(false)
   const [fallback, setFallback] = useState<string | null>(null)
   useEffect(() => {
     if (result !== 'copy') return
@@ -203,15 +209,31 @@ export function GiftInvites() {
                   {t(result === 'copy' ? 'gift.copied' : 'gift.copy')}
                 </Button>
               ) : null}
-              <button
-                type="button"
-                aria-expanded={expanded}
-                aria-controls={detailsId}
-                onClick={() => setExpanded((value) => !value)}
-                className="h-8 cursor-pointer rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {t('gift.how')}
-              </button>
+              <Dialog>
+                <DialogTrigger className="h-8 cursor-pointer rounded-sm text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+                  {t('gift.how')}
+                </DialogTrigger>
+                <DialogContent className="max-w-md space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <DialogTitle className="text-lg font-semibold">{t('gift.how')}</DialogTitle>
+                    <DialogClose asChild>
+                      <Button variant="ghost" size="icon" aria-label={t('window.close')}>
+                        <X />
+                      </Button>
+                    </DialogClose>
+                  </div>
+                  <DialogDescription asChild>
+                    <div className="space-y-3 text-sm leading-relaxed">
+                      <p>{data.remaining > 0 ? t(giftTerm(data)) : t('gift.full')}</p>
+                      {data.remaining > 0 ? <p>{t('gift.newLink')}</p> : null}
+                      <p>{t(data.earned >= 3 ? 'gift.cap' : 'gift.thanks')}</p>
+                    </div>
+                  </DialogDescription>
+                  <p className="border-t pt-4 text-xs text-muted-foreground tabular-nums">
+                    {t('gift.left', { n: data.remaining })} · {t('gift.earned', { n: data.earned })}
+                  </p>
+                </DialogContent>
+              </Dialog>
               {result === 'error' && !fallback ? (
                 <p role="alert" className="w-full text-sm text-destructive">
                   {t('gift.issueError')}
@@ -227,21 +249,6 @@ export function GiftInvites() {
                   className="w-full rounded-md border p-2 text-sm"
                 />
               ) : null}
-            </div>
-            <div
-              id={detailsId}
-              hidden={!expanded}
-              className="space-y-1.5 text-xs leading-relaxed text-muted-foreground"
-            >
-              {data.remaining > 0 ? (
-                <p>
-                  {t(giftTerm(data))} {t('gift.newLink')}
-                </p>
-              ) : null}
-              <p>{t(data.earned >= 3 ? 'gift.cap' : 'gift.thanks')}</p>
-              <p className="tabular-nums">
-                {t('gift.left', { n: data.remaining })} · {t('gift.earned', { n: data.earned })}
-              </p>
             </div>
           </div>
         </section>

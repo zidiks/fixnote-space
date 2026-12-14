@@ -115,4 +115,28 @@ begin
   update public.pro_gifts set revoked=false,expires_at=now()-interval '1 day' where id=gift;
   assert public.pro_gift(gift,true,next_id)->>'state'='unavailable';
 end $$;
+-- Legacy paid Suby accounts in 0.2.12 retry read once after checking billing.
+do $$
+declare
+  legacy uuid := gen_random_uuid();
+  info jsonb;
+begin
+  insert into auth.users(id,email,email_confirmed_at) values(legacy,legacy||'@example.org',now());
+  perform set_config('request.jwt.claim.sub',legacy::text,true);
+  insert into public.subscriptions(user_id,status,provider,current_period_end)
+    values(legacy,'active','suby',now()+interval '6 months');
+  assert public.my_pro_invite()->>'needs_plan'='true';
+  info := public.my_pro_invite();
+  assert info->>'months'='1' and info->>'show'='true';
+  assert not exists(select from public.pro_gifts where inviter_id=legacy);
+  assert public.my_pro_invite('issue')->>'single_use_link' is not null;
+  assert (select months=1 and max_uses=1 from public.pro_gifts where inviter_id=legacy);
+  assert (select suby_plan is null from public.subscriptions where user_id=legacy);
+  delete from public.plan_events where user_id=legacy;
+  assert public.my_pro_invite('issue') is null;
+  update public.subscriptions set suby_plan='year' where user_id=legacy;
+  assert public.my_pro_invite()->>'months'='3';
+  update public.subscriptions set current_period_end=now() where user_id=legacy;
+  assert public.my_pro_invite() is null;
+end $$;
 rollback;
