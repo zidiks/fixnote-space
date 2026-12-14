@@ -195,3 +195,8 @@ verify_jwt = false
 [functions.resend-webhook]
 enabled = true
 verify_jwt = false
+
+# The export validates a short-lived, single-use pg_cron ticket before reading aggregates.
+[functions.gift-metrics]
+enabled = true
+verify_jwt = false
