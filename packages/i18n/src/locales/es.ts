@@ -1098,6 +1098,9 @@ const es: LocaleResource = {
     success:
       'Tu prueba Pro termina el {{date}} en todos tus dispositivos. Sin renovación automática.',
     unavailable: 'Este enlace ya no está disponible. Pide otro a quien te lo envió.',
+    exhaustedTitle: 'Ya se han repartido todos los regalos',
+    exhausted:
+      'Lo sentimos, ya no quedan regalos en este enlace. ¡Esperamos tener uno para ti la próxima vez!',
     claimed: 'Ya aceptaste este regalo.',
     used: 'Solo puedes aceptar una invitación de un amigo y ya lo hiciste.',
     wrong:

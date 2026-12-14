@@ -60,7 +60,43 @@ begin
   assert public.pro_gift(first_id,true,u)->>'state'='claimed';
   update public.pro_gifts set expires_at=now()-interval '1 hour' where campaign='test-shared';
   assert not exists(select from public.pro_gift_mail_merge where campaign='test-shared');
+  assert public.pro_gift((select id from public.pro_gifts where campaign='test-open'))->>'state'='ready';
   update public.pro_gifts set revoked=true where campaign='test-open';
   assert not exists(select from public.pro_gift_mail_merge where campaign='test-open');
+end $$;
+
+-- Viewing a shared link does not reserve the last gift.
+do $$
+declare
+  exhausted constant jsonb := '{"state":"unavailable","reason":"exhausted"}';
+  gift_uuid uuid;
+  u uuid;
+begin
+  insert into public.pro_gift_campaigns(campaign,kind,quantity,message)
+    values ('test-limit','shared',2,'private message');
+  select id into gift_uuid from public.pro_gifts where campaign='test-limit';
+  for i in 1..2 loop
+    u := gen_random_uuid();
+    insert into auth.users(id,email,email_confirmed_at) values(u,u||'@example.org',now());
+    insert into public.user_keys(user_id,public_key,key_check) values(u,repeat('a',44),'test');
+    perform set_config('request.jwt.claim.sub',u::text,true);
+    assert public.pro_gift(gift_uuid)->>'state'='ready';
+    assert public.pro_gift(gift_uuid,true,u)->>'state'='success';
+    assert public.pro_gift(gift_uuid)->>'state'='claimed';
+  end loop;
+  perform set_config('request.jwt.claim.sub','',true);
+  assert public.pro_gift(gift_uuid)=exhausted;
+  u := gen_random_uuid();
+  insert into auth.users(id,email,email_confirmed_at) values(u,u||'@example.org',now());
+  insert into public.user_keys(user_id,public_key,key_check) values(u,repeat('a',44),'test');
+  perform set_config('request.jwt.claim.sub',u::text,true);
+  assert public.pro_gift(gift_uuid)=exhausted;
+  assert public.pro_gift(gift_uuid,true,u)=exhausted;
+  assert (select count(*)=2 from public.pro_gift_claims where gift_id=gift_uuid);
+  assert not exists(select from public.subscriptions where user_id=u);
+  update public.pro_gifts set expires_at=now()-interval '1 hour' where id=gift_uuid;
+  assert public.pro_gift(gift_uuid)='{"state":"unavailable"}'::jsonb;
+  update public.pro_gifts set revoked=true,expires_at=now()+interval '1 day' where id=gift_uuid;
+  assert public.pro_gift(gift_uuid)='{"state":"unavailable"}'::jsonb;
 end $$;
 rollback;

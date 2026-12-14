@@ -6,6 +6,7 @@ declare
   friend_id uuid := gen_random_uuid();
   next_id uuid;
   gift uuid;
+  exhausted constant jsonb := '{"state":"unavailable","reason":"exhausted"}';
   first_link uuid;
   spare uuid;
   previous_link uuid;
@@ -79,9 +80,9 @@ begin
     insert into auth.users(id,email,email_confirmed_at) values(next_id,next_id||'@example.org',now());
     insert into public.user_keys(user_id,public_key,key_check) values(next_id,repeat('c',44),'test');
     perform set_config('request.jwt.claim.sub',next_id::text,true);
-    assert public.pro_gift(first_link,true,next_id)->>'state'='unavailable';
+    assert public.pro_gift(first_link,true,next_id)=exhausted;
     if previous_link is not null then
-      assert public.pro_gift(previous_link,true,next_id)->>'state'='unavailable';
+      assert public.pro_gift(previous_link,true,next_id)=exhausted;
     end if;
     info := public.pro_gift(upgraded,true,next_id);
     previous_link := upgraded;
@@ -97,8 +98,9 @@ begin
       assert public.referral_months_this_year(payer)=least(3,i);
     else
       assert upgraded is null;
-      assert public.pro_gift(spare,true,next_id)->>'state'='unavailable';
-      assert public.pro_gift(first_link)->>'state'='unavailable';
+      assert public.pro_gift(spare)=exhausted;
+      assert public.pro_gift(spare,true,next_id)=exhausted;
+      assert public.pro_gift(first_link)=exhausted;
     end if;
   end loop;
   assert (select count(*)=1 from public.plan_events where user_id=payer and kind in ('paid','renewed'));
@@ -111,9 +113,9 @@ begin
   assert public.plan_of(payer)='pro';
   perform set_config('request.jwt.claim.sub',next_id::text,true);
   update public.pro_gifts set revoked=true where id=gift;
-  assert public.pro_gift(gift,true,next_id)->>'state'='unavailable';
+  assert public.pro_gift(gift,true,next_id)='{"state":"unavailable"}'::jsonb;
   update public.pro_gifts set revoked=false,expires_at=now()-interval '1 day' where id=gift;
-  assert public.pro_gift(gift,true,next_id)->>'state'='unavailable';
+  assert public.pro_gift(gift,true,next_id)='{"state":"unavailable"}'::jsonb;
 end $$;
 -- Legacy paid Suby accounts in 0.2.12 retry read once after checking billing.
 do $$

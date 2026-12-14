@@ -1088,6 +1088,9 @@ const en = {
     success:
       'Your Pro trial lasts until {{date}} on all your devices. It won’t renew automatically.',
     unavailable: 'This link is no longer available. Ask the sender for a new one.',
+    exhaustedTitle: 'All gifts have been claimed',
+    exhausted:
+      'Sorry, there are no gifts left at this link. We hope to have one for you next time!',
     claimed: 'You’ve already accepted this gift.',
     used: 'You’ve already used your one friend invite.',
     wrong:

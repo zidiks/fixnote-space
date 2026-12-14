@@ -28,6 +28,7 @@ type Gift = {
     | 'success'
     | 'offline'
     | 'local'
+  reason?: 'exhausted'
   days?: 14 | null
   months?: 1 | 3 | 6 | 12 | null
   message?: string
@@ -225,7 +226,9 @@ function Letter({
       ? 'offline'
       : user && gift.state === 'login'
         ? 'wrong'
-        : gift.state
+        : gift.state === 'unavailable' && gift.reason === 'exhausted'
+          ? 'exhausted'
+          : gift.state
   const canCorrect =
     state === 'wrong' &&
     !ownerEmail &&
@@ -234,17 +237,22 @@ function Letter({
   const signing = valid && !user
   const setup = signing && (phase !== 'signed-out' || !!ownerEmail)
   const illustrated =
-    (valid && (!setup || phase === 'code-sent')) || state === 'success' || state === 'claimed'
+    (valid && (!setup || phase === 'code-sent')) ||
+    state === 'success' ||
+    state === 'claimed' ||
+    state === 'exhausted'
   const date = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.resolvedLanguage, { dateStyle: 'long' })
   const heading =
     state === 'success'
       ? t('gift.activated')
-      : gift.days === 14
-        ? t('gift.days14')
-        : gift.months
-          ? t(titles[gift.months])
-          : t('gift.title')
+      : state === 'exhausted'
+        ? t('gift.exhaustedTitle')
+        : gift.days === 14
+          ? t('gift.days14')
+          : gift.months
+            ? t(titles[gift.months])
+            : t('gift.title')
   const message = valid
     ? gift.message || t(gift.friend ? 'gift.letter' : 'gift.teamLetter')
     : t(`gift.${state}`, { date: gift.until ? date(gift.until) : '' })
