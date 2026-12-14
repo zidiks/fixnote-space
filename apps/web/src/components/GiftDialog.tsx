@@ -9,7 +9,7 @@ import { dismissGift, forgetGift, useGift, watchGifts } from '../lib/gifts'
 import { useBackLayer } from '../lib/nav-history'
 import { usePlatform } from '../lib/platform'
 import { supabase } from '../lib/supabase'
-import { GiftArt } from './GiftArt'
+import { GiftWinter } from './GiftWinter'
 import './gift-reveal.css'
 
 const AccountFlow = lazy(() =>
@@ -103,7 +103,7 @@ function Presentation({ id }: { id: string }) {
         <div aria-hidden className="gift-backdrop" />
         <div className="gift-toolbar" data-tauri-drag-region>
           <div className="fx-mac-inset flex">
-            <Logo height={17} />
+            <Logo variant="mark" height={21} />
           </div>
           <Button
             variant="ghost"
@@ -226,6 +226,8 @@ function Letter({
   const valid = state === 'ready' || state === 'login'
   const signing = valid && !user
   const setup = signing && (phase !== 'signed-out' || !!ownerEmail)
+  const illustrated =
+    (valid && (!setup || phase === 'code-sent')) || state === 'success' || state === 'claimed'
   const date = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.resolvedLanguage, { dateStyle: 'long' })
   const heading =
@@ -240,35 +242,41 @@ function Letter({
     ? gift.message || t(gift.friend ? 'gift.letter' : 'gift.teamLetter')
     : t(`gift.${state}`, { date: gift.until ? date(gift.until) : '' })
   return (
-    <div
-      className="gift-paper overflow-hidden rounded-xl border bg-popover shadow-xs"
-      data-reveal={intro && valid}
-    >
-      {!setup && (valid || state === 'success' || state === 'claimed') ? (
-        <GiftArt variant="letter" accepted={!valid} />
-      ) : null}
-      <div className="p-6 sm:p-7">
+    <div className="gift-paper" data-reveal={intro && valid}>
+      {illustrated && <GiftWinter />}
+      <div className="gift-body">
         <div className="space-y-2">
-          <DialogTitle className="text-xl font-semibold leading-tight tracking-tight text-balance sm:text-[22px]">
+          <DialogTitle className="gift-title">
             {heading.replace('Fixnote Pro', 'Fixnote\u00a0Pro')}
           </DialogTitle>
           <DialogDescription
-            className={
-              setup
-                ? 'sr-only'
-                : 'whitespace-pre-line text-sm leading-relaxed text-pretty text-muted-foreground'
-            }
+            className={setup ? 'sr-only' : 'gift-message whitespace-pre-line text-pretty'}
           >
             {message}
           </DialogDescription>
           {valid && !setup ? (
-            <p className="pt-1 text-sm font-medium whitespace-pre-line">
-              {gift.signature || t(gift.friend ? 'gift.friend' : 'gift.team')}
+            <p className="gift-signature whitespace-pre-line">
+              {gift.signature ||
+                (gift.friend ? (
+                  t('gift.friend')
+                ) : (
+                  <>
+                    {t('gift.team')} <span className="sr-only">Fixnote</span>
+                    <Logo
+                      height={17}
+                      intro={
+                        intro && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                      }
+                    />
+                  </>
+                ))}
             </p>
           ) : null}
         </div>
         {valid ? (
-          <div className="mt-5 space-y-2.5 border-t pt-5">
+          <div
+            className={setup ? 'mt-4' : 'gift-actions mt-6 space-y-2.5 border-t border-dashed pt-5'}
+          >
             {signing ? (
               <div className="gift-account">
                 {!setup ? (
@@ -298,7 +306,7 @@ function Letter({
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {t('gift.noCard')}{' '}
                 {gift.expires_at ? (
-                  <span className="inline-block">
+                  <span className="inline-block max-w-full">
                     {t('gift.expires', {
                       date: new Date(gift.expires_at).toLocaleString(i18n.resolvedLanguage, {
                         dateStyle: 'medium',

@@ -1,0 +1,163 @@
+import { useEffect, useRef } from 'react'
+import painting from './gift-winter.webp'
+
+// The 4 × 4 sheet is read left to right. Hold each drawing until the next
+// exposure, but move the paws continuously in the painting's coordinates.
+const duration = 10000
+const poses = [
+  [0, 0],
+  [820, 2],
+  [960, 0],
+  [1680, 1],
+  [2420, 0],
+  [2770, 3],
+  [3100, 8],
+  [3340, 7],
+  [3430, 4],
+  [3540, 5],
+  [3640, 6],
+  [3740, 7],
+  [3830, 4],
+  [3940, 5],
+  [4040, 8],
+  [4190, 9],
+  [4380, 10],
+  [4620, 11],
+  [4840, 12],
+  [5020, 13],
+  [5490, 14],
+  [6010, 0],
+  [6510, 15],
+  [7270, 0],
+  [7630, 3],
+  [7790, 8],
+  [8000, 9],
+  [8280, 10],
+  [8510, 5],
+  [8600, 6],
+  [8700, 7],
+  [8800, 4],
+  [8910, 5],
+  [9010, 6],
+  [9120, 14],
+  [9430, 3],
+  [9640, 0],
+  [duration, 0],
+] as const
+
+// time, x, ground level, height above ground, perspective scale
+const path = [
+  [0, 1160, 248, 0, 1],
+  [3300, 1160, 248, 0, 1],
+  [3460, 1115, 269, 18, 1],
+  [3570, 1070, 290, 0, 1],
+  [3860, 954, 344, 20, 1],
+  [4040, 898, 368, 0, 1],
+  [4190, 898, 368, 0, 1],
+  [4300, 876, 395, 106, 0.99],
+  [4400, 856, 440, 170, 0.96],
+  [4510, 834, 504, 187, 0.92],
+  [4620, 812, 600, 168, 0.88],
+  [4730, 790, 687, 112, 0.85],
+  [4840, 768, 762, 0, 0.82],
+  [5030, 736, 762, 0, 0.82],
+  [5490, 736, 762, 0, 0.82],
+  [6010, 759, 762, 0, 0.82],
+  [8000, 759, 762, 0, 0.82],
+  [8110, 802, 678, 127, 0.86],
+  [8220, 845, 555, 169, 0.9],
+  [8330, 888, 430, 149, 0.94],
+  [8440, 931, 353, 88, 0.97],
+  [8550, 974, 334, 0, 1],
+  [8810, 1070, 289, 22, 1],
+  [9090, 1160, 248, 0, 1],
+  [duration, 1160, 248, 0, 1],
+] as const
+
+function position(x: number, y: number, scale: number) {
+  return `translate(${(x / 1391) * 100}%, ${(y / 1131) * 100}%) scale(${scale})`
+}
+
+function Fox() {
+  const track = useRef<HTMLDivElement>(null)
+  const sprite = useRef<HTMLDivElement>(null)
+  const shadow = useRef<HTMLDivElement>(null)
+  const star = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const motion = window.matchMedia('(prefers-reduced-motion: no-preference)')
+    const timing = { duration, iterations: Infinity }
+    let animations: Animation[] = []
+
+    function sync() {
+      for (const animation of animations) animation.cancel()
+      if (!motion.matches || !track.current || !sprite.current || !shadow.current || !star.current)
+        return
+      animations = [
+        // The fox looks up from the present to the star.
+        star.current.animate(
+          [
+            { offset: 0.53, opacity: 0, transform: 'scale(0.55)' },
+            { offset: 0.59, opacity: 1, transform: 'scale(1.15)' },
+            { offset: 0.63, opacity: 0.55, transform: 'scale(0.9)' },
+            { offset: 0.66, opacity: 0.8, transform: 'scale(1)' },
+            { offset: 0.75, opacity: 0, transform: 'scale(0.55)' },
+          ],
+          timing,
+        ),
+        track.current.animate(
+          path.map(([time, x, y, height, scale]) => ({
+            offset: time / duration,
+            transform: position(x, y - height, scale),
+          })),
+          timing,
+        ),
+        shadow.current.animate(
+          path.map(([time, x, y, height, scale]) => ({
+            offset: time / duration,
+            transform: position(x, y, scale),
+            opacity: Math.max(0, 1 - height / 85),
+          })),
+          timing,
+        ),
+        sprite.current.animate(
+          poses.map(([time, frame]) => ({
+            offset: time / duration,
+            easing: 'steps(1, end)',
+            backgroundPosition: `${((frame % 4) * 100) / 3}% ${(Math.floor(frame / 4) * 100) / 3}%`,
+            // The paws in the running row sit a little higher in the cell.
+            transform: `translateY(${frame >= 4 && frame <= 7 ? 7 : frame >= 8 && frame < 15 ? 4 : 0}%) scaleX(${time >= 7790 && time < 9430 ? -1 : 1})`,
+          })),
+          timing,
+        ),
+      ]
+    }
+
+    sync()
+    motion.addEventListener('change', sync)
+    return () => {
+      motion.removeEventListener('change', sync)
+      for (const animation of animations) animation.cancel()
+    }
+  }, [])
+
+  const [, x, y, , scale] = path[0]
+  const rest = { transform: position(x, y, scale) }
+  return (
+    <>
+      <div className="gift-star" ref={star} />
+      <div className="gift-shadow" ref={shadow} style={rest} />
+      <div className="gift-track" ref={track} style={rest}>
+        <div className="gift-fox" ref={sprite} />
+      </div>
+    </>
+  )
+}
+
+export function GiftWinter() {
+  return (
+    <div aria-hidden className="gift-winter">
+      <img src={painting} alt="" width="1391" height="1131" draggable={false} />
+      <Fox />
+    </div>
+  )
+}

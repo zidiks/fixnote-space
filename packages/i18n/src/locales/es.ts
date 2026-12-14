@@ -1084,9 +1084,8 @@ const es: LocaleResource = {
     month12: 'Un año de Fixnote Pro de regalo',
     letter: 'Un poco más de espacio para esas ideas que querrás retomar.',
     bound: 'Si recibiste el regalo en otro correo, abre el enlace en otro navegador.',
-    teamLetter:
-      'Queremos que pruebes Pro a tu ritmo. Empieza por esa idea que llevas tiempo queriendo anotar.',
-    team: 'Con cariño, el equipo de Fixnote',
+    teamLetter: 'Que el nuevo año te regale muchos momentos que quieras guardar por escrito.',
+    team: 'Con cariño,',
     personal: 'Usa el correo en el que recibiste el regalo.',
     emailHint: 'Escribe tu correo para entrar o crear una cuenta.',
     noCard: 'Sin tarjeta ni renovación automática.',

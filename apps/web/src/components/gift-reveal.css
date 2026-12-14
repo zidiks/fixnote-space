@@ -1,14 +1,20 @@
 .gift-scene {
   isolation: isolate;
   overscroll-behavior: contain;
-  background: color-mix(in oklch, var(--color-brand) 12%, var(--color-card));
+  background: var(--color-sidebar);
 }
 
 .gift-backdrop {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: var(--color-sidebar);
+  background:
+    radial-gradient(
+      ellipse at 50% 15%,
+      color-mix(in oklch, var(--brand) 13%, transparent),
+      transparent 76%
+    ),
+    color-mix(in oklch, var(--sidebar) 93%, var(--foreground));
 }
 
 .gift-toolbar {
@@ -27,15 +33,93 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
 
 .gift-center {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-height: 100%;
-  padding: calc(68px + env(safe-area-inset-top)) 16px calc(68px + env(safe-area-inset-bottom));
+  padding: calc(60px + env(safe-area-inset-top)) 14px calc(32px + env(safe-area-inset-bottom));
 }
 
 .gift-paper {
-  width: min(100%, 464px);
+  --paper: #fff8ed;
+  --muted-foreground: #76695f;
+  --border: #decebd;
+  --input: #dacaba;
+  --primary: #b7460f;
+  --primary-foreground: #fffaf3;
+  width: min(100%, 506px);
   min-width: 0;
   overflow-wrap: anywhere;
+  position: relative;
+  isolation: isolate;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow:
+    0 2px 4px #4e291316,
+    0 22px 60px -16px #63331138;
+}
+
+.gift-paper::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  z-index: -1;
+  background: var(--paper);
+  mask: url("./gift-paper.svg") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.dark .gift-paper {
+  --paper: #282220;
+  --muted-foreground: #bfb2a8;
+  --border: #51453c;
+  --input: #67564b;
+  --primary: #ff9959;
+  --primary-foreground: #291a12;
+  box-shadow: 0 16px 56px #0005;
+}
+
+.gift-body {
+  padding: clamp(22px, 6vw, 32px);
+}
+
+.gift-title {
+  font:
+    550 clamp(23px, 5vw, 28px) / 1.24 "Literata Variable",
+    Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.gift-message {
+  color: color-mix(in oklch, var(--foreground) 70%, var(--muted-foreground));
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.gift-signature {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  min-height: 40px;
+  font:
+    italic 16px / 1.5 "Literata Variable",
+    Georgia,
+    serif;
+}
+
+.gift-signature .fx-logo-box {
+  color: var(--primary);
+}
+
+.gift-actions :is([type="email"], [type="submit"]) {
+  height: 42px;
+}
+
+.gift-account form:has([autocomplete="one-time-code"]) button[type="button"]:disabled {
+  color: var(--muted-foreground);
+  opacity: 1;
 }
 
 .gift-account .flex {
@@ -53,62 +137,91 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
   }
 }
 
-/* One pass, like drawing on paper. No motion is required to use the form. */
+.gift-winter {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px 6px 0 0;
+  pointer-events: none;
+  /* Only the transparent margin below the drawing overlaps the letter. */
+  margin-bottom: -7%;
+}
+
+.gift-winter + .gift-body {
+  padding-top: 12px;
+}
+
+.gift-star {
+  position: absolute;
+  left: 39.8%;
+  top: 47.8%;
+  width: 10%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  opacity: 0;
+  background: radial-gradient(circle, #fffde0 4%, #ffe67fa6 18%, transparent 65%);
+}
+
+.gift-star::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  background: #fffce5;
+  clip-path: polygon(50% 0, 54% 44%, 90% 50%, 55% 54%, 50% 100%, 46% 55%, 10% 50%, 45% 45%);
+}
+
+.gift-track,
+.gift-shadow {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+.gift-fox {
+  width: 19.25%;
+  aspect-ratio: 1;
+  translate: -50% -90%;
+  background: url("./gift-fox.webp") 0 0 / 400% 400% no-repeat;
+}
+
+.gift-shadow::after {
+  content: "";
+  display: block;
+  width: 17%;
+  height: 4%;
+  translate: -50% -54%;
+  background: radial-gradient(ellipse, #3e529a91, #6276ba55 44%, transparent 72%);
+}
+
+@media (min-width: 640px) and (max-height: 820px) {
+  .gift-center {
+    padding-top: calc(44px + env(safe-area-inset-top));
+  }
+  .gift-paper {
+    width: min(100%, 466px);
+  }
+  .gift-body {
+    padding: 24px 28px;
+  }
+  .gift-title {
+    font-size: 26px;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .gift-wait {
     animation: gift-entry 150ms 350ms backwards;
   }
   .gift-scene[data-intro="true"] .gift-backdrop {
-    animation: gift-sheet 420ms ease-out both;
+    animation: gift-entry 420ms ease-out both;
   }
   .gift-paper[data-reveal="true"] {
-    animation: gift-entry 300ms 110ms ease-out both;
-    .gift-folds {
-      animation: gift-unfold 490ms 120ms var(--ease-apple) both;
-    }
-    .gift-outline,
-    .gift-bow {
-      stroke-dasharray: 1;
-      animation: gift-draw 320ms 220ms ease-out both;
-    }
-    .gift-bow {
-      animation-delay: 400ms;
-      animation-duration: 380ms;
-    }
+    animation: gift-entry 530ms var(--ease-apple) backwards;
   }
 }
 
-@keyframes gift-sheet {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: none;
-  }
-}
 @keyframes gift-entry {
   from {
     opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes gift-unfold {
-  from {
-    transform: translateX(80%);
-  }
-  to {
-    transform: none;
-  }
-}
-@keyframes gift-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
+    transform: translateY(14px);
   }
 }

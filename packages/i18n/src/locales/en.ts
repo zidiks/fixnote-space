@@ -1074,9 +1074,8 @@ const en = {
     month12: 'A year of Fixnote Pro',
     letter: 'Here’s a little extra room for the ideas you’ll want to come back to.',
     bound: 'If this gift was sent to a different address, open the link in another browser.',
-    teamLetter:
-      'Take your time exploring Pro. Start with an idea you’ve been meaning to write down.',
-    team: 'Warmly, the Fixnote team',
+    teamLetter: 'Here’s to a new year full of moments you’ll want to write down.',
+    team: 'Warmly,',
     personal: 'Use the email address that received this gift.',
     emailHint: 'Enter your email to sign in or create an account.',
     noCard: 'No card or automatic renewal.',
