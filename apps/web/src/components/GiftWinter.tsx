@@ -57,13 +57,11 @@ const path = [
   [4300, 876, 395, 106, 0.99],
   [4400, 856, 440, 170, 0.96],
   [4510, 834, 504, 187, 0.92],
-  [4620, 812, 600, 168, 0.88],
-  [4730, 790, 687, 112, 0.85],
-  [4840, 768, 762, 0, 0.82],
-  [5030, 736, 762, 0, 0.82],
-  [5490, 736, 762, 0, 0.82],
-  [6010, 759, 762, 0, 0.82],
-  [8000, 759, 762, 0, 0.82],
+  [4620, 806, 600, 168, 0.88],
+  [4730, 778, 687, 112, 0.85],
+  // Keep the paws and shadow planted until the return jump.
+  [4840, 750, 762, 0, 0.82],
+  [8000, 750, 762, 0, 0.82],
   [8110, 802, 678, 127, 0.86],
   [8220, 845, 555, 169, 0.9],
   [8330, 888, 430, 149, 0.94],
@@ -76,6 +74,14 @@ const path = [
 
 function position(x: number, y: number, scale: number) {
   return `translate(${(x / 1391) * 100}%, ${(y / 1131) * 100}%) scale(${scale})`
+}
+
+// Align the front paws with the seated pose. Apply corrections only when
+// the drawing changes so the fox stays planted as it raises its head.
+function poseTransform(frame: number, facingRight: boolean) {
+  const x = frame === 12 ? -2 : frame === 13 ? -4 : frame === 14 ? 4 : 0
+  const y = frame >= 4 && frame <= 7 ? 7 : frame >= 8 && frame < 15 ? 4 : 0
+  return `scaleX(${facingRight ? -1 : 1}) translate(${x}%, ${y}%)`
 }
 
 function Fox() {
@@ -124,8 +130,7 @@ function Fox() {
             offset: time / duration,
             easing: 'steps(1, end)',
             backgroundPosition: `${((frame % 4) * 100) / 3}% ${(Math.floor(frame / 4) * 100) / 3}%`,
-            // The paws in the running row sit a little higher in the cell.
-            transform: `translateY(${frame >= 4 && frame <= 7 ? 7 : frame >= 8 && frame < 15 ? 4 : 0}%) scaleX(${time >= 7790 && time < 9430 ? -1 : 1})`,
+            transform: poseTransform(frame, time >= 7790 && time < 9430),
           })),
           timing,
         ),

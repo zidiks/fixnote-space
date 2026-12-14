@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 660" preserveAspectRatio="none">
+  <title>Fixnote gift paper edge</title>
   <filter id="deckle">
     <feTurbulence type="fractalNoise" baseFrequency=".17" numOctaves="3" result="fibers"/>
     <feDisplacementMap in="SourceGraphic" in2="fibers" scale="6" xChannelSelector="R" yChannelSelector="G"/>

@@ -40,12 +40,25 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
 }
 
 .gift-paper {
+  /* The postcard and its account controls always use light paper and dark ink. */
+  color-scheme: light;
   --paper: #fff8ed;
+  --foreground: #211f1c;
+  --card: #fff;
+  --muted: #f5f3f0;
+  --accent: #f2f0ec;
+  --accent-foreground: var(--foreground);
+  --ring: #e77f3e;
+  --brand: #ec6100;
+  --destructive: #df2225;
   --muted-foreground: #76695f;
   --border: #decebd;
   --input: #dacaba;
   --primary: #b7460f;
   --primary-foreground: #fffaf3;
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+  color: var(--foreground);
   width: min(100%, 506px);
   min-width: 0;
   overflow-wrap: anywhere;
@@ -69,12 +82,6 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
 }
 
 .dark .gift-paper {
-  --paper: #282220;
-  --muted-foreground: #bfb2a8;
-  --border: #51453c;
-  --input: #67564b;
-  --primary: #ff9959;
-  --primary-foreground: #291a12;
   box-shadow: 0 16px 56px #0005;
 }
 
