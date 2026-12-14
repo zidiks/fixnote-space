@@ -3,7 +3,7 @@ import painting from './gift-winter.webp'
 
 // The 4 × 4 sheet is read left to right. Hold each drawing until the next
 // exposure, but move the paws continuously in the painting's coordinates.
-const duration = 10000
+const end = 9640
 const poses = [
   [0, 0],
   [820, 2],
@@ -41,8 +41,7 @@ const poses = [
   [9010, 6],
   [9120, 14],
   [9430, 3],
-  [9640, 0],
-  [duration, 0],
+  [end, 0],
 ] as const
 
 // time, x, ground level, height above ground, perspective scale
@@ -69,7 +68,7 @@ const path = [
   [8550, 974, 334, 0, 1],
   [8810, 1070, 289, 22, 1],
   [9090, 1160, 248, 0, 1],
-  [duration, 1160, 248, 0, 1],
+  [end, 1160, 248, 0, 1],
 ] as const
 
 function position(x: number, y: number, scale: number) {
@@ -84,6 +83,18 @@ function poseTransform(frame: number, facingRight: boolean) {
   return `scaleX(${facingRight ? -1 : 1}) translate(${x}%, ${y}%)`
 }
 
+// Extend only the seated holds. The run, jump, landing and star keep their
+// original timing, and both pauses are sampled again on every round trip.
+function roundTrip() {
+  const rest = () => 3000 + Math.random() * 4000
+  const hill = rest() - 2770
+  const screen = rest() - (7630 - 6010)
+  const duration = end + hill + screen
+  const at = (time: number) =>
+    (time + (time >= 2770 ? hill : 0) + (time >= 7630 ? screen : 0)) / duration
+  return { duration, at }
+}
+
 function Fox() {
   const track = useRef<HTMLDivElement>(null)
   const sprite = useRef<HTMLDivElement>(null)
@@ -91,57 +102,70 @@ function Fox() {
   const star = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: no-preference)')
-    const timing = { duration, iterations: Infinity }
     let animations: Animation[] = []
 
-    function sync() {
-      for (const animation of animations) animation.cancel()
+    function play() {
       if (!motion.matches || !track.current || !sprite.current || !shadow.current || !star.current)
         return
+      const { duration, at } = roundTrip()
       animations = [
         // The fox looks up from the present to the star.
         star.current.animate(
           [
-            { offset: 0.53, opacity: 0, transform: 'scale(0.55)' },
-            { offset: 0.59, opacity: 1, transform: 'scale(1.15)' },
-            { offset: 0.63, opacity: 0.55, transform: 'scale(0.9)' },
-            { offset: 0.66, opacity: 0.8, transform: 'scale(1)' },
-            { offset: 0.75, opacity: 0, transform: 'scale(0.55)' },
+            { offset: at(5300), opacity: 0, transform: 'scale(0.55)' },
+            { offset: at(5900), opacity: 1, transform: 'scale(1.15)' },
+            { offset: at(6300), opacity: 0.55, transform: 'scale(0.9)' },
+            { offset: at(6600), opacity: 0.8, transform: 'scale(1)' },
+            { offset: at(7500), opacity: 0, transform: 'scale(0.55)' },
           ],
-          timing,
+          duration,
         ),
         track.current.animate(
           path.map(([time, x, y, height, scale]) => ({
-            offset: time / duration,
+            offset: at(time),
             transform: position(x, y - height, scale),
           })),
-          timing,
+          duration,
         ),
         shadow.current.animate(
           path.map(([time, x, y, height, scale]) => ({
-            offset: time / duration,
+            offset: at(time),
             transform: position(x, y, scale),
             opacity: Math.max(0, 1 - height / 85),
           })),
-          timing,
+          duration,
         ),
         sprite.current.animate(
           poses.map(([time, frame]) => ({
-            offset: time / duration,
+            offset: at(time),
             easing: 'steps(1, end)',
             backgroundPosition: `${((frame % 4) * 100) / 3}% ${(Math.floor(frame / 4) * 100) / 3}%`,
             transform: poseTransform(frame, time >= 7790 && time < 9430),
           })),
-          timing,
+          duration,
         ),
       ]
+      animations[0]?.addEventListener('finish', play, { once: true })
     }
 
-    sync()
+    function stop() {
+      for (const animation of animations) {
+        animation.removeEventListener('finish', play)
+        animation.cancel()
+      }
+      animations = []
+    }
+
+    function sync() {
+      stop()
+      play()
+    }
+
+    play()
     motion.addEventListener('change', sync)
     return () => {
       motion.removeEventListener('change', sync)
-      for (const animation of animations) animation.cancel()
+      stop()
     }
   }, [])
 

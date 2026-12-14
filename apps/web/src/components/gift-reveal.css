@@ -153,7 +153,12 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
   margin-bottom: -7%;
 }
 
-.gift-winter + .gift-body {
+/* Keep the animation mounted while account setup or an error needs the space. */
+.gift-paper:has(> [data-illustrated="false"]) .gift-winter {
+  display: none;
+}
+
+.gift-body[data-illustrated="true"] {
   padding-top: 12px;
 }
 
