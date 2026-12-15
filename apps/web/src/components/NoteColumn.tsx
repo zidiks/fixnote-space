@@ -391,7 +391,7 @@ function Notes({
   const { t } = useTranslation()
   const label = useGroupLabel()
   const list = useNoteList(filter, pinnedFirst)
-  const first = list.pending ? undefined : (list.pickable[0]?.id ?? null)
+  const first = list.pending || list.placeholder ? undefined : (list.pickable[0]?.id ?? null)
   useEffect(() => {
     if (first !== undefined) onFirst?.(first)
   }, [first, onFirst])

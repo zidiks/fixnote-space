@@ -126,4 +126,44 @@ describe('cache after a successful save', () => {
     expect(qc.getQueryState(key)?.isInvalidated).toBe(true)
     qc.clear()
   })
+
+  it('respects ownership filters so shared skills never leak into personal caches', () => {
+    const qc = new QueryClient()
+    const skill: Note = {
+      ...note('s1', 'Shared skill', 20),
+      sharedId: 'shared-1',
+      skill: {
+        name: 'Shared skill',
+        slug: 'shared-skill',
+        description: 'desc',
+        version: 1,
+        scope: 'folder',
+        status: 'active',
+      },
+    }
+    const personalKey = [
+      'notes',
+      'list',
+      { skills: true, ownership: 'personal', pinned: false },
+      'edited',
+    ]
+    const sharedKey = [
+      'notes',
+      'list',
+      { skills: true, ownership: 'shared', pinned: false },
+      'edited',
+    ]
+    qc.setQueryData(personalKey, data([]))
+    qc.setQueryData(sharedKey, data([skill]))
+    expect(matches(skill, { skills: true, ownership: 'personal' })).toBe(false)
+    expect(matches(skill, { skills: true, ownership: 'shared' })).toBe(true)
+    expect(matches(note('p1'), { skills: false, ownership: 'personal' })).toBe(true)
+    expect(matches(note('p1'), { skills: false, ownership: 'shared' })).toBe(false)
+    cacheSavedNote(qc, skill, { ...skill, updatedAt: 30 })
+    const personal = qc.getQueryData<InfiniteData<NotePage>>(personalKey)
+    const shared = qc.getQueryData<InfiniteData<NotePage>>(sharedKey)
+    expect(personal?.pages[0]?.items).toEqual([])
+    expect(shared?.pages[0]?.items.map((n) => n.id)).toEqual(['s1'])
+    qc.clear()
+  })
 })

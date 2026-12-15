@@ -1,5 +1,5 @@
 import { quietestCut } from '@fixnote/core'
-import { Vad } from './vad'
+import { Vad, type VadOptions } from './vad'
 
 /** What the speech models take. */
 export const RATE = 16_000
@@ -30,13 +30,15 @@ export class Segmenter {
   private speech = false
   /** When the last phrase of a piece too short to cut ended. */
   private endedAt: number | null = null
-  private readonly vad = new Vad({ endSilenceMs: 1000 })
+  private readonly vad: Vad
 
   /**
    * `dropSilent`: a piece in which nobody spoke is dropped, not returned (a call, where one side
    * is often quiet for minutes; Whisper makes up words in silence).
    */
-  constructor(private readonly opts: { dropSilent?: boolean } = {}) {}
+  constructor(private readonly opts: { dropSilent?: boolean; vad?: Partial<VadOptions> } = {}) {
+    this.vad = new Vad({ endSilenceMs: 1000, ...opts.vad })
+  }
 
   /** A frame at 16 kHz with its loudness; returns a finished piece when a pause ends one. */
   push(samples: Float32Array, rms: number, timeMs: number): Float32Array | null {

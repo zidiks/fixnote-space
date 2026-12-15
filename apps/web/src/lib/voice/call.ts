@@ -202,13 +202,18 @@ export async function startCall() {
       },
     )
     if (d.systemAudio) {
-      const them = new Segmenter({ dropSilent: true })
+      // System loopback has no room noise and no browser AGC: remote voices at low app/mixer
+      // volume often sit around RMS 0.005-0.018, well below the mic's 0.02 threshold.
+      const them = new Segmenter({
+        dropSilent: true,
+        vad: { minSpeech: 0.003, minFloor: 0.0005 },
+      })
       let heard = 0
       await d.systemAudio.start(
         (pcm) => {
           if (session !== current) return
           const level = rms(pcm)
-          set({ them: Math.min(1, level * 4) })
+          set({ them: Math.min(1, level * 8) })
           heard += pcm.length
           const piece = them.push(pcm, level, (heard / RATE) * 1000)
           if (piece) transcripts.add('them', piece, since())

@@ -216,10 +216,21 @@ fn encode(samples: &[f32]) -> String {
 const RATE: u32 = 16_000;
 /// A pause shorter than this is not a pause (the audio just arrived late).
 const MIN_PAUSE: usize = RATE as usize / 2;
-/// Longer pauses are cut to this: enough to end a phrase, no minutes of silence.
-const MAX_PAUSE: usize = RATE as usize;
+/// Longer pauses are cut to this: enough to trigger both VAD end-of-phrase (1 s) and Segmenter's
+/// long-pause cut (+1.5 s = 2.5 s) without streaming minutes of silence.
+const MAX_PAUSE: usize = RATE as usize * 3;
 /// About 100 ms of audio per message to the webview.
 const BATCH: usize = RATE as usize / 10;
+
+/// Divisor for mixing multi-channel frames to mono without attenuating stereo voice on 5.1/7.1
+/// output devices where 4-6 surround channels stay silent.
+fn mix_divisor(active_channels: usize, channels: usize) -> f32 {
+    if channels <= 2 {
+        channels.max(1) as f32
+    } else {
+        active_channels.clamp(1, channels) as f32
+    }
+}
 
 /// Where the audio stands in time. Loopback delivers nothing while the computer is silent, so
 /// pauses are put back (up to `MAX_PAUSE`): the transcription hears where speech stopped.
@@ -275,11 +286,24 @@ impl<F: Fn(SystemAudioEvent)> Pump<F> {
         (self.started.elapsed().as_secs_f64() * f64::from(RATE)) as usize
     }
 
+    /// Emits silence in `BATCH`-sized (100 ms) chunks so the webview VAD sees regular quiet frames.
+    fn pad(&mut self, mut count: usize) {
+        while count > 0 {
+            let room = BATCH.saturating_sub(self.batch.len()).max(1);
+            let take = count.min(room);
+            self.batch.extend(std::iter::repeat_n(0.0, take));
+            count -= take;
+            if self.batch.len() >= BATCH {
+                self.flush();
+            }
+        }
+    }
+
     fn audio(&mut self, samples: Vec<f32>) {
         let pad = self
             .timeline
             .pause_before(self.due().saturating_sub(samples.len()));
-        self.batch.extend(std::iter::repeat_n(0.0, pad));
+        self.pad(pad);
         self.timeline.audio(samples.len());
         self.batch.extend(samples);
         if self.batch.len() >= BATCH {
@@ -290,7 +314,7 @@ impl<F: Fn(SystemAudioEvent)> Pump<F> {
     /// Nothing plays: let the pause be heard now, not when sound comes back.
     fn idle(&mut self) {
         let pad = self.timeline.pause_before(self.due());
-        self.batch.extend(std::iter::repeat_n(0.0, pad));
+        self.pad(pad);
         self.flush();
     }
 
@@ -374,10 +398,24 @@ mod imp {
             .build_input_stream::<T, _, _>(
                 config,
                 move |data: &[T], _| {
+                    let active = if channels <= 2 || channels > 16 {
+                        channels
+                    } else {
+                        let mut seen = [false; 16];
+                        for frame in data.chunks(channels) {
+                            for (i, &s) in frame.iter().enumerate() {
+                                if !seen[i] && s.to_sample::<f32>().abs() > 1e-5 {
+                                    seen[i] = true;
+                                }
+                            }
+                        }
+                        seen[..channels].iter().filter(|&&b| b).count().max(1)
+                    };
+                    let divisor = super::mix_divisor(active, channels);
                     let mut out = Vec::with_capacity(data.len() / channels / 2 + 1);
                     for frame in data.chunks(channels) {
                         let sum: f32 = frame.iter().map(|&s| s.to_sample::<f32>()).sum();
-                        down.push(sum / frame.len() as f32, &mut out);
+                        down.push((sum / divisor).clamp(-1.0, 1.0), &mut out);
                     }
                     if !out.is_empty() {
                         // Full queue: the webview is far behind; dropping beats blocking audio.
@@ -903,7 +941,7 @@ mod tests {
     }
 
     #[test]
-    fn puts_pauses_back_up_to_a_second() {
+    fn puts_pauses_back_up_to_three_seconds() {
         let mut t = Timeline {
             position: 0,
             padded: 0,
@@ -911,14 +949,24 @@ mod tests {
         t.audio(RATE as usize);
         // Audio arrives on time: no pause.
         assert_eq!(t.pause_before(RATE as usize + 100), 0);
-        // Five seconds of silence: one second of it comes back, the rest is skipped.
+        // Five seconds of silence: three seconds come back, the rest is skipped.
         assert_eq!(t.pause_before(RATE as usize * 6), MAX_PAUSE);
         assert_eq!(t.position, RATE as usize * 6);
         // The same pause goes on: nothing more is added.
         assert_eq!(t.pause_before(RATE as usize * 7), 0);
         t.audio(1600);
         // A new pause after new audio can be padded again.
-        assert_eq!(t.pause_before(RATE as usize * 9), MAX_PAUSE);
+        assert_eq!(t.pause_before(RATE as usize * 12), MAX_PAUSE);
+    }
+
+    #[test]
+    fn mix_divisor_keeps_stereo_volume_on_surround_devices() {
+        assert_eq!(mix_divisor(1, 1), 1.0);
+        assert_eq!(mix_divisor(1, 2), 2.0);
+        assert_eq!(mix_divisor(2, 2), 2.0);
+        assert_eq!(mix_divisor(2, 8), 2.0);
+        assert_eq!(mix_divisor(6, 6), 6.0);
+        assert_eq!(mix_divisor(0, 8), 1.0);
     }
 
     #[test]
@@ -943,8 +991,10 @@ mod tests {
         assert!(sent.borrow().is_empty());
         pump.audio(vec![0.1; 800]);
         assert_eq!(sent.borrow().len(), 1);
+        pump.pad(BATCH * 3);
+        assert_eq!(sent.borrow().len(), 4);
         pump.flush();
-        assert_eq!(sent.borrow().len(), 1);
+        assert_eq!(sent.borrow().len(), 4);
     }
 
     #[test]

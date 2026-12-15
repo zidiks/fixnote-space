@@ -70,4 +70,13 @@ describe('Vad', () => {
     ])
     expect(events.map(([e]) => e)).toContain('end')
   })
+
+  it('detects quiet system loopback speech when configured with lower thresholds', () => {
+    const events = run(new Vad({ minSpeech: 0.003, minFloor: 0.0005 }), [
+      [0, 500],
+      [0.008, 1500],
+      [0, 1200],
+    ])
+    expect(events.map(([e]) => e)).toEqual(['start', 'end'])
+  })
 })

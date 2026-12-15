@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { quietestCut, SPEECH_RATE, splitAtQuiet } from './audio'
+import { normalizeQuietSpeech, quietestCut, SPEECH_RATE, splitAtQuiet } from './audio'
 import {
   cleanTranscript,
   collapseRepeats,
@@ -68,6 +68,28 @@ describe('quietestCut', () => {
     expect(parts.reduce((n, p) => n + p.length, 0)).toBe(s.length)
     for (const p of parts) expect(p.length).toBeLessThanOrEqual(SPEECH_RATE * 20)
     expect(splitAtQuiet(new Float32Array(10), 20)).toHaveLength(1)
+  })
+})
+
+describe('normalizeQuietSpeech', () => {
+  const rms = (s: Float32Array) => Math.sqrt(s.reduce((acc, v) => acc + v * v, 0) / s.length)
+
+  it('boosts quiet loopback speech into normal level without clipping', () => {
+    // 1 s silence + 1 s quiet speech (amplitude 0.01 -> RMS ~0.007).
+    const s = new Float32Array(SPEECH_RATE * 2)
+    for (let i = SPEECH_RATE; i < s.length; i++) s[i] = Math.sin(i / 4) * 0.01
+    const out = normalizeQuietSpeech(s)
+    expect(out).not.toBe(s)
+    expect(rms(out.subarray(SPEECH_RATE))).toBeGreaterThan(0.06)
+    expect(rms(out.subarray(SPEECH_RATE))).toBeLessThan(0.12)
+    expect(Math.max(...out.map(Math.abs))).toBeLessThanOrEqual(1)
+  })
+
+  it('leaves already-loud microphone speech and dead silence untouched', () => {
+    const loud = Float32Array.from({ length: SPEECH_RATE }, (_, i) => Math.sin(i / 4) * 0.2)
+    expect(normalizeQuietSpeech(loud)).toBe(loud)
+    const silent = new Float32Array(SPEECH_RATE)
+    expect(normalizeQuietSpeech(silent)).toBe(silent)
   })
 })
 

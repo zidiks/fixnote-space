@@ -42,24 +42,29 @@ const PAGE = 30
 
 export function useNotesInfinite(filter: NoteFilter, sort: NoteSort = 'edited') {
   const repo = useRepo()
+  const filterKey = JSON.stringify(filter)
   return useInfiniteQuery({
     queryKey: [...keys.list(filter), sort],
     queryFn: ({ pageParam }) => repo.listNotes({ filter, sort, cursor: pageParam, limit: PAGE }),
     initialPageParam: null as NoteCursor | null,
     getNextPageParam: (last) => last.nextCursor,
-    placeholderData: keepPreviousData,
+    // Keep previous rows only while changing sort on the same filter; never bleed items across tabs/folders.
+    placeholderData: (prev, prevQuery) =>
+      prevQuery && JSON.stringify(prevQuery.queryKey[2]) === filterKey ? prev : undefined,
   })
 }
 
 /** Pinned notes for a list: all of them, they are few. */
 export function usePinnedNotes(filter: NoteFilter, enabled = true, sort: NoteSort = 'edited') {
   const repo = useRepo()
+  const pinnedFilter = { ...filter, pinned: true }
+  const filterKey = JSON.stringify(pinnedFilter)
   return useQuery({
-    queryKey: [...keys.list({ ...filter, pinned: true }), sort],
-    queryFn: async () =>
-      (await repo.listNotes({ filter: { ...filter, pinned: true }, sort, limit: 200 })).items,
+    queryKey: [...keys.list(pinnedFilter), sort],
+    queryFn: async () => (await repo.listNotes({ filter: pinnedFilter, sort, limit: 200 })).items,
     enabled,
-    placeholderData: keepPreviousData,
+    placeholderData: (prev, prevQuery) =>
+      prevQuery && JSON.stringify(prevQuery.queryKey[2]) === filterKey ? prev : undefined,
   })
 }
 

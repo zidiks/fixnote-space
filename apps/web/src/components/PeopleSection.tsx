@@ -105,7 +105,7 @@ function EmailSuggestions({
       style={{ left: rect.left, top: rect.top, width: rect.width }}
       // Keep focus on the email input while clicking an option.
       onMouseDown={(e) => e.preventDefault()}
-      className="fixed z-[60] max-h-48 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-float"
+      className="pointer-events-auto fixed z-[60] max-h-48 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-float"
     >
       {items.map((addr, i) => (
         <button

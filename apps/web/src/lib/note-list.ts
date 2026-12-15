@@ -16,7 +16,8 @@ export function useNoteList(filter: NoteFilter, pinnedFirst: boolean) {
     [filter, pinnedFirst],
   )
   const query = useNotesInfinite(listFilter, sort)
-  const pinnedData = usePinnedNotes(filter, pinnedFirst, sort).data
+  const pinnedQuery = usePinnedNotes(filter, pinnedFirst, sort)
+  const pinnedData = pinnedQuery.data
   const pinned = useMemo(() => (pinnedFirst ? (pinnedData ?? []) : []), [pinnedFirst, pinnedData])
   const sentinel = useRef<HTMLDivElement>(null)
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query
@@ -48,6 +49,7 @@ export function useNoteList(filter: NoteFilter, pinnedFirst: boolean) {
     /** The date a note shows: when it was created (sorted by creation) or last edited. */
     date: sort === 'created' ? ('created' as const) : ('edited' as const),
     pending: query.isPending,
+    placeholder: query.isPlaceholderData || (pinnedFirst && pinnedQuery.isPlaceholderData),
     loadingMore: isFetchingNextPage,
     notes,
     pinned,

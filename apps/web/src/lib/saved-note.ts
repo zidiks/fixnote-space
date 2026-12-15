@@ -23,6 +23,8 @@ export function matches(
   if (filter.kind === 'skills' && !note.skill) return false
   if (filter.kind === 'links' && (!note.url || Boolean(note.skill))) return false
   if (filter.kind === 'notes' && (Boolean(note.url) || Boolean(note.skill))) return false
+  if (filter.ownership === 'personal' && note.sharedId !== null) return false
+  if (filter.ownership === 'shared' && note.sharedId === null) return false
   if (filter.updatedSince !== undefined && note.updatedAt < filter.updatedSince) return false
   if (filter.folderId) {
     let id = note.folderId
@@ -129,9 +131,11 @@ export function cacheSavedNote(qc: QueryClient, before: Note, saved: Note) {
   if (
     before.folderId !== saved.folderId ||
     before.type !== saved.type ||
-    !!before.url !== !!saved.url
+    !!before.url !== !!saved.url ||
+    Boolean(before.sharedId) !== Boolean(saved.sharedId)
   ) {
     void qc.invalidateQueries({ queryKey: ['navigation'] })
     void qc.invalidateQueries({ queryKey: ['notes', 'link-folders'] })
+    void qc.invalidateQueries({ queryKey: ['notes', 'section-ownership'] })
   }
 }

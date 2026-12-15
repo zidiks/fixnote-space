@@ -27,7 +27,7 @@ import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import { Placeholder } from '@tiptap/extensions'
 import { Fragment, type Node as PmNode, Slice } from '@tiptap/pm/model'
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react'
-import { updateYFragment, yUndoPluginKey } from '@tiptap/y-tiptap'
+import { updateYFragment, ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap'
 import {
   Bold,
   Clipboard,
@@ -618,6 +618,7 @@ export function NoteEditor({
     // of the preceding save, and an older response never replaces newer typing.
     const write = saves.current
       .then(async () => {
+        if (markdown === base.current) return
         callbacks.current.onStateChange?.('saving')
         const saved = await callbacks.current.onSave(markdown, base.current)
         base.current = saved.content
@@ -805,8 +806,19 @@ export function NoteEditor({
         return false
       },
     },
-    onUpdate: ({ editor: e }) => {
+    onUpdate: ({ editor: e, transaction }) => {
       if (protecting.current) return
+      // Initial Yjs binding hydration (_forceRerender), stored refreshes, and non-undo Yjs updates
+      // are not local edits: keep `latest` fresh without scheduling a save that bumps `edited_at`.
+      const ySyncMeta = transaction.getMeta(ySyncPluginKey) as
+        | { binding?: unknown; isChangeOrigin?: boolean; isUndoRedoOperation?: boolean }
+        | undefined
+      if (ySyncMeta?.binding || (ySyncMeta?.isChangeOrigin && !ySyncMeta?.isUndoRedoOperation)) {
+        latest.current = e.state.doc
+        return
+      }
+      // Automatic table schema normalization on non-user transactions must not mark a note dirty.
+      if (transaction.getMeta('fix-tables$')) return
       latest.current = e.state.doc
       pending.current = e.state.doc
       clearTimeout(timer.current)
@@ -1088,8 +1100,13 @@ export function NoteEditor({
 
   // Signing in lets the web app read pages: fill in the link cards that could not load before.
   const accountPhase = useAccount((s) => s.phase)
+  const prevAccountPhase = useRef(accountPhase)
   useEffect(() => {
-    if (accountPhase === 'ready' && editor && !editor.isDestroyed) retryLinkCards(editor.view)
+    const prev = prevAccountPhase.current
+    prevAccountPhase.current = accountPhase
+    if (prev !== 'ready' && accountPhase === 'ready' && editor && !editor.isDestroyed) {
+      retryLinkCards(editor.view)
+    }
   }, [accountPhase, editor])
 
   // The assistant changes this note: the change types in where it happens. Solo, it is one step of
@@ -1184,8 +1201,11 @@ export function NoteEditor({
         pending.current === null &&
         typeof latest.current === 'string' &&
         note.content !== latest.current
-      )
-        void lv.persist(latest.current)
+      ) {
+        const currentLatest = latest.current
+        latest.current = note.content
+        void lv.persist(currentLatest, { onlyIfOutside: true })
+      }
       return
     }
     if (pending.current !== null || note.content === base.current) return

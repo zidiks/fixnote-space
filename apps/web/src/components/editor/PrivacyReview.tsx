@@ -267,7 +267,7 @@ export function PrivacyReview({
       clearTimeout(timer)
       unregister()
       editor.off('transaction', onTransaction)
-      highlight(editor, null)
+      if (showing) highlight(editor, null)
     }
   }, [driver, editor, noteId])
 

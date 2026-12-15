@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // Only these parts of core: the worker bundle stays small.
 import { RUSSIAN_SPEECH_MODEL, SPEECH_MODELS, VOICE_ACTIVITY_MODEL } from '@fixnote/core/models'
-import { cleanTranscript } from '@fixnote/core/speech'
+import { cleanTranscript, normalizeQuietSpeech } from '@fixnote/core/speech'
 import { type AutomaticSpeechRecognitionPipeline, env, pipeline } from '@huggingface/transformers'
 // The same runtime transformers.js uses (one WebAssembly instance for all models here).
 import * as ort from 'onnxruntime-web/webgpu'
@@ -270,7 +270,7 @@ async function whisper(
 /** Minimum samples (200 ms at 16 kHz) worth sending to a speech model. */
 const MIN_AUDIO_SAMPLES = 3200
 const MIN_PEAK = 0.004
-const MIN_RMS = 0.0008
+const MIN_RMS = 0.0004
 
 /** True when the buffer actually carries sound, not dead zeros or floor noise. */
 function hasAudioSignal(audio: Float32Array): boolean {
@@ -295,6 +295,8 @@ async function route(req: Transcribe): Promise<{ text: string; language: string;
   let audio = req.audio
   const fallbackLang = req.language ?? req.prefer ?? 'en'
   if (!hasAudioSignal(audio)) return { text: '', language: fallbackLang }
+  // System loopback audio lacks browser AGC; boost quiet speech before Silero VAD and GigaAM.
+  audio = normalizeQuietSpeech(audio)
   const silero = await loadVad().catch(() => null)
   if (silero) {
     const speech = trimToSpeech(audio, await silero.spans(audio))

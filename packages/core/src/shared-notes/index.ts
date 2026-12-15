@@ -780,7 +780,12 @@ export class SharedNotes {
     sharedId: string,
     update: Uint8Array,
     markdown: string,
-    opts: { taken?: boolean; protect?: ProtectionChange; base?: string } = {},
+    opts: {
+      taken?: boolean
+      onlyIfOutside?: boolean
+      protect?: ProtectionChange
+      base?: string
+    } = {},
   ): Promise<Uint8Array | null> {
     return this.locked(async () => {
       const doc = await this.doc(sharedId)
@@ -791,6 +796,7 @@ export class SharedNotes {
         return null
       }
       const outside = opts.taken ? null : await this.absorbOutsideEdits(doc)
+      if (opts.onlyIfOutside && !outside) return null
       const combined = merge(outside ?? doc.state, update)
       const text = outside ? this.projector.toMarkdown(combined) : markdown
       const state = compactProtectedState(combined, text, opts.protect?.values)

@@ -11,6 +11,10 @@ export interface VadOptions {
   minSpeechMs: number
   /** A phrase is cut here even if the room never gets quiet. */
   maxMs: number
+  /** Quietest level counted as speech, whatever the room (lower for digital system loopback). */
+  minSpeech: number
+  /** Lowest noise floor the tracker can settle to. */
+  minFloor: number
 }
 
 export const VAD_DEFAULTS: VadOptions = {
@@ -18,17 +22,17 @@ export const VAD_DEFAULTS: VadOptions = {
   endSilenceMs: 900,
   minSpeechMs: 350,
   maxMs: 30_000,
+  minSpeech: 0.02,
+  minFloor: 0.002,
 }
 
-/** Quietest level counted as speech, whatever the room. */
-const MIN_SPEECH = 0.02
 /** Speech is this many times louder than the noise floor. */
 const OVER_FLOOR = 3
 
 export type VadEvent = 'start' | 'end' | 'cancel' | null
 
 export class Vad {
-  private floor = 0.01
+  private floor: number
   private loudSince: number | null = null
   private quietSince: number | null = null
   private speechStart: number | null = null
@@ -36,6 +40,7 @@ export class Vad {
 
   constructor(opts: Partial<VadOptions> = {}) {
     this.opts = { ...VAD_DEFAULTS, ...opts }
+    this.floor = Math.min(0.01, this.opts.minSpeech / 2)
   }
 
   get speaking(): boolean {
@@ -52,12 +57,12 @@ export class Vad {
    * `startMs` ago); `end`: it is over; `cancel`: what began was too short to be one.
    */
   push(rms: number, t: number): VadEvent {
-    const threshold = Math.max(MIN_SPEECH, this.floor * OVER_FLOOR)
+    const threshold = Math.max(this.opts.minSpeech, this.floor * OVER_FLOOR)
     const loud = rms > threshold
     // The floor follows the room: down at once, up slowly (and not while someone speaks).
     if (rms < this.floor) this.floor = rms * 0.3 + this.floor * 0.7
     else if (!this.speaking && !loud) this.floor = this.floor * 0.995 + rms * 0.005
-    this.floor = Math.max(this.floor, 0.002)
+    this.floor = Math.max(this.floor, this.opts.minFloor)
 
     if (this.speechStart === null) {
       if (!loud) {
