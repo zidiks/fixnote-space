@@ -144,6 +144,58 @@ export function linkUrlOf(markdown: string): string | null {
   return next ? standaloneUrl(next) : null
 }
 
+/**
+ * The human-written note / description inside a link note, excluding its `# Title`, its standalone
+ * URL line, and any folded `<details>…</details>` page text. Returns empty string when none exists.
+ */
+export function linkDescriptionOf(markdown: string): string {
+  const withoutDetails = markdown.replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, '').trim()
+  if (!withoutDetails) return ''
+  const lines = withoutDetails.split(/\r?\n/)
+  let idx = 0
+  // Skip leading blank lines.
+  while (idx < lines.length && !lines[idx]?.trim()) idx++
+  const first = lines[idx] ?? ''
+  if (standaloneUrl(first)) {
+    idx++
+  } else if (/^#{1,6}\s/.test(first)) {
+    idx++
+    while (idx < lines.length && !lines[idx]?.trim()) idx++
+    if (idx < lines.length && standaloneUrl(lines[idx] ?? '')) idx++
+  }
+  const rest = lines
+    .slice(idx)
+    .map((l) =>
+      l
+        .trim()
+        .replace(/^>\s?/, '')
+        .replace(/\\([\\`*_[\]<>#+-])/g, '$1'),
+    )
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return rest.length > 240 ? `${rest.slice(0, 239).trimEnd()}…` : rest
+}
+
+/**
+ * Rewrites a link note's title, URL, and description while preserving any trailing
+ * `<details>…</details>` saved page text block.
+ */
+export function updateLinkMarkdown(
+  existing: string,
+  patch: { title: string; url: string; description: string },
+): string {
+  const detailsMatch = existing.match(/<details\b[^>]*>[\s\S]*?<\/details>/i)
+  const url = cleanUrl(patch.url)
+  const title = oneLine(patch.title, 200) || linkHost(url) || url
+  const parts = [`# ${escapeInline(title)}`, url]
+  const desc = oneLine(patch.description, 600)
+  if (desc && desc !== title) parts.push(escapeInline(desc))
+  if (detailsMatch?.[0]) parts.push(detailsMatch[0].trim())
+  return `${parts.join('\n\n')}\n`
+}
+
 const urlPrefixSql = (expr: string) =>
   `(${expr} LIKE 'http://%' OR ${expr} LIKE 'https://%' OR ${expr} LIKE '<http://%' OR ${expr} LIKE '<https://%' OR ${expr} LIKE '[http://%' OR ${expr} LIKE '[https://%' OR ${expr} LIKE '[](http://%' OR ${expr} LIKE '[](https://%')`
 

@@ -1103,8 +1103,14 @@
 }
 .fixnote-editor .fixnote-app-card:hover .fixnote-app-menu-trigger,
 .fixnote-editor .fixnote-app-card:focus-within .fixnote-app-menu-trigger,
+.fixnote-editor .fixnote-app-card.ProseMirror-selectednode .fixnote-app-menu-trigger,
 .fixnote-editor .fixnote-app-menu-trigger:focus-visible {
   opacity: 1;
+}
+@media (hover: none) {
+  .fixnote-editor .fixnote-app-menu-trigger {
+    opacity: 0.9;
+  }
 }
 .fixnote-editor .fixnote-app-menu-trigger:hover {
   background: var(--color-card);
@@ -1115,7 +1121,7 @@
   width: 100%;
   border: 0;
   background: transparent;
-  transition: height 120ms ease;
+  overflow: hidden;
 }
 .fixnote-editor .fixnote-app-gate {
   display: flex;

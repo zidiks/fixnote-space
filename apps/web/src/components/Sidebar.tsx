@@ -87,10 +87,10 @@ export function Sidebar({
   const layout = useLayout()
   // The list on screen, or (notes layout) the one beside the open note.
   const list = useListRoute()
-  const whole = route.kind === 'overview' || route.kind === 'tidy'
+  const whole = route.kind === 'overview' || route.kind === 'tidy' || route.kind === 'links'
   const homeActive = layout === 'notes' ? list?.kind === 'home' && !whole : route.kind === 'home'
   const todayActive = layout === 'notes' && list?.kind === 'today' && !whole
-  const linksActive = layout === 'notes' ? list?.kind === 'links' && !whole : route.kind === 'links'
+  const linksActive = route.kind === 'links'
   const skillsActive =
     layout === 'notes' ? list?.kind === 'skills' && !whole : route.kind === 'skills'
   const overviewActive = layout === 'notes' && route.kind === 'overview'

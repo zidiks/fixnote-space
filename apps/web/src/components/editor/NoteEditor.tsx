@@ -120,6 +120,7 @@ import { CommentsLayer } from './CommentsPanel'
 import { CollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
 import { CommentsHighlight } from './comments-highlight'
+import { HyperlinkPopover } from './HyperlinkPopover'
 import { ImageTextDialog } from './ImageTextDialog'
 import { LiveCarets } from './LiveCarets'
 import { LinkCards, retryLinkCards } from './link-cards'
@@ -1480,6 +1481,7 @@ export function NoteEditor({
           hideBubble={Boolean(comments.draft || comments.activeThreadId)}
         />
       ) : null}
+      {editor ? <HyperlinkPopover editor={editor} readOnly={readOnly} /> : null}
       <CommentsLayer
         overviewOpen={comments.overviewOpen}
         readOnly={readOnly}

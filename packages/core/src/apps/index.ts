@@ -30,7 +30,12 @@ export const APP_MAX_HEIGHT = 680
 
 /** Matches a complete `` ```fixnote-app ... ``` `` or `~~~fixnote-app ... ~~~` block. */
 export const APP_FENCE_RE =
-  /^(`{3,}|~{3,})[ \t]*fixnote-app(?:[ \t]+([^\n]*))?[ \t]*\r?\n([\s\S]*?)^\1[ \t]*$/gm
+  /^(`{3,}|~{3,})[ \t]*fixnote-app(?:[ \t]+([^\r\n]*))?[ \t]*\r?\n([\s\S]*?)^\1+[ \t]*\r?$/gm
+
+/** Returns true when a codeBlock's `language` attribute marks an interactive `fixnote-app` block. */
+export function isAppFenceLanguage(language: string | null | undefined): boolean {
+  return Boolean(language && /^fixnote-app(?:\s|$)/i.test(language.trim()))
+}
 
 const ATTR_RE = /([a-zA-Z][\w-]*)\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s"']+))/g
 
@@ -311,6 +316,114 @@ export function summarizeAppBlocks(markdown: string, forCard = false): string {
   return markdown.replace(APP_FENCE_RE, (_full, _fence, info: string | undefined) =>
     appBlockPlainSummary(info ?? '', forCard),
   )
+}
+
+// ── Static safety classifier for auto-run vs click-to-run gating ─────────────
+
+export type AppSafetyTier = 'static' | 'safe-script' | 'untrusted'
+
+export type AppSafetyReason =
+  | 'dangerousTag'
+  | 'externalUrl'
+  | 'largeCode'
+  | 'dynamicCode'
+  | 'navigation'
+  | 'heavyLoop'
+  | 'insertMarkdown'
+
+export interface AppSafetyResult {
+  tier: AppSafetyTier
+  /** Harmless widgets render immediately in shared notes without an extra Run click. */
+  autoRunShared: boolean
+  /** Only pure static HTML/CSS/SVG widgets auto-run on public share links. */
+  autoRunPublic: boolean
+  reasons: AppSafetyReason[]
+}
+
+const STATIC_MAX_BYTES = 48 * 1024
+const SAFE_SCRIPT_MAX_BYTES = 24 * 1024
+const SAFE_SCRIPT_MAX_LINE_CHARS = 600
+
+const SAFETY_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+const SAFETY_TYPE_RE = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i
+const SAFETY_JS_MIMES = new Set([
+  '',
+  'text/javascript',
+  'application/javascript',
+  'text/ecmascript',
+  'application/ecmascript',
+  'module',
+])
+
+const DANGEROUS_TAG_RE =
+  /<\s*(?:meta|base|iframe|frame|frameset|object|embed|applet|link|form|portal|foreignobject)\b/i
+const INLINE_HANDLER_RE = /\son[a-z]{2,}\s*=/i
+const EXTERNAL_URL_RE =
+  /\b(?:https?:|ftp:|ws:|wss:|javascript:|vbscript:)|(?:^|[\s"'(=])\/\/[a-z0-9.-]|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import\b|url\(\s*["']?(?!#)/i
+const DYNAMIC_CODE_RE =
+  /\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|\\u\{[0-9a-f]+\}|\b(?:eval|Function|atob|fromCharCode|Blob|createObjectURL|Worker|SharedWorker|WebAssembly|Proxy|Reflect|__proto__|constructor|prototype)\b|\bimport\s*\(/
+const NAVIGATION_OR_INJECT_RE =
+  /\b(?:location|fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|navigator|globalThis)\b|\bwindow\s*\.\s*open\b|\bwindow\s*\[|\bdocument\s*\[|\bdocument\s*\.\s*(?:write|writeln)\b|\b(?:outerHTML|insertAdjacentHTML)\b|\b(?:top|parent|frames)\s*[.[]/
+const HEAVY_LOOP_RE =
+  /\b(?:while|do)\s*[({]|\bsetInterval\b|\brequestAnimationFrame\b|\bwebgl2?\b|\bfor\s*\(\s*;/i
+const INSERT_MD_RE = /\binsertMarkdown\b/
+
+/**
+ * Classifies a `fixnote-app` widget statically (fail-closed) so harmless visuals and simple
+ * interactive calculators/trackers render immediately, while complex, obfuscated, external-link,
+ * timer/loop, or note-mutating widgets prompt the user before running.
+ */
+export function analyzeAppSafety(code: string): AppSafetyResult {
+  const exec = stripAppStateTag(code)
+  const reasons = new Set<AppSafetyReason>()
+  const bytes = new TextEncoder().encode(exec).byteLength
+
+  if (DANGEROUS_TAG_RE.test(exec) || INLINE_HANDLER_RE.test(exec)) {
+    reasons.add('dangerousTag')
+  }
+
+  // Separate executable JS scripts from HTML/CSS markup.
+  const scripts: string[] = []
+  let hasExternalScriptSrc = false
+  const markupOnly = exec.replace(SAFETY_SCRIPT_RE, (full, attrs: string, body: string) => {
+    const m = SAFETY_TYPE_RE.exec(attrs)
+    const mime = (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim().toLowerCase()
+    if (!SAFETY_JS_MIMES.has(mime)) return full
+    if (/\bsrc\s*=/i.test(attrs)) hasExternalScriptSrc = true
+    if (body.trim()) scripts.push(body)
+    return ''
+  })
+
+  if (hasExternalScriptSrc || EXTERNAL_URL_RE.test(markupOnly)) {
+    reasons.add('externalUrl')
+  }
+
+  if (scripts.length === 0) {
+    if (bytes > STATIC_MAX_BYTES) reasons.add('largeCode')
+    if (reasons.size === 0) {
+      return { tier: 'static', autoRunShared: true, autoRunPublic: true, reasons: [] }
+    }
+    return { tier: 'untrusted', autoRunShared: false, autoRunPublic: false, reasons: [...reasons] }
+  }
+
+  const joinedScripts = scripts.join('\n')
+  if (bytes > SAFE_SCRIPT_MAX_BYTES) reasons.add('largeCode')
+  for (const line of joinedScripts.split(/\r?\n/)) {
+    if (line.length > SAFE_SCRIPT_MAX_LINE_CHARS) {
+      reasons.add('largeCode')
+      break
+    }
+  }
+  if (EXTERNAL_URL_RE.test(joinedScripts)) reasons.add('externalUrl')
+  if (DYNAMIC_CODE_RE.test(joinedScripts)) reasons.add('dynamicCode')
+  if (NAVIGATION_OR_INJECT_RE.test(joinedScripts)) reasons.add('navigation')
+  if (HEAVY_LOOP_RE.test(joinedScripts)) reasons.add('heavyLoop')
+  if (INSERT_MD_RE.test(joinedScripts)) reasons.add('insertMarkdown')
+
+  if (reasons.size === 0) {
+    return { tier: 'safe-script', autoRunShared: true, autoRunPublic: false, reasons: [] }
+  }
+  return { tier: 'untrusted', autoRunShared: false, autoRunPublic: false, reasons: [...reasons] }
 }
 
 /** Starter template inserted via `/app` in the editor SlashMenu. */

@@ -27,6 +27,7 @@ import { useNoteList } from '../lib/note-list'
 import type { DateGroup } from '../lib/time'
 import { NoteCard, NoteLine, NoteRow } from './NoteCard'
 import { SelectionBar } from './SelectionBar'
+import { ClockIcon } from './SidebarIcons'
 import { useCardColumns, VirtualList } from './VirtualList'
 
 export function useGroupLabel() {
@@ -71,14 +72,16 @@ export function ViewMenu({
   const setView = useUi((s) => s.setNoteView)
   const setSort = useUi((s) => s.setNoteSort)
   const Current = sortOnly
-    ? (SORTS.find((o) => o.sort === sort)?.icon ?? Clock)
+    ? sort === 'edited'
+      ? ClockIcon
+      : (SORTS.find((o) => o.sort === sort)?.icon ?? ClockIcon)
     : (VIEWS.find((v) => v.view === view)?.icon ?? LayoutGrid)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant={sortOnly ? 'ghost' : 'outline'}
-          size={sortOnly ? 'icon-xs' : 'icon-sm'}
+          size="icon-sm"
           className={cn(!sortOnly && 'rounded-full', className)}
           aria-label={sortOnly ? t('view.sort') : t('view.menu')}
         >

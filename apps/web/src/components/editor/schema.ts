@@ -13,11 +13,16 @@ export interface InteractiveNoteSchemaOptions extends NoteSchemaOptions {
  */
 export function noteSchema(opts: InteractiveNoteSchemaOptions = {}): AnyExtension[] {
   const { app, ...base } = opts
-  const appExt = FixnoteApp.configure({
+  const appConfig: Partial<FixnoteAppOptions> = {
     requireConsent: app?.requireConsent ?? (() => Boolean(base.readOnly)),
+    isPublicShare: Boolean(app?.isPublicShare),
     ...(app?.onExpand ? { onExpand: app.onExpand } : {}),
     ...(app?.onAskAi ? { onAskAi: app.onAskAi } : {}),
     ...(app?.onInsertRequest ? { onInsertRequest: app.onInsertRequest } : {}),
-  })
-  return headlessNoteSchema(base, NoteCodeBlock, appExt)
+    ...(app?.onContextMenu ? { onContextMenu: app.onContextMenu } : {}),
+    ...(app?.onOpenSettings ? { onOpenSettings: app.onOpenSettings } : {}),
+  }
+  const codeBlockExt = NoteCodeBlock.configure(appConfig)
+  const appExt = FixnoteApp.configure(appConfig)
+  return headlessNoteSchema(base, codeBlockExt, appExt)
 }

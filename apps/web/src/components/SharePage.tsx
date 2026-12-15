@@ -134,8 +134,9 @@ function SharedContent({ note }: { note: SharedNote }) {
         readOnly: true,
         resolveImage: async (fileId) => files.get(fileId) ?? null,
         app: {
-          // Public share links always require an explicit click before executing an embedded widget.
+          // Public share links gate scripted widgets while allowing pure static HTML/CSS/SVG visuals.
           requireConsent: () => true,
+          isPublicShare: true,
           onExpand: (target) => setExpandedApp(target),
           onContextMenu: (target) => setAppMenu(target),
           onOpenSettings: (target) => setAppSettings(target),

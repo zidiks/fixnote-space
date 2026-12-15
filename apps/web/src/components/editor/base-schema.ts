@@ -4,7 +4,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
-import { FixnoteAppBase } from './app-block-base'
+import { CompatCodeBlock, FixnoteAppBase } from './app-block-base'
 import { AttachmentFile } from './attachment-file'
 import { AttachmentImage } from './attachment-image'
 import { Callout } from './callout'
@@ -39,7 +39,7 @@ export function headlessNoteSchema(
   return [
     StarterKit.configure({
       ...(opts.live ? { undoRedo: false as const } : {}),
-      ...(customCodeBlock ? { codeBlock: false as const } : {}),
+      codeBlock: false as const,
       paragraph: false,
       // TrailingNode inserts an empty paragraph on ANY transaction (even meta-only ones like
       // link-card refresh or unmount cleanup), turning untouched notes into dirty edits.
@@ -62,7 +62,7 @@ export function headlessNoteSchema(
           },
     }),
     ImageAwareParagraph,
-    ...(customCodeBlock ? [customCodeBlock] : []),
+    customCodeBlock ?? CompatCodeBlock,
     customAppBlock ?? FixnoteAppBase,
     TaskList,
     TaskItem.configure({ nested: true }),

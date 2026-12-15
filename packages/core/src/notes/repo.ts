@@ -1,5 +1,5 @@
 import { ImageTexts } from '../attachments/image-text'
-import { LINK_SQL, linkUrlOf } from '../links/note'
+import { LINK_SQL, linkDescriptionOf, linkUrlOf } from '../links/note'
 import type { SqlDriver, SqlRow, SqlValue } from '../platform'
 import { containsProtectedReference } from '../privacy/reference'
 import { type ProtectionChange, receivedProtection, scrubProtectedCopies } from '../privacy/scrub'
@@ -126,7 +126,9 @@ function toSummary(row: NoteRow): NoteSummary {
     title: parsedSkill ? parsedSkill.meta.name : row.title,
     excerpt: parsedSkill
       ? parsedSkill.meta.description || deriveExcerpt(parsedSkill.body)
-      : deriveExcerpt(body),
+      : url
+        ? linkDescriptionOf(body)
+        : deriveExcerpt(body),
     tasks: parsedSkill ? null : taskProgress(body),
     cover: parsedSkill
       ? null
@@ -741,7 +743,7 @@ export class NotesRepo {
   async linkFolders(): Promise<{ folderId: string | null; count: number }[]> {
     const rows = await this.db.query<{ folder_id: string | null; cnt: number }>(
       `SELECT n.folder_id, count(*) AS cnt FROM notes n
-        WHERE n.deleted_at IS NULL AND ${LINK_SQL}
+        WHERE n.deleted_at IS NULL AND ${LINK_SQL} AND NOT ${SKILL_SQL}
         GROUP BY n.folder_id ORDER BY cnt DESC`,
     )
     return rows.map((r) => ({ folderId: r.folder_id, count: Number(r.cnt) }))
@@ -792,6 +794,66 @@ export class NotesRepo {
       `UPDATE folders SET name = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1 WHERE id = ? AND name IS NOT ?`,
       [clean, this.now(), id, clean],
     )
+  }
+
+  /** Persists explicit sibling folder order (`sort = 1, 2, …`), synced with the folder rows. */
+  async reorderFolders(orderedIds: string[]): Promise<void> {
+    if (!orderedIds.length) return
+    const ts = this.now()
+    await this.db.transaction(async (tx) => {
+      for (let i = 0; i < orderedIds.length; i++) {
+        const id = orderedIds[i]
+        if (!id) continue
+        await tx.execute(
+          `UPDATE folders SET sort = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+            WHERE id = ? AND deleted_at IS NULL AND sort IS NOT ?`,
+          [i + 1, ts, id, i + 1],
+        )
+      }
+    })
+  }
+
+  /**
+   * Deletes all saved link notes inside a folder (and its subfolders) without touching regular
+   * notes or skills. If the folder has no remaining non-link notes or subfolders, deletes the
+   * folder too. Returns how many links were deleted and whether the folder itself was removed.
+   */
+  async deleteFolderLinks(id: string): Promise<{ deletedLinks: number; removedFolder: boolean }> {
+    await this.assertWritableFolder(id)
+    const ts = this.now()
+    return this.db.transaction(async (tx) => {
+      const subtree = `WITH RECURSIVE sub(id) AS (
+          SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+            WHERE f.deleted_at IS NULL)
+        SELECT id FROM sub`
+      const linkRows = await tx.query<{ id: string }>(
+        `SELECT n.id FROM notes n
+          WHERE n.deleted_at IS NULL AND n.folder_id IN (${subtree})
+            AND ${LINK_SQL} AND NOT ${SKILL_SQL}`,
+        [id],
+      )
+      for (const r of linkRows) {
+        await tx.execute(
+          `UPDATE notes SET deleted_at = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+            WHERE id = ? AND deleted_at IS NULL`,
+          [ts, ts, r.id],
+        )
+      }
+      const [otherNotes] = await tx.query<{ cnt: number }>(
+        `SELECT count(*) AS cnt FROM notes n
+          WHERE n.deleted_at IS NULL AND n.folder_id IN (${subtree})`,
+        [id],
+      )
+      const hasOtherNotes = Number(otherNotes?.cnt ?? 0) > 0
+      if (!hasOtherNotes) {
+        await tx.execute(
+          `UPDATE folders SET deleted_at = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+            WHERE id IN (${subtree}) AND deleted_at IS NULL`,
+          [ts, ts, id],
+        )
+      }
+      return { deletedLinks: linkRows.length, removedFolder: !hasOtherNotes }
+    })
   }
 
   /** Brings back a deleted folder (its notes are not moved back; undo does that note by note). */

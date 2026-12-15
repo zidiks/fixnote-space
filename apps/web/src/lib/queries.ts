@@ -24,6 +24,7 @@ import {
   notifyNotesChanged,
   useAssistant,
 } from './assistant/assistant'
+import { useCommentAlerts } from './comments/store'
 import { useDb, useRepo } from './db'
 import { clearFoldedPositions } from './folded-storage'
 import { navBack } from './nav-history'
@@ -223,6 +224,8 @@ export function useInvalidateNotes() {
     return Promise.all([
       qc.invalidateQueries({ queryKey: keys.notes }),
       qc.invalidateQueries({ queryKey: keys.navigation }),
+      qc.invalidateQueries({ queryKey: ['comment-note-folders'] }),
+      qc.invalidateQueries({ queryKey: ['comment-notif-notes'] }),
     ])
   }
 }
@@ -254,7 +257,9 @@ export function useDeleteWithUndo() {
   const invalidate = useInvalidateNotes()
   return async (id: string) => {
     const route = useUi.getState().route
+    const before = await repo.getNote(id)
     if ((await deleteShared(repo, id)) === 'done') {
+      if (before?.sharedId) useCommentAlerts.getState().markReadLocal(before.sharedId)
       await invalidate()
       if (route.kind === 'note' && route.id === id) useUi.getState().navigate({ kind: 'home' })
       return
@@ -263,6 +268,9 @@ export function useDeleteWithUndo() {
     clearFoldedPositions(id)
     invalidateIndexerNote(id)
     await invalidate()
+    // For notes in a shared folder, schedule a sync right after the 15 s Undo grace period
+    // so server deletion and comment_events cleanup propagate promptly.
+    if (before?.sharedId) requestSync(16_000)
     if (route.kind === 'note' && route.id === id) navBack()
     toast(i18n.t('note.deleted'), {
       action: {
@@ -296,9 +304,11 @@ async function deleteShared(repo: NotesRepo, id: string): Promise<'done' | 'dele
   }
   if (doc.role === 'owner') {
     await ctx.shared.unshare(doc.sharedId)
+    useCommentAlerts.getState().markReadLocal(doc.sharedId)
     return 'delete'
   }
   await ctx.shared.leave(doc.sharedId)
+  useCommentAlerts.getState().markReadLocal(doc.sharedId)
   toast(i18n.t('people.left'))
   return 'done'
 }
@@ -348,8 +358,16 @@ export function useFolderMutations() {
       mutationFn: ({ id, name }: { id: string; name: string }) => repo.renameFolder(id, name),
       onSuccess: invalidate,
     }),
+    reorder: useMutation({
+      mutationFn: (orderedIds: string[]) => repo.reorderFolders(orderedIds),
+      onSuccess: invalidate,
+    }),
     remove: useMutation({
       mutationFn: (id: string) => repo.deleteFolder(id),
+      onSuccess: invalidate,
+    }),
+    removeLinks: useMutation({
+      mutationFn: (id: string) => repo.deleteFolderLinks(id),
       onSuccess: invalidate,
     }),
   }

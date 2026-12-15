@@ -67,6 +67,7 @@ export function useNoteComments({
   const [draft, setDraft] = useState<CapturedAnchor | null>(null)
   const [collaborators, setCollaborators] = useState<SharedMember[]>([])
   const [orphanThreadIds, setOrphanThreadIds] = useState<Set<string>>(() => new Set())
+  const [threadsLoaded, setThreadsLoaded] = useState(false)
   const [threadOffsets, setThreadOffsets] = useState<Map<string, number>>(() => new Map())
   const rangesRef = useRef<Map<string, { from: number; to: number }>>(new Map())
   const hadHighlightsRef = useRef(false)
@@ -90,22 +91,53 @@ export function useNoteComments({
 
   // Load & subscribe to comment threads.
   useEffect(() => {
+    setThreadsLoaded(false)
     if (live) {
       const ydoc = live.session.doc
       const map = ydoc.getMap(COMMENTS_FIELD)
-      const refresh = () => setThreads(readYComments(ydoc))
+      const refresh = () => {
+        setThreads(readYComments(ydoc))
+        setThreadsLoaded(true)
+      }
       refresh()
       map.observeDeep(refresh)
       return () => map.unobserveDeep(refresh)
     }
     let cancelled = false
     void repo.list(note.id).then((list) => {
-      if (!cancelled) setThreads(list)
+      if (!cancelled) {
+        setThreads(list)
+        setThreadsLoaded(true)
+      }
     })
     return () => {
       cancelled = true
     }
   }, [live, note.id, repo])
+
+  // Keep unread badges in sync with what the user is actively reading or what was deleted:
+  // - Live reply arriving on the currently open thread → mark read immediately.
+  // - Comments overview panel open → mark unread threads shown in it read.
+  // - Thread deleted by another collaborator → clear orphaned unread badge once loaded.
+  useEffect(() => {
+    if (!note.sharedId || !unreadThreadIds.size || useLlm.getState().localOnly) return
+    const shared = sharedContext()?.shared ?? null
+    if (overviewOpen) {
+      void markCommentsRead(shared, note.sharedId)
+      return
+    }
+    if (activeThreadId && unreadThreadIds.has(activeThreadId)) {
+      void markCommentsRead(shared, note.sharedId, activeThreadId)
+    }
+    if (threadsLoaded) {
+      const existingIds = new Set(threads.map((th) => th.id))
+      for (const tid of unreadThreadIds) {
+        if (!existingIds.has(tid)) {
+          void markCommentsRead(shared, note.sharedId, tid)
+        }
+      }
+    }
+  }, [activeThreadId, note.sharedId, overviewOpen, threads, threadsLoaded, unreadThreadIds])
 
   // Load collaborators for @mention autocomplete in shared notes (both editor and comments).
   useEffect(() => {
@@ -451,6 +483,9 @@ export function useNoteComments({
         mentions,
         createdAt: Date.now(),
       }
+      if (note.sharedId && unreadThreadIds.has(threadId) && !useLlm.getState().localOnly) {
+        void markCommentsRead(sharedContext()?.shared ?? null, note.sharedId, threadId)
+      }
       if (live && editor && !editor.isDestroyed) {
         addYCommentReply(live.session.doc, threadId, msg)
         await live.persist(editor.getMarkdown(), { immediate: true })
@@ -473,7 +508,18 @@ export function useNoteComments({
       await repo.save(note.id, updated)
       setThreads((prev) => prev.map((th) => (th.id === threadId ? updated : th)))
     },
-    [currentUser.email, currentUser.id, editor, live, note.id, readOnly, repo, threads],
+    [
+      currentUser.email,
+      currentUser.id,
+      editor,
+      live,
+      note.id,
+      note.sharedId,
+      readOnly,
+      repo,
+      threads,
+      unreadThreadIds,
+    ],
   )
 
   const setStatus = useCallback(
@@ -481,6 +527,14 @@ export function useNoteComments({
       if (readOnly) return
       if (status === 'resolved' && activeThreadId === threadId && !overviewOpen) {
         setActiveThreadId(null)
+      }
+      if (
+        status === 'resolved' &&
+        note.sharedId &&
+        unreadThreadIds.has(threadId) &&
+        !useLlm.getState().localOnly
+      ) {
+        void markCommentsRead(sharedContext()?.shared ?? null, note.sharedId, threadId)
       }
       if (live && editor && !editor.isDestroyed) {
         setYCommentStatus(live.session.doc, threadId, status)
@@ -493,7 +547,18 @@ export function useNoteComments({
       await repo.save(note.id, updated)
       setThreads((prev) => prev.map((th) => (th.id === threadId ? updated : th)))
     },
-    [activeThreadId, editor, live, note.id, overviewOpen, readOnly, repo, threads],
+    [
+      activeThreadId,
+      editor,
+      live,
+      note.id,
+      note.sharedId,
+      overviewOpen,
+      readOnly,
+      repo,
+      threads,
+      unreadThreadIds,
+    ],
   )
 
   const deleteMessage = useCallback(

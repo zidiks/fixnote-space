@@ -16,6 +16,7 @@ import { Home } from '../components/Home'
 import { InvitesDialog } from '../components/InvitesDialog'
 import { LayoutOnboarding } from '../components/LayoutOnboarding'
 import { LinkMoveDialog } from '../components/LinksBar'
+import { LinksView } from '../components/LinksView'
 import { ListView } from '../components/ListView'
 import { McpSavingsModal } from '../components/McpSavingsModal'
 import { NoNoteOpen, NoteColumn } from '../components/NoteColumn'
@@ -105,6 +106,8 @@ function Content() {
           <TidyView />
         </Suspense>
       )
+    case 'links':
+      return <LinksView route={route} />
     case 'note':
       return <OpenNote id={route.id} />
     default:
@@ -141,11 +144,12 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
   )
   const whole = (node: React.ReactNode) => (
     <main className="relative flex min-w-0 flex-1 flex-col bg-background [contain:layout_style]">
-      <div className="flex-1 overflow-y-auto">{node}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto">{node}</div>
     </main>
   )
   if (narrow) {
     if (route.kind === 'overview') return whole(<Home />)
+    if (route.kind === 'links') return whole(<LinksView route={route} />)
     if (route.kind === 'tidy')
       return whole(
         <Suspense fallback={null}>
@@ -161,6 +165,8 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
       <div ref={area} className="flex min-w-0 flex-1">
         {route.kind === 'overview' ? (
           whole(<Home />)
+        ) : route.kind === 'links' ? (
+          whole(<LinksView route={route} />)
         ) : route.kind === 'tidy' ? (
           whole(
             <Suspense fallback={null}>
@@ -392,7 +398,7 @@ function AppShell() {
             <NotesContent onNewNote={newNote} />
           ) : (
             <main className="relative flex min-w-0 flex-1 flex-col bg-background [contain:layout_style]">
-              <div className="flex-1 overflow-y-auto">
+              <div className="min-h-0 flex-1 overflow-y-auto">
                 <Content />
               </div>
             </main>

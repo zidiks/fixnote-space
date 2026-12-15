@@ -1,3 +1,4 @@
+import { isAppFenceLanguage, parseAppFenceInfo } from '@fixnote/core'
 import { Editor } from '@tiptap/core'
 import { describe, expect, it } from 'vitest'
 import { headlessNoteSchema } from './base-schema'
@@ -10,7 +11,7 @@ describe('FixnoteApp Markdown round-trip', () => {
       contentType: 'markdown',
     })
 
-  it('parses and serializes fixnote-app blocks with metadata and state intact', () => {
+  it('parses and serializes fixnote-app blocks as Yjs-compatible codeBlock nodes with metadata and state intact', () => {
     const md = [
       '# Revenue model',
       '',
@@ -23,32 +24,42 @@ describe('FixnoteApp Markdown round-trip', () => {
     ].join('\n')
 
     const editor = create(md)
-    const nodes: Array<{ type: string; attrs: Record<string, unknown> }> = []
+    const nodes: Array<{ type: string; language: string; text: string }> = []
     editor.state.doc.descendants((node) => {
-      if (node.type.name === 'fixnoteApp') nodes.push({ type: node.type.name, attrs: node.attrs })
+      if (node.type.name === 'codeBlock' && isAppFenceLanguage(node.attrs.language)) {
+        nodes.push({
+          type: node.type.name,
+          language: String(node.attrs.language),
+          text: node.textContent,
+        })
+      }
     })
     expect(nodes).toHaveLength(1)
-    expect(nodes[0]?.attrs).toEqual({
+    expect(parseAppFenceInfo(nodes[0]?.language ?? '')).toEqual({
       title: 'MRR Calculator',
       theme: 'custom',
       height: 320,
       description: 'Scenarios',
-      code: '<div>Hello</div>\n<script type="application/json" id="fixnote-state">{"mrr":1200}</script>',
     })
+    expect(nodes[0]?.text).toBe(
+      '<div>Hello</div>\n<script type="application/json" id="fixnote-state">{"mrr":1200}</script>',
+    )
 
     const out = editor.getMarkdown()
     expect(out).toBe(md)
     editor.destroy()
   })
 
-  it('keeps regular fenced code blocks as codeBlock nodes', () => {
+  it('keeps regular fenced code blocks as non-app codeBlock nodes', () => {
     const md = '```ts\nconst x = 1\n```'
     const editor = create(md)
     let appCount = 0
     let codeCount = 0
     editor.state.doc.descendants((node) => {
-      if (node.type.name === 'fixnoteApp') appCount++
-      if (node.type.name === 'codeBlock') codeCount++
+      if (node.type.name === 'codeBlock') {
+        if (isAppFenceLanguage(node.attrs.language)) appCount++
+        else codeCount++
+      }
     })
     expect(appCount).toBe(0)
     expect(codeCount).toBe(1)
@@ -93,13 +104,42 @@ describe('FixnoteApp Markdown round-trip', () => {
 
     const editor = create(md)
     const titles: string[] = []
-    let codeCount = 0
+    let plainCodeCount = 0
     editor.state.doc.descendants((node) => {
-      if (node.type.name === 'fixnoteApp') titles.push(String(node.attrs.title))
-      if (node.type.name === 'codeBlock') codeCount++
+      if (node.type.name === 'codeBlock') {
+        if (isAppFenceLanguage(node.attrs.language)) {
+          titles.push(parseAppFenceInfo(String(node.attrs.language)).title)
+        } else {
+          plainCodeCount++
+        }
+      }
     })
     expect(titles).toEqual(['Calc', 'Tracker', 'Timer'])
-    expect(codeCount).toBe(0)
+    expect(plainCodeCount).toBe(0)
+    expect(editor.getMarkdown()).toBe(md)
+    editor.destroy()
+  })
+
+  it('still serializes legacy fixnoteApp Yjs nodes cleanly back to Markdown', () => {
+    const editor = new Editor({
+      extensions: headlessNoteSchema(),
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'fixnoteApp',
+            attrs: {
+              title: 'Legacy',
+              theme: 'auto',
+              height: null,
+              description: '',
+              code: '<div>Still works</div>',
+            },
+          },
+        ],
+      },
+    })
+    expect(editor.getMarkdown()).toBe('```fixnote-app title="Legacy"\n<div>Still works</div>\n```')
     editor.destroy()
   })
 })

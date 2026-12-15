@@ -92,6 +92,7 @@ export function NoteView({ id }: { id: string }) {
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [commentCount, setCommentCount] = useState(0)
   const [privacyRevision, setPrivacyRevision] = useState(0)
+  const [bodyScrolled, setBodyScrolled] = useState(false)
   const editor = useRef<NoteEditorHandle>(null)
   const voice = useVoice((s) => s.status)
   const aiRequest = useUi((s) => s.aiRequest)
@@ -151,237 +152,239 @@ export function NoteView({ id }: { id: string }) {
   const pinned = n.pinnedAt !== null
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-6 pt-2 pb-32 sm:px-10">
-      <header className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 py-1 text-[13px] text-muted-foreground">
-        {/* The path shrinks (the title truncates) before the actions wrap to a new line. */}
-        <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
-          <button
-            type="button"
-            className="flex h-7 max-w-[40%] shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 pointer-coarse:h-9 hover:bg-accent hover:text-foreground"
-            onClick={() =>
-              navigate(
-                folder ? { kind: 'folder', id: folder.id } : { kind: 'home', filter: 'inbox' },
-              )
-            }
-          >
-            {folder ? (
-              <Folder className="size-3.5 shrink-0" />
-            ) : (
-              <Inbox className="size-3.5 shrink-0" />
-            )}
-            <span className="truncate">{folder?.name ?? t('common.noFolder')}</span>
-          </button>
-          <ChevronRight className="size-3.5 shrink-0 opacity-50" />
-          <span className="min-w-0 truncate text-foreground">
-            {n.title || t('common.untitled')}
-          </span>
-        </div>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 sm:px-10">
+        <header className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 py-1 text-[13px] text-muted-foreground">
+          {/* The path shrinks (the title truncates) before the actions wrap to a new line. */}
+          <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
+            <button
+              type="button"
+              className="flex h-7 max-w-[40%] shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 pointer-coarse:h-9 hover:bg-accent hover:text-foreground"
+              onClick={() =>
+                navigate(
+                  folder ? { kind: 'folder', id: folder.id } : { kind: 'home', filter: 'inbox' },
+                )
+              }
+            >
+              {folder ? (
+                <Folder className="size-3.5 shrink-0" />
+              ) : (
+                <Inbox className="size-3.5 shrink-0" />
+              )}
+              <span className="truncate">{folder?.name ?? t('common.noFolder')}</span>
+            </button>
+            <ChevronRight className="size-3.5 shrink-0 opacity-50" />
+            <span className="min-w-0 truncate text-foreground">
+              {n.title || t('common.untitled')}
+            </span>
+          </div>
 
-        {/* Status and actions: one group, which wraps below the path in a narrow window. */}
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <span className="shrink-0 tabular-nums" aria-live="polite">
-            {saveState === 'saving'
-              ? t('note.saving')
-              : t('note.edited', { time: formatRelative(n.updatedAt, i18n.resolvedLanguage) })}
-          </span>
+          {/* Status and actions: one group, which wraps below the path in a narrow window. */}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <span className="shrink-0 tabular-nums" aria-live="polite">
+              {saveState === 'saving'
+                ? t('note.saving')
+                : t('note.edited', { time: formatRelative(n.updatedAt, i18n.resolvedLanguage) })}
+            </span>
 
-          {/* Link notes get a direct Open in browser action in the top bar. */}
-          {n.url ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={() => void platform.openExternal(n.url as string)}
-                  aria-label={t('links.openInBrowser')}
-                >
-                  <ExternalLink />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('links.openInBrowser')}</TooltipContent>
-            </Tooltip>
-          ) : null}
-
-          {/* View only: nothing that would change the note. */}
-          {n.readOnly ? null : (
-            <>
-              {!n.url ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={() => editor.current?.attachFiles()}
-                      aria-label={t('menu.insertFile')}
-                    >
-                      <Paperclip />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t('menu.insertFile')}</TooltipContent>
-                </Tooltip>
-              ) : null}
-
-              {!n.url && !n.skill ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={() => void toggleVoice('note')}
-                      aria-label={t('voice.dictate')}
-                      aria-pressed={voice === 'recording'}
-                      className={cn(voice === 'recording' && 'text-destructive')}
-                    >
-                      <Mic />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {voiceKeys ? t('voice.dictateHint', { keys: voiceKeys }) : t('voice.dictate')}
-                  </TooltipContent>
-                </Tooltip>
-              ) : null}
-
+            {/* Link notes get a direct Open in browser action in the top bar. */}
+            {n.url ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    onClick={() => editor.current?.openAi('note')}
-                    aria-label={t('ai.title')}
+                    onClick={() => void platform.openExternal(n.url as string)}
+                    aria-label={t('links.openInBrowser')}
                   >
-                    <Sparkles />
+                    <ExternalLink />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>{t('ai.title')}</TooltipContent>
+                <TooltipContent>{t('links.openInBrowser')}</TooltipContent>
               </Tooltip>
-            </>
-          )}
+            ) : null}
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="relative"
-                onClick={() => editor.current?.toggleComments()}
-                aria-label={t('comments.title')}
-              >
-                <MessageSquare />
-                {unreadComments ? (
-                  <span
-                    className={cn(
-                      'absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[9px] font-semibold leading-none tabular-nums',
-                      unreadComments.mentions > 0
-                        ? 'bg-brand text-brand-foreground'
-                        : 'bg-foreground text-background',
-                    )}
-                  >
-                    {unreadComments.total > 99 ? '99+' : unreadComments.total}
-                  </span>
-                ) : commentCount > 0 ? (
-                  <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-muted px-0.5 text-[9px] font-semibold leading-none text-muted-foreground tabular-nums">
-                    {commentCount > 99 ? '99+' : commentCount}
-                  </span>
+            {/* View only: nothing that would change the note. */}
+            {n.readOnly ? null : (
+              <>
+                {!n.url ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => editor.current?.attachFiles()}
+                        aria-label={t('menu.insertFile')}
+                      >
+                        <Paperclip />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('menu.insertFile')}</TooltipContent>
+                  </Tooltip>
                 ) : null}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{t('comments.title')}</TooltipContent>
-          </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => setPinned.mutate({ id: n.id, pinned: !pinned })}
-                aria-label={pinned ? t('pin.unpin') : t('pin.pin')}
-                aria-pressed={pinned}
-                className={cn(pinned && 'text-brand')}
-              >
-                {pinned ? <PinOff /> : <Pin />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{pinned ? t('pin.unpin') : t('pin.pin')}</TooltipContent>
-          </Tooltip>
+                {!n.url && !n.skill ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => void toggleVoice('note')}
+                        aria-label={t('voice.dictate')}
+                        aria-pressed={voice === 'recording'}
+                        className={cn(voice === 'recording' && 'text-destructive')}
+                      >
+                        <Mic />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {voiceKeys ? t('voice.dictateHint', { keys: voiceKeys }) : t('voice.dictate')}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null}
 
-          {n.readOnly ? null : (
-            <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => editor.current?.openAi('note')}
+                      aria-label={t('ai.title')}
+                    >
+                      <Sparkles />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{t('ai.title')}</TooltipContent>
+                </Tooltip>
+              </>
+            )}
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="relative"
+                  onClick={() => editor.current?.toggleComments()}
+                  aria-label={t('comments.title')}
+                >
+                  <MessageSquare />
+                  {unreadComments ? (
+                    <span
+                      className={cn(
+                        'absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[9px] font-semibold leading-none tabular-nums',
+                        unreadComments.mentions > 0
+                          ? 'bg-brand text-brand-foreground'
+                          : 'bg-foreground text-background',
+                      )}
+                    >
+                      {unreadComments.total > 99 ? '99+' : unreadComments.total}
+                    </span>
+                  ) : commentCount > 0 ? (
+                    <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-muted px-0.5 text-[9px] font-semibold leading-none text-muted-foreground tabular-nums">
+                      {commentCount > 99 ? '99+' : commentCount}
+                    </span>
+                  ) : null}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('comments.title')}</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setPinned.mutate({ id: n.id, pinned: !pinned })}
+                  aria-label={pinned ? t('pin.unpin') : t('pin.pin')}
+                  aria-pressed={pinned}
+                  className={cn(pinned && 'text-brand')}
+                >
+                  {pinned ? <PinOff /> : <Pin />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{pinned ? t('pin.unpin') : t('pin.pin')}</TooltipContent>
+            </Tooltip>
+
+            {n.readOnly ? null : (
+              <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-xs" aria-label={t('note.moveTo')}>
+                        <FolderInput />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent>{t('note.moveTo')}</TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+                  <DropdownMenuLabel>{t('note.moveTo')}</DropdownMenuLabel>
+                  <DropdownMenuItem
+                    // After the menu has closed, so the dialog gets focus.
+                    onSelect={() => setTimeout(() => setNewFolder(true), 0)}
+                  >
+                    <FolderPlus />
+                    {t('menu.moveToNewFolder')}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => move.mutate({ id: n.id, folderId: null })}>
+                    <Inbox />
+                    <span className="flex-1">{t('common.noFolder')}</span>
+                    <Check className={cn(n.folderId !== null && 'invisible')} />
+                  </DropdownMenuItem>
+                  {folderTree(
+                    folders.filter((f) => f.access !== 'view' && (!n.skill || f.access !== 'edit')),
+                  ).map(({ folder: f, depth }) => (
+                    <DropdownMenuItem
+                      key={f.id}
+                      onSelect={() => move.mutate({ id: n.id, folderId: f.id })}
+                      style={{ paddingInlineStart: `${0.5 + depth}rem` }}
+                    >
+                      <Folder />
+                      <span className="flex-1">{f.name}</span>
+                      <Check className={cn(n.folderId !== f.id && 'invisible')} />
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+
+            {canShare ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-xs" aria-label={t('note.moveTo')}>
-                      <FolderInput />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent>{t('note.moveTo')}</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
-                <DropdownMenuLabel>{t('note.moveTo')}</DropdownMenuLabel>
-                <DropdownMenuItem
-                  // After the menu has closed, so the dialog gets focus.
-                  onSelect={() => setTimeout(() => setNewFolder(true), 0)}
-                >
-                  <FolderPlus />
-                  {t('menu.moveToNewFolder')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => move.mutate({ id: n.id, folderId: null })}>
-                  <Inbox />
-                  <span className="flex-1">{t('common.noFolder')}</span>
-                  <Check className={cn(n.folderId !== null && 'invisible')} />
-                </DropdownMenuItem>
-                {folderTree(
-                  folders.filter((f) => f.access !== 'view' && (!n.skill || f.access !== 'edit')),
-                ).map(({ folder: f, depth }) => (
-                  <DropdownMenuItem
-                    key={f.id}
-                    onSelect={() => move.mutate({ id: n.id, folderId: f.id })}
-                    style={{ paddingInlineStart: `${0.5 + depth}rem` }}
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => setSharing(true)}
+                    aria-label={t('share.button')}
                   >
-                    <Folder />
-                    <span className="flex-1">{f.name}</span>
-                    <Check className={cn(n.folderId !== f.id && 'invisible')} />
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+                    <Link2 />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t('share.button')}</TooltipContent>
+              </Tooltip>
+            ) : null}
 
-          {canShare ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={() => setSharing(true)}
-                  aria-label={t('share.button')}
-                >
-                  <Link2 />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('share.button')}</TooltipContent>
-            </Tooltip>
-          ) : null}
-
-          {n.readOnly ? null : (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={() => void onDelete()}
-                  loading={deleting}
-                  aria-label={t('note.delete')}
-                >
-                  <Trash2 />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('note.delete')}</TooltipContent>
-            </Tooltip>
-          )}
-        </div>
-      </header>
+            {n.readOnly ? null : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => void onDelete()}
+                    loading={deleting}
+                    aria-label={t('note.delete')}
+                  >
+                    <Trash2 />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t('note.delete')}</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
+        </header>
+      </div>
       {canShare ? <ShareDialog note={n} open={sharing} onOpenChange={setSharing} /> : null}
       <NewFolderDialog
         open={newFolder}
@@ -397,193 +400,210 @@ export function NoteView({ id }: { id: string }) {
         onClose={() => setConnectProject(false)}
       />
 
-      {n.type === 'daily' && n.dailyDate ? <DailyBar note={n} /> : null}
-      <ConflictBanner note={n} />
-      {(() => {
-        const parsedSkill = n.skill ? parseSkill(n.content) : null
-        const updateSkillContent = async (
-          nextContent: string,
-          opts?: { replaceBody?: boolean },
-        ) => {
-          const nextParsed = parseSkill(nextContent)
-          const cleanBody = nextParsed ? stripMangledFrontmatter(nextParsed.body) : null
-          const prevBody = parsedSkill ? stripMangledFrontmatter(parsedSkill.body) : null
-          // Sync editor doc when body changed or explicitly requested (Auto-fix / History restore).
-          const liveDoc = shared.live?.session.doc
-          if (cleanBody !== null && (opts?.replaceBody || cleanBody !== prevBody)) {
-            editor.current?.replaceBody(cleanBody, nextParsed?.meta)
-          } else if (liveDoc && nextParsed?.meta) {
-            liveDoc.transact(() => {
-              writeSkillMeta(liveDoc, nextParsed.meta)
-            }, 'skill')
-          }
-          let saved: Note
-          if (shared.live) {
-            await shared.live.persist(nextContent, { taken: true, immediate: true })
-            saved = (await repo.getNote(n.id)) ?? { ...n, content: nextContent }
-          } else {
-            saved = await repo.updateContent(n.id, nextContent, { base: n.content })
-          }
-          savedNote(n, saved)
-          await invalidate()
-          if (saved.folderId) void syncLinkedProjectsForFolder(driver, saved.folderId)
-        }
-        return (
-          <>
-            {shared.live && n.skill ? (
-              <div className="mt-3 overflow-hidden rounded-xl border border-sidebar-border bg-card/80 divide-y divide-border/60">
-                <LiveBar live={shared.live} isSkill embedded />
-                <SkillHeader
-                  note={n}
-                  folderName={folder?.name}
-                  embedded
-                  onConnectProject={folder ? () => setConnectProject(true) : undefined}
-                  onUpdateContent={updateSkillContent}
-                />
-              </div>
-            ) : (
+      <div
+        onScroll={(e) => {
+          const next = e.currentTarget.scrollTop > 1
+          setBodyScrolled((prev) => (prev === next ? prev : next))
+        }}
+        className={cn('min-h-0 flex-1 overflow-y-auto', bodyScrolled && 'fx-scroll-fade-top')}
+      >
+        <div className="mx-auto w-full max-w-3xl px-6 pb-32 sm:px-10">
+          {n.type === 'daily' && n.dailyDate ? <DailyBar note={n} /> : null}
+          <ConflictBanner note={n} />
+          {(() => {
+            const parsedSkill = n.skill ? parseSkill(n.content) : null
+            const updateSkillContent = async (
+              nextContent: string,
+              opts?: { replaceBody?: boolean },
+            ) => {
+              const nextParsed = parseSkill(nextContent)
+              const cleanBody = nextParsed ? stripMangledFrontmatter(nextParsed.body) : null
+              const prevBody = parsedSkill ? stripMangledFrontmatter(parsedSkill.body) : null
+              // Sync editor doc when body changed or explicitly requested (Auto-fix / History restore).
+              const liveDoc = shared.live?.session.doc
+              if (cleanBody !== null && (opts?.replaceBody || cleanBody !== prevBody)) {
+                editor.current?.replaceBody(cleanBody, nextParsed?.meta)
+              } else if (liveDoc && nextParsed?.meta) {
+                liveDoc.transact(() => {
+                  writeSkillMeta(liveDoc, nextParsed.meta)
+                }, 'skill')
+              }
+              let saved: Note
+              if (shared.live) {
+                await shared.live.persist(nextContent, { taken: true, immediate: true })
+                saved = (await repo.getNote(n.id)) ?? { ...n, content: nextContent }
+              } else {
+                saved = await repo.updateContent(n.id, nextContent, { base: n.content })
+              }
+              savedNote(n, saved)
+              await invalidate()
+              if (saved.folderId) void syncLinkedProjectsForFolder(driver, saved.folderId)
+            }
+            return (
               <>
-                {shared.live ? <LiveBar live={shared.live} /> : null}
-                {n.skill ? (
-                  <SkillHeader
-                    note={n}
-                    folderName={folder?.name}
-                    onConnectProject={folder ? () => setConnectProject(true) : undefined}
-                    onUpdateContent={updateSkillContent}
-                  />
-                ) : null}
-              </>
-            )}
-
-            <div className="mt-6">
-              {n.sharedId && !shared.live && !shared.failed ? (
-                <p className="text-sm text-muted-foreground">{t('people.connecting')}</p>
-              ) : (
-                (() => {
-                  // For all skills (both local and shared Yjs), edit only the clean instruction body
-                  // in Tiptap so YAML `---` frontmatter is never mangled into `<hr>` / `<h2>`.
-                  const cleanBody = parsedSkill ? stripMangledFrontmatter(parsedSkill.body) : null
-                  const editorNote = cleanBody !== null ? { ...n, content: cleanBody } : n
-                  return (
-                    <NoteEditor
-                      // Opening a shared note's live document builds the editor anew (its content source changes).
-                      key={`${n.id}:${shared.live ? 'live' : 'solo'}:${privacyRevision}`}
-                      ref={editor}
-                      note={editorNote}
-                      live={shared.live ?? undefined}
-                      onStateChange={setSaveState}
-                      onCommentCount={setCommentCount}
-                      onProtected={() => {
-                        if (!shared.live) setPrivacyRevision((revision) => revision + 1)
-                        else void invalidate()
-                      }}
-                      onRepeat={async (task, rule) => {
-                        // The days after this one that exist already follow the new rule too.
-                        const changed = await repo.applyRecurrence(
-                          n.dailyDate as string,
-                          task,
-                          rule,
-                        )
-                        for (const c of changed) qc.setQueryData(keys.note(c.id), c)
-                        if (changed.length) void invalidate()
-                      }}
-                      onSave={async (markdown, base, protect) => {
-                        // View only: what shows here are the others' edits; sync writes them to the note.
-                        if (n.readOnly) return n
-                        // Always read the latest stored skill metadata so Active/Draft or meta edits
-                        // made from SkillHeader are never overwritten by a pending editor debounce save.
-                        const latestNote = parsedSkill ? ((await repo.getNote(n.id)) ?? n) : n
-                        const latestMeta = parsedSkill
-                          ? (parseSkill(latestNote.content)?.meta ?? parsedSkill.meta)
-                          : null
-                        const fullMarkdown = latestMeta
-                          ? formatSkillMarkdown(
-                              { ...latestMeta, scope: latestNote.folderId ? 'folder' : 'global' },
-                              stripMangledFrontmatter(markdown),
-                            )
-                          : markdown
-                        const fullBase = parsedSkill ? latestNote.content : base
-                        let saved: Note
-                        let conflictCopy = false
-                        try {
-                          if (shared.live) {
-                            // A shared note: its document goes to the others (the Markdown is this device's
-                            // copy), saved with it in one step.
-                            const liveDoc = shared.live.session.doc
-                            if (latestMeta) {
-                              liveDoc.transact(() => {
-                                writeSkillMeta(liveDoc, {
-                                  ...latestMeta,
-                                  scope: latestNote.folderId ? 'folder' : 'global',
-                                })
-                              }, 'skill')
-                            }
-                            await shared.live.persist(fullMarkdown, { taken: Boolean(parsedSkill) })
-                            saved = (await repo.getNote(n.id)) ?? n
-                          } else
-                            saved = await repo.updateContent(n.id, fullMarkdown, {
-                              base: fullBase,
-                              ...(protect ? { protect } : {}),
-                              onConflictCopy: () => {
-                                conflictCopy = true
-                              },
-                            })
-                        } catch (err) {
-                          // Made view only while open (the last save of the editor being closed).
-                          if (err instanceof ReadOnlyError && !protect) return n
-                          throw err
-                        }
-                        savedNote(n, saved)
-                        if (conflictCopy) void invalidate()
-                        if (parsedSkill && saved.folderId) {
-                          void syncLinkedProjectsForFolder(driver, saved.folderId)
-                        }
-                        return parsedSkill
-                          ? {
-                              ...saved,
-                              content: stripMangledFrontmatter(
-                                parseSkill(saved.content)?.body ?? markdown,
-                              ),
-                            }
-                          : saved
-                      }}
-                      onLeave={(markdown) => {
-                        // A shared note or skill belongs to its people: never thrown away or tidied from here.
-                        if (n.sharedId || n.skill) return
-                        // A note left blank is not worth keeping: nothing to remember, nothing to tidy later.
-                        if (n.type === 'text' && !markdown.trim()) {
-                          void repo.deleteNote(n.id).then(invalidate)
-                          return
-                        }
-                        // A fresh note without a folder: offer a folder and a title for it.
-                        const fresh = Date.now() - n.createdAt < 2 * 3600_000
-                        if (
-                          n.type === 'text' &&
-                          fresh &&
-                          n.folderId === null &&
-                          markdown.trim().length >= 80
-                        ) {
-                          void suggestForNewNote(n, {
-                            tidy,
-                            audit,
-                            refresh: async () => {
-                              await Promise.all([
-                                invalidate(),
-                                qc.invalidateQueries({ queryKey: ['tidy'] }),
-                              ])
-                            },
-                            review: () => useUi.getState().navigate({ kind: 'tidy' }),
-                          })
-                        }
-                      }}
+                {shared.live && n.skill ? (
+                  <div className="mt-3 overflow-hidden rounded-xl border border-sidebar-border bg-card/80 divide-y divide-border/60">
+                    <LiveBar live={shared.live} isSkill embedded />
+                    <SkillHeader
+                      note={n}
+                      folderName={folder?.name}
+                      embedded
+                      onConnectProject={folder ? () => setConnectProject(true) : undefined}
+                      onUpdateContent={updateSkillContent}
                     />
-                  )
-                })()
-              )}
-            </div>
-          </>
-        )
-      })()}
+                  </div>
+                ) : (
+                  <>
+                    {shared.live ? <LiveBar live={shared.live} /> : null}
+                    {n.skill ? (
+                      <SkillHeader
+                        note={n}
+                        folderName={folder?.name}
+                        onConnectProject={folder ? () => setConnectProject(true) : undefined}
+                        onUpdateContent={updateSkillContent}
+                      />
+                    ) : null}
+                  </>
+                )}
+
+                <div className="mt-6">
+                  {n.sharedId && !shared.live && !shared.failed ? (
+                    <p className="text-sm text-muted-foreground">{t('people.connecting')}</p>
+                  ) : (
+                    (() => {
+                      // For all skills (both local and shared Yjs), edit only the clean instruction body
+                      // in Tiptap so YAML `---` frontmatter is never mangled into `<hr>` / `<h2>`.
+                      const cleanBody = parsedSkill
+                        ? stripMangledFrontmatter(parsedSkill.body)
+                        : null
+                      const editorNote = cleanBody !== null ? { ...n, content: cleanBody } : n
+                      return (
+                        <NoteEditor
+                          // Opening a shared note's live document builds the editor anew (its content source changes).
+                          key={`${n.id}:${shared.live ? 'live' : 'solo'}:${privacyRevision}`}
+                          ref={editor}
+                          note={editorNote}
+                          live={shared.live ?? undefined}
+                          onStateChange={setSaveState}
+                          onCommentCount={setCommentCount}
+                          onProtected={() => {
+                            if (!shared.live) setPrivacyRevision((revision) => revision + 1)
+                            else void invalidate()
+                          }}
+                          onRepeat={async (task, rule) => {
+                            // The days after this one that exist already follow the new rule too.
+                            const changed = await repo.applyRecurrence(
+                              n.dailyDate as string,
+                              task,
+                              rule,
+                            )
+                            for (const c of changed) qc.setQueryData(keys.note(c.id), c)
+                            if (changed.length) void invalidate()
+                          }}
+                          onSave={async (markdown, base, protect) => {
+                            // View only: what shows here are the others' edits; sync writes them to the note.
+                            if (n.readOnly) return n
+                            // Always read the latest stored skill metadata so Active/Draft or meta edits
+                            // made from SkillHeader are never overwritten by a pending editor debounce save.
+                            const latestNote = parsedSkill ? ((await repo.getNote(n.id)) ?? n) : n
+                            const latestMeta = parsedSkill
+                              ? (parseSkill(latestNote.content)?.meta ?? parsedSkill.meta)
+                              : null
+                            const fullMarkdown = latestMeta
+                              ? formatSkillMarkdown(
+                                  {
+                                    ...latestMeta,
+                                    scope: latestNote.folderId ? 'folder' : 'global',
+                                  },
+                                  stripMangledFrontmatter(markdown),
+                                )
+                              : markdown
+                            const fullBase = parsedSkill ? latestNote.content : base
+                            let saved: Note
+                            let conflictCopy = false
+                            try {
+                              if (shared.live) {
+                                // A shared note: its document goes to the others (the Markdown is this device's
+                                // copy), saved with it in one step.
+                                const liveDoc = shared.live.session.doc
+                                if (latestMeta) {
+                                  liveDoc.transact(() => {
+                                    writeSkillMeta(liveDoc, {
+                                      ...latestMeta,
+                                      scope: latestNote.folderId ? 'folder' : 'global',
+                                    })
+                                  }, 'skill')
+                                }
+                                await shared.live.persist(fullMarkdown, {
+                                  taken: Boolean(parsedSkill),
+                                })
+                                saved = (await repo.getNote(n.id)) ?? n
+                              } else
+                                saved = await repo.updateContent(n.id, fullMarkdown, {
+                                  base: fullBase,
+                                  ...(protect ? { protect } : {}),
+                                  onConflictCopy: () => {
+                                    conflictCopy = true
+                                  },
+                                })
+                            } catch (err) {
+                              // Made view only while open (the last save of the editor being closed).
+                              if (err instanceof ReadOnlyError && !protect) return n
+                              throw err
+                            }
+                            savedNote(n, saved)
+                            if (conflictCopy) void invalidate()
+                            if (parsedSkill && saved.folderId) {
+                              void syncLinkedProjectsForFolder(driver, saved.folderId)
+                            }
+                            return parsedSkill
+                              ? {
+                                  ...saved,
+                                  content: stripMangledFrontmatter(
+                                    parseSkill(saved.content)?.body ?? markdown,
+                                  ),
+                                }
+                              : saved
+                          }}
+                          onLeave={(markdown) => {
+                            // A shared note or skill belongs to its people: never thrown away or tidied from here.
+                            if (n.sharedId || n.skill) return
+                            // A note left blank is not worth keeping: nothing to remember, nothing to tidy later.
+                            if (n.type === 'text' && !markdown.trim()) {
+                              void repo.deleteNote(n.id).then(invalidate)
+                              return
+                            }
+                            // A fresh note without a folder: offer a folder and a title for it.
+                            const fresh = Date.now() - n.createdAt < 2 * 3600_000
+                            if (
+                              n.type === 'text' &&
+                              fresh &&
+                              n.folderId === null &&
+                              markdown.trim().length >= 80
+                            ) {
+                              void suggestForNewNote(n, {
+                                tidy,
+                                audit,
+                                refresh: async () => {
+                                  await Promise.all([
+                                    invalidate(),
+                                    qc.invalidateQueries({ queryKey: ['tidy'] }),
+                                  ])
+                                },
+                                review: () => useUi.getState().navigate({ kind: 'tidy' }),
+                              })
+                            }
+                          }}
+                        />
+                      )
+                    })()
+                  )}
+                </div>
+              </>
+            )
+          })()}
+        </div>
+      </div>
     </div>
   )
 }

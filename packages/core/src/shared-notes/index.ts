@@ -928,7 +928,7 @@ export class SharedNotes {
     // Then what changed in the folders here (after linking what the server has, so a note another
     // device already put in a folder is linked, not put in again).
     for (const f of settled) {
-      await this.sendFolderChanges(f)
+      await this.sendFolderChanges(f, report)
       await this.syncLayout(f, report)
     }
 
@@ -1157,7 +1157,10 @@ export class SharedNotes {
    * join it, notes deleted in it are deleted for everyone, and the owner's notes moved out of it
    * leave it.
    */
-  private async sendFolderChanges(f: SharedFolderMembership): Promise<void> {
+  private async sendFolderChanges(
+    f: SharedFolderMembership,
+    report: SharedSyncReport,
+  ): Promise<void> {
     const [row] = await this.db.query<FolderRow>(
       'SELECT * FROM shared_folders WHERE shared_id = ?',
       [f.folderId],
@@ -1178,12 +1181,14 @@ export class SharedNotes {
         if (d.deleted_at > this.now() - DELETE_GRACE_MS) continue
         await this.remote.deleteFolderNote(d.shared_id)
         await this.drop(d.shared_id, 'delete')
+        report.removed.push({ sharedId: d.shared_id, kept: false })
       } else if (!d.folder_id || !subtree.has(d.folder_id)) {
         // Moved out by the owner: members lose it. (An editor cannot take a note out.)
         if (!own) continue
         await this.prepareProtectedDetach(d.shared_id)
         await this.remote.removeFromFolder(d.shared_id)
         await this.drop(d.shared_id, 'keep')
+        report.removed.push({ sharedId: d.shared_id, kept: true })
       }
     }
     const candidates = await this.db.query<{

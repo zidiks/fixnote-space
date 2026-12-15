@@ -1,4 +1,4 @@
-import { STARTER_APP_CODE, STARTER_APP_TITLE } from '@fixnote/core'
+import { formatAppFenceInfo, STARTER_APP_CODE, STARTER_APP_TITLE } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { cn } from '@fixnote/ui'
 import type { Editor } from '@tiptap/react'
@@ -164,14 +164,11 @@ export function SlashMenu({
             .deleteRange(r)
             .insertContent([
               {
-                type: 'fixnoteApp',
+                type: 'codeBlock',
                 attrs: {
-                  title: STARTER_APP_TITLE,
-                  theme: 'auto',
-                  height: null,
-                  description: '',
-                  code: STARTER_APP_CODE,
+                  language: formatAppFenceInfo({ title: STARTER_APP_TITLE }),
                 },
+                content: [{ type: 'text', text: STARTER_APP_CODE }],
               },
               { type: 'paragraph' },
             ])

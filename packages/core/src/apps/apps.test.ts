@@ -3,14 +3,17 @@ import { chunkNote } from '../ai/chunk'
 import { deriveExcerpt, toPlainText } from '../notes/markdown'
 import { buildNoteOutline, collapseLargeDetails, extractSection } from '../notes/sections'
 import {
+  analyzeAppSafety,
   clearAppState,
   extractAppParams,
   extractAppState,
   formatAppBlockMarkdown,
   formatAppFenceInfo,
+  isAppFenceLanguage,
   parseAppFenceInfo,
   replaceAppParams,
   replaceAppState,
+  STARTER_APP_CODE,
   stripAppStateTag,
   summarizeAppBlocks,
   validateAppState,
@@ -140,5 +143,50 @@ Closing notes.`
       compact: true,
     })
     expect(stripAppStateTag(updated as string)).toBe('<div id="app"></div>')
+  })
+
+  it('classifies harmless static and safe-script widgets vs untrusted widgets', () => {
+    expect(isAppFenceLanguage('fixnote-app title="Budget"')).toBe(true)
+    expect(isAppFenceLanguage('fixnote-app')).toBe(true)
+    expect(isAppFenceLanguage('typescript')).toBe(false)
+
+    // Pure HTML/CSS/SVG visual: auto-runs everywhere.
+    const staticWidget = analyzeAppSafety(
+      '<div class="fn-stack"><div class="fn-stat"><strong>$4,200</strong></div></div>',
+    )
+    expect(staticWidget).toEqual({
+      tier: 'static',
+      autoRunShared: true,
+      autoRunPublic: true,
+      reasons: [],
+    })
+
+    // Starter calculator: clean readable JS without loops/network/insertMarkdown.
+    const safeCalc = analyzeAppSafety(STARTER_APP_CODE)
+    expect(safeCalc).toEqual({
+      tier: 'safe-script',
+      autoRunShared: true,
+      autoRunPublic: false,
+      reasons: [],
+    })
+
+    // Risky patterns require explicit click-to-run.
+    const withTimer = analyzeAppSafety(
+      '<div id="t"></div><script>setInterval(() => {}, 50)</script>',
+    )
+    expect(withTimer.tier).toBe('untrusted')
+    expect(withTimer.autoRunShared).toBe(false)
+    expect(withTimer.reasons).toContain('heavyLoop')
+
+    const withMetaRefresh = analyzeAppSafety(
+      '<meta http-equiv="refresh" content="0;url=https://evil.example"><div>Hi</div>',
+    )
+    expect(withMetaRefresh.tier).toBe('untrusted')
+    expect(withMetaRefresh.reasons).toContain('dangerousTag')
+    expect(withMetaRefresh.reasons).toContain('externalUrl')
+
+    const withEval = analyzeAppSafety('<script>eval("1+1")</script>')
+    expect(withEval.tier).toBe('untrusted')
+    expect(withEval.reasons).toContain('dynamicCode')
   })
 })

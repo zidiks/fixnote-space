@@ -41,6 +41,7 @@ import { platform } from '../lib/platform'
 import { useDeleteWithUndo, useFolders, useMoveNote, useSetPinned } from '../lib/queries'
 import { useNotePress } from '../lib/selection'
 import { formatCardDate } from '../lib/time'
+import { CheckSquareIcon, FolderIcon, PinIcon } from './SidebarIcons'
 import { exportSkillMarkdown } from './SkillDialogs'
 
 const LOCAL_IMG_SRC = /^(data:image\/|blob:)/i
@@ -260,17 +261,29 @@ function CommentBadge({ sharedId }: { sharedId: string | null }) {
 }
 
 /** Small marks after the date: pinned, shared, unread comments, the subfolder. */
-function useMarks(note: NoteSummary, inFolder: string | undefined) {
+function useMarks(
+  note: NoteSummary,
+  inFolder: string | undefined,
+  opts?: { quietIcons?: boolean },
+) {
   const { t } = useTranslation()
   const folders = useFolders().data ?? []
   const subfolder =
     inFolder && note.folderId && note.folderId !== inFolder
       ? folders.find((f) => f.id === note.folderId)?.name
       : undefined
+  const quiet = opts?.quietIcons
   return (
     <>
       {note.pinnedAt !== null ? (
-        <Pin className="size-3.5 shrink-0 text-brand" aria-label={t('pin.pinned')} />
+        quiet ? (
+          <PinIcon
+            className="size-3.5 shrink-0 text-muted-foreground"
+            aria-label={t('pin.pinned')}
+          />
+        ) : (
+          <Pin className="size-3.5 shrink-0 text-brand" aria-label={t('pin.pinned')} />
+        )
       ) : null}
       {note.sharedId ? (
         <Users className="size-3.5 shrink-0 text-brand" aria-label={t('people.badge')} />
@@ -295,7 +308,11 @@ function useMarks(note: NoteSummary, inFolder: string | undefined) {
       ) : null}
       {subfolder ? (
         <span className="flex min-w-0 items-center gap-1">
-          <Folder className="size-3.5 shrink-0" />
+          {quiet ? (
+            <FolderIcon className="size-3.5 shrink-0" />
+          ) : (
+            <Folder className="size-3.5 shrink-0" />
+          )}
           <span className="truncate">{subfolder}</span>
         </span>
       ) : null}
@@ -303,10 +320,10 @@ function useMarks(note: NoteSummary, inFolder: string | undefined) {
   )
 }
 
-function Tasks({ tasks }: { tasks: NoteSummary['tasks'] }) {
+function Tasks({ tasks, quiet }: { tasks: NoteSummary['tasks']; quiet?: boolean }) {
   return tasks ? (
     <span className="flex shrink-0 items-center gap-1 tabular-nums">
-      <CheckSquare className="size-3.5" />
+      {quiet ? <CheckSquareIcon className="size-3.5" /> : <CheckSquare className="size-3.5" />}
       {tasks.done}/{tasks.total}
     </span>
   ) : null
@@ -492,7 +509,7 @@ function NoteSnippetView({
   excerpt,
 }: ItemProps & { active?: boolean; excerpt?: React.ReactNode }) {
   const { t, i18n } = useTranslation()
-  const marks = useMarks(note, inFolder)
+  const marks = useMarks(note, inFolder, { quietIcons: true })
   const press = useNotePress(note)
   const text = excerpt ?? note.excerpt
 
@@ -509,24 +526,26 @@ function NoteSnippetView({
         )}
       >
         {press.selecting ? <SelectMark selected={press.selected} className="mt-0.5" /> : null}
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5">
-            {note.skill || note.url ? <NoteItemIcon note={note} className="size-3.5" /> : null}
-            <span
-              className={cn(
-                'block min-w-0 flex-1 truncate text-sm font-medium',
-                !note.title && 'text-muted-foreground',
-              )}
-            >
-              {note.title || t('common.untitled')}
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="flex flex-col gap-0.5">
+            <span className="flex items-center gap-1.5">
+              {note.skill || note.url ? <NoteItemIcon note={note} className="size-3.5" /> : null}
+              <span
+                className={cn(
+                  'block min-w-0 flex-1 truncate text-sm font-medium leading-5',
+                  !note.title && 'text-muted-foreground',
+                )}
+              >
+                {note.title || t('common.untitled')}
+              </span>
             </span>
+            {text ? (
+              <span className="line-clamp-2 text-[13px] leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">
+                {text}
+              </span>
+            ) : null}
           </span>
-          {text ? (
-            <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-              {text}
-            </span>
-          ) : null}
-          <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5 text-xs font-medium leading-4 text-muted-foreground">
             {note.type === 'daily' ? <CalendarDays className="size-3.5 shrink-0" /> : null}
             <span className="shrink-0">
               {formatCardDate(
@@ -535,7 +554,7 @@ function NoteSnippetView({
               )}
             </span>
             {marks}
-            <Tasks tasks={note.tasks} />
+            <Tasks tasks={note.tasks} quiet />
           </span>
         </span>
         {note.cover ? <Thumb src={note.cover} small /> : null}

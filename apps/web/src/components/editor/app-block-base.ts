@@ -2,16 +2,45 @@ import {
   APP_MAX_HEIGHT,
   APP_MIN_HEIGHT,
   type AppThemeMode,
+  appFenceMarker,
   formatAppBlockMarkdown,
+  isAppFenceLanguage,
   parseAppFenceInfo,
 } from '@fixnote/core'
-import { type JSONContent, type MarkdownToken, mergeAttributes, Node } from '@tiptap/core'
+import { type JSONContent, mergeAttributes, Node } from '@tiptap/core'
+import CodeBlock from '@tiptap/extension-code-block'
 
-const FENCE_OPEN = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*fixnote-app(?:[ \t]+([^\n]*))?[ \t]*(?:\r?\n|$)/
+function codeBlockText(node: JSONContent): string {
+  if (!Array.isArray(node.content)) return ''
+  return node.content.map((c) => (typeof c.text === 'string' ? c.text : '')).join('')
+}
 
 /**
- * Headless schema definition for interactive ` ```fixnote-app ` blocks. Used directly by Yjs ⇄
- * Markdown projection and extended with the sandboxed interactive `NodeView` in `app-block.ts`.
+ * Backward-compatible `codeBlock` extension used by both headless projection and the live editor.
+ *
+ * Interactive `fixnote-app` widgets are stored as standard `codeBlock` nodes in ProseMirror/Yjs
+ * (`language = 'fixnote-app title="…"'`) so older Fixnote versions opening a shared folder never
+ * crash or delete unknown Yjs node types — they safely render and preserve them as code blocks.
+ */
+export const CompatCodeBlock = CodeBlock.extend({
+  priority: 200,
+
+  renderMarkdown(node: JSONContent) {
+    const lang = typeof node.attrs?.language === 'string' ? node.attrs.language : ''
+    const code = codeBlockText(node)
+    if (isAppFenceLanguage(lang)) {
+      return formatAppBlockMarkdown(parseAppFenceInfo(lang), code)
+    }
+    const body = code.replace(/\r\n?/g, '\n')
+    const fence = appFenceMarker(body)
+    return body ? `${fence}${lang}\n${body}\n${fence}` : `${fence}${lang}\n${fence}`
+  },
+})
+
+/**
+ * Legacy schema definition for pre-existing Yjs documents that still contain a `fixnoteApp` node.
+ * Intentionally has no `markdownTokenizer` so all new Markdown parses create backward-compatible
+ * `codeBlock` nodes instead.
  */
 export const FixnoteAppBase = Node.create({
   name: 'fixnoteApp',
@@ -71,58 +100,6 @@ export const FixnoteAppBase = Node.create({
       }),
       String(node.attrs.title ?? 'Interactive app'),
     ]
-  },
-
-  markdownTokenizer: {
-    name: 'fixnoteApp',
-    level: 'block',
-    start: (src: string) => src.search(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*fixnote-app(?=[ \t\r\n]|$)/m),
-    tokenize(src: string) {
-      const open = FENCE_OPEN.exec(src)
-      if (!open?.[1]) return undefined
-      const markerChar = open[1][0] as string
-      const markerLen = open[1].length
-      const info = open[2] ?? ''
-      const rest = src.slice(open[0].length)
-      const closeRe = new RegExp(`^[ ]{0,3}${markerChar}{${markerLen},}[ \\t]*(?:\\r?\\n|$)`, 'm')
-      const close = closeRe.exec(rest)
-      let raw: string
-      let code: string
-      if (close) {
-        code = rest.slice(0, close.index).replace(/\r?\n$/, '')
-        raw = src.slice(0, open[0].length + close.index + close[0].length)
-      } else {
-        code = rest.replace(/\r?\n$/, '')
-        raw = src
-      }
-      const meta = parseAppFenceInfo(info)
-      return {
-        type: 'fixnoteApp',
-        raw,
-        title: meta.title,
-        theme: meta.theme,
-        height: meta.height,
-        description: meta.description,
-        code,
-      }
-    },
-  },
-
-  parseMarkdown(token: MarkdownToken, helpers) {
-    const t = token as MarkdownToken & {
-      title?: string
-      theme?: AppThemeMode
-      height?: number | null
-      description?: string
-      code?: string
-    }
-    return helpers.createNode('fixnoteApp', {
-      title: String(t.title ?? ''),
-      theme: t.theme === 'custom' ? 'custom' : 'auto',
-      height: typeof t.height === 'number' ? t.height : null,
-      description: String(t.description ?? ''),
-      code: String(t.code ?? ''),
-    })
   },
 
   renderMarkdown(node: JSONContent) {

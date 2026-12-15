@@ -1,20 +1,7 @@
 import { type NoteFilter, type NoteSummary, subtreeCounts } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { Button, chipVariants, cn, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
-import {
-  Blocks,
-  CalendarDays,
-  Folder,
-  House,
-  Inbox,
-  Link2,
-  Pin,
-  Plus,
-  Search,
-  SquarePen,
-  Upload,
-  X,
-} from 'lucide-react'
+import { Blocks, Inbox, Plus, Upload, X } from 'lucide-react'
 import { type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { clampListWidth, LIST_WIDTH, type ListRoute, useUi } from '../app/store'
@@ -37,6 +24,7 @@ import { NoteSnippet } from './NoteCard'
 import { useGroupLabel, ViewMenu } from './NoteGrid'
 import { SectionOwnershipChips } from './SectionOwnershipChips'
 import { SelectionBar } from './SelectionBar'
+import { CalendarDays, FolderIcon, House, Link2, PinIcon, Search, SquarePen } from './SidebarIcons'
 import { NewSkillDialog, SkillOutboxDialog, tryImportSkillFile } from './SkillDialogs'
 import { Snippet } from './Spotlight'
 import { VirtualList } from './VirtualList'
@@ -66,6 +54,7 @@ export function NoteColumn({
   const invalidate = useInvalidateNotes()
   const navigate = useUi((s) => s.navigate)
   const width = useUi((s) => s.listWidth)
+  const reading = useUi((s) => s.fontMode === 'reading')
   const columnRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
@@ -105,7 +94,7 @@ export function NoteColumn({
             : t('nav.home')
   const Icon =
     list.kind === 'folder'
-      ? Folder
+      ? FolderIcon
       : list.kind === 'today'
         ? CalendarDays
         : list.kind === 'links'
@@ -153,25 +142,32 @@ export function NoteColumn({
       aria-label={title}
       className={cn(
         'relative flex h-full min-h-0 flex-col bg-background [contain:layout_style]',
+        !reading && "font-['Geist_Variable',var(--ui-font)] [font-feature-settings:normal]",
         wide ? 'min-w-0 flex-1' : 'shrink-0',
       )}
       style={wide ? undefined : { width }}
     >
-      <header className="space-y-2 px-3 pt-3 pb-1">
-        <div className="flex h-7 items-center gap-2">
+      <header className="shrink-0">
+        <div className="flex h-14 items-center gap-2 py-3 pr-2 pl-3">
           <Icon className="size-4 shrink-0 text-muted-foreground" />
-          <h1 className="truncate text-[15px] font-semibold tracking-tight">{title}</h1>
-          {count !== undefined ? (
-            <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
-          ) : null}
-          <span className="ml-auto flex items-center gap-0.5">
+          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+            <h1 className="truncate text-base font-semibold leading-6 tracking-normal text-foreground">
+              {title}
+            </h1>
+            {count !== undefined ? (
+              <span className="shrink-0 text-base font-normal leading-6 text-muted-foreground tabular-nums">
+                {count}
+              </span>
+            ) : null}
+          </div>
+          <span className="ml-auto flex shrink-0 items-center gap-0.5">
             <ViewMenu sortOnly />
             {list.kind === 'links' ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    size="icon-xs"
+                    size="icon-sm"
                     onClick={() => setNewLinkOpen(true)}
                     aria-label={t('links.newLink')}
                   >
@@ -188,7 +184,7 @@ export function NoteColumn({
                     <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
                         className="relative text-brand"
                         onClick={() => setOutboxOpen(true)}
                         aria-label={t('skills.outbox')}
@@ -206,7 +202,7 @@ export function NoteColumn({
                   <TooltipTrigger asChild>
                     <Button
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon-sm"
                       onClick={() => importInputRef.current?.click()}
                       aria-label={t('skills.import')}
                     >
@@ -219,7 +215,7 @@ export function NoteColumn({
                   <TooltipTrigger asChild>
                     <Button
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon-sm"
                       onClick={() => setNewSkillOpen(true)}
                       aria-label={t('skills.newSkill')}
                     >
@@ -235,7 +231,7 @@ export function NoteColumn({
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    size="icon-xs"
+                    size="icon-sm"
                     onClick={newNote}
                     loading={createNote.isPending}
                     aria-label={t('sidebar.newNote')}
@@ -248,67 +244,72 @@ export function NoteColumn({
             ) : null}
           </span>
         </div>
-        <label className="flex h-8 items-center gap-2 rounded-md border bg-card px-2.5 text-[13px] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 pointer-coarse:h-10">
-          <Search className="size-3.5 shrink-0 text-muted-foreground" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && q) {
-                e.stopPropagation()
-                setQ('')
-              }
-            }}
-            placeholder={t('layout.search')}
-            aria-label={t('layout.search')}
-            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground pointer-coarse:text-base"
-          />
-          {q ? (
-            <button
-              type="button"
-              onClick={() => setQ('')}
-              aria-label={t('layout.clearSearch')}
-              className="-mr-1 rounded p-0.5 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
+        <div className="space-y-2 px-3">
+          <label className="flex h-10 items-center gap-2 rounded-sm border border-input bg-card px-3 text-[13px] leading-5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
+            <Search className="size-3.5 shrink-0 text-muted-foreground" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && q) {
+                  e.stopPropagation()
+                  setQ('')
+                }
+              }}
+              placeholder={t('layout.search')}
+              aria-label={t('layout.search')}
+              className="min-w-0 flex-1 bg-transparent text-[13px] leading-5 outline-none placeholder:text-muted-foreground pointer-coarse:text-base"
+            />
+            {q ? (
+              <button
+                type="button"
+                onClick={() => setQ('')}
+                aria-label={t('layout.clearSearch')}
+                className="-mr-1 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+          </label>
+          {list.kind === 'folder' ? (
+            <FolderKindChips folderId={list.id} active={list.kindFilter ?? 'notes'} />
           ) : null}
-        </label>
-        {list.kind === 'folder' ? (
-          <FolderKindChips folderId={list.id} active={list.kindFilter ?? 'notes'} />
-        ) : null}
-        {list.kind === 'links' ? (
-          <SectionOwnershipChips
-            section="links"
-            folderId={list.folder}
-            active={list.ownership ?? 'personal'}
-          />
-        ) : null}
-        {list.kind === 'skills' ? (
-          <SectionOwnershipChips section="skills" active={list.ownership ?? 'personal'} />
-        ) : null}
-        {list.kind === 'home' ? (
-          <div className="flex gap-1">
-            {(['all', 'inbox'] as const).map((s) => {
-              const on = (list.filter === 'inbox') === (s === 'inbox')
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() =>
-                    navigate(s === 'inbox' ? { kind: 'home', filter: 'inbox' } : { kind: 'home' }, {
-                      replace: true,
-                    })
-                  }
-                  className={chipVariants({ selected: on })}
-                >
-                  {t(`home.filters.${s}`)}
-                </button>
-              )
-            })}
-          </div>
-        ) : null}
+          {list.kind === 'links' ? (
+            <SectionOwnershipChips
+              section="links"
+              folderId={list.folder}
+              active={list.ownership ?? 'personal'}
+            />
+          ) : null}
+          {list.kind === 'skills' ? (
+            <SectionOwnershipChips section="skills" active={list.ownership ?? 'personal'} />
+          ) : null}
+          {list.kind === 'home' ? (
+            <div className="flex gap-1">
+              {(['all', 'inbox'] as const).map((s) => {
+                const on = (list.filter === 'inbox') === (s === 'inbox')
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() =>
+                      navigate(
+                        s === 'inbox' ? { kind: 'home', filter: 'inbox' } : { kind: 'home' },
+                        {
+                          replace: true,
+                        },
+                      )
+                    }
+                    className={chipVariants({ selected: on })}
+                  >
+                    {t(`home.filters.${s}`)}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
       </header>
       <div
         ref={scrollRef}
@@ -317,7 +318,7 @@ export function NoteColumn({
           setListScrolled((prev) => (prev === next ? prev : next))
         }}
         className={cn(
-          'min-h-0 flex-1 overflow-y-auto px-1.5 pt-1 pb-24',
+          'min-h-0 flex-1 overflow-y-auto px-1.5 pt-0 pb-24',
           listScrolled && 'fx-scroll-fade-top',
         )}
       >
@@ -423,8 +424,8 @@ function Notes({
               />
             </div>
           ) : (
-            <h2 className="flex items-center gap-1.5 px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground">
-              {row.pinned ? <Pin className="size-3" /> : null}
+            <h2 className="flex h-9 items-center gap-1.5 px-4 pt-3 pb-2 text-xs font-medium leading-4 text-muted-foreground">
+              {row.pinned ? <PinIcon className="size-3 shrink-0" /> : null}
               {row.title}
             </h2>
           )

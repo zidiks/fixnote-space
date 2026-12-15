@@ -435,6 +435,9 @@ export class MemorySharedServer {
         if (n) {
           n.deleted = true
           n.state = null
+          for (let i = this.commentEvents.length - 1; i >= 0; i--) {
+            if (this.commentEvents[i]?.sharedNoteId === id) this.commentEvents.splice(i, 1)
+          }
         }
       },
       // As the storage policies of *_shared_files.sql: members read; the owner and editors add,
@@ -455,7 +458,11 @@ export class MemorySharedServer {
       },
       commentEvents: async () =>
         this.commentEvents
-          .filter((ev) => ev.recipientId === userId && ev.readAt === null)
+          .filter((ev) => {
+            if (ev.recipientId !== userId || ev.readAt !== null) return false
+            const note = this.notes.get(ev.sharedNoteId)
+            return Boolean(note && !note.deleted && active(ev.sharedNoteId))
+          })
           .sort((a, b) => b.createdAt - a.createdAt)
           .slice(0, 100)
           .map(({ recipientId: _r, readAt: _ra, ...rest }) => rest),
@@ -481,6 +488,22 @@ export class MemorySharedServer {
             : isReply
               ? 'reply'
               : 'comment'
+          const existing = this.commentEvents.find(
+            (ev) =>
+              ev.sharedNoteId === sharedId &&
+              ev.threadId === threadId &&
+              ev.recipientId === recipientId &&
+              ev.readAt === null,
+          )
+          if (existing) {
+            if (kind === 'mention' && existing.kind !== 'mention') {
+              existing.kind = 'mention'
+              existing.actorId = userId
+              existing.actorEmail = actorEmail
+              existing.createdAt = now
+            }
+            continue
+          }
           this.commentEvents.push({
             id: `cev-${++this.seq}`,
             sharedNoteId: sharedId,

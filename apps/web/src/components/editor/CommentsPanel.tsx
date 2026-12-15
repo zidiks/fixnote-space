@@ -932,9 +932,13 @@ export function CommentsLayer({
                               </p>
                             </button>
                           ) : (
-                            <span className="min-w-0 flex-1 py-0.5 text-[11.5px] font-medium text-muted-foreground">
+                            <button
+                              type="button"
+                              onClick={() => onSelectThread(thread.id)}
+                              className="min-w-0 flex-1 py-0.5 text-left text-[11.5px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                            >
                               {t('comments.noteComment')}
-                            </span>
+                            </button>
                           )}
                           <div className="flex shrink-0 items-center gap-1">
                             {isUnread ? (

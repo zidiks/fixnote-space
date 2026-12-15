@@ -5,7 +5,15 @@ import { NotesRepo } from '../notes/repo'
 import type { Folder } from '../notes/types'
 import type { SqlDriver } from '../platform'
 import { createMemoryDriver } from '../testing/memory-driver'
-import { cleanUrl, findLinkNote, linkMarkdown, linkUrlOf, normalizeUrl } from './note'
+import {
+  cleanUrl,
+  findLinkNote,
+  linkDescriptionOf,
+  linkMarkdown,
+  linkUrlOf,
+  normalizeUrl,
+  updateLinkMarkdown,
+} from './note'
 import { folderPath, learnedFolder, type PlaceDeps, placeLink, rankFolders } from './place'
 
 let db: SqlDriver
@@ -79,6 +87,34 @@ describe('link notes', () => {
       folderId: null,
     })
     expect(await findLinkNote(db, 'https://example.com/other')).toBeNull()
+  })
+
+  it('extracts clean description and preserves page text on update', () => {
+    expect(linkDescriptionOf(md)).toBe('Quoted line What it is about')
+    expect(linkDescriptionOf('# Figma\n\nhttps://figma.com\n')).toBe('')
+    const updated = updateLinkMarkdown(md, {
+      title: 'Renamed post',
+      url: 'https://example.com/post?utm_source=x',
+      description: 'Updated description',
+    })
+    expect(updated).toContain('# Renamed post')
+    expect(updated).toContain('https://example.com/post')
+    expect(updated).toContain('Updated description')
+    expect(updated).toContain('<details>\n<summary>Page text</summary>')
+  })
+
+  it('reorders folders and deletes folder links without affecting regular notes', async () => {
+    const a = await repo.createFolder('Alpha')
+    const b = await repo.createFolder('Beta')
+    await repo.reorderFolders([b.id, a.id])
+    const listed = await repo.listFolders()
+    expect(listed.map((f) => f.id)).toEqual([b.id, a.id])
+
+    await repo.createNote({ content: '# Regular note\n\nKeep me', folderId: a.id })
+    await repo.createNote({ content: '# Site\n\nhttps://site.example\n', folderId: a.id })
+    const res = await repo.deleteFolderLinks(a.id)
+    expect(res).toEqual({ deletedLinks: 1, removedFolder: false })
+    expect((await repo.listNotes({ filter: { folderId: a.id } })).items).toHaveLength(1)
   })
 })
 

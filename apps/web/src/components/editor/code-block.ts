@@ -1,11 +1,12 @@
-import { redactProtectedReferences } from '@fixnote/core'
+import { isAppFenceLanguage, redactProtectedReferences } from '@fixnote/core'
 import { i18n } from '@fixnote/i18n'
 import { type Editor, getMarkRange } from '@tiptap/core'
-import CodeBlock from '@tiptap/extension-code-block'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { common, createLowlight } from 'lowlight'
+import { createAppBlockNodeView, type FixnoteAppOptions } from './app-block'
+import { CompatCodeBlock } from './app-block-base'
 
 let lowlightInstance: ReturnType<typeof createLowlight> | null = null
 function getLowlight() {
@@ -138,6 +139,7 @@ function buildAllDecorations(doc: PmNode): {
   const detected = new Map<number, string | null>()
   doc.descendants((node, pos) => {
     if (node.type.name !== 'codeBlock') return
+    if (isAppFenceLanguage(node.attrs.language)) return false
     const built = decorationsForBlock(node, pos)
     for (const d of built.decorations) decorations.push(d)
     detected.set(pos, built.language)
@@ -236,10 +238,24 @@ export function promoteInlineCodeToBlock(editor: Editor): boolean {
 
 /**
  * Code blocks with lowlight syntax highlighting, automatic language detection, a top-right copy
- * button, and Shift+Enter promotion from inline `code` into a full code block.
+ * button, Shift+Enter promotion from inline `code`, and sandboxed interactive `fixnote-app`
+ * rendering (stored as standard `codeBlock` nodes for Yjs backward compatibility).
  */
-export const NoteCodeBlock = CodeBlock.extend({
+export const NoteCodeBlock = CompatCodeBlock.extend<FixnoteAppOptions>({
   priority: 200,
+
+  addOptions() {
+    return {
+      ...this.parent?.(),
+      requireConsent: () => false,
+      isPublicShare: false,
+      onExpand: undefined,
+      onAskAi: undefined,
+      onInsertRequest: undefined,
+      onContextMenu: undefined,
+      onOpenSettings: undefined,
+    }
+  },
 
   addKeyboardShortcuts() {
     return {
@@ -249,7 +265,11 @@ export const NoteCodeBlock = CodeBlock.extend({
   },
 
   addNodeView() {
-    return ({ node }) => {
+    const appOpts = this.options
+    return ({ node, editor, getPos }) => {
+      if (isAppFenceLanguage(node.attrs.language)) {
+        return createAppBlockNodeView(node, editor, getPos, appOpts)
+      }
       let current = node
       let copyTimer: ReturnType<typeof setTimeout> | undefined
       let headerTimer: ReturnType<typeof setTimeout> | undefined
@@ -320,6 +340,7 @@ export const NoteCodeBlock = CodeBlock.extend({
         contentDOM: code,
         update(updated) {
           if (updated.type !== current.type) return false
+          if (isAppFenceLanguage(updated.attrs.language)) return false
           const langChanged = updated.attrs.language !== current.attrs.language
           const textChanged = updated.textContent !== current.textContent
           current = updated
@@ -383,7 +404,7 @@ export const NoteCodeBlock = CodeBlock.extend({
               const end = Math.max(start, Math.min(to, tr.doc.content.size))
               tr.doc.nodesBetween(start, end, (node, pos) => {
                 if (node.type.name === 'codeBlock') {
-                  toRehighlight.set(pos, node)
+                  if (!isAppFenceLanguage(node.attrs.language)) toRehighlight.set(pos, node)
                   return false
                 }
                 return true

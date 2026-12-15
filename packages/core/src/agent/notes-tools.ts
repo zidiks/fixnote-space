@@ -667,6 +667,11 @@ export class NoteTools {
       )
     }
     assertNoProtectedReferences(content)
+    if (/<!--\s*collapsed fixnote-app\b/i.test(content)) {
+      throw new Error(
+        'Cannot write a collapsed fixnote-app placeholder marker into a note. Read the widget section with get_note(section: ...) or use edit_note on other text.',
+      )
+    }
     await this.track(this.meta('update', `Rewrote "${title(note)}"`), [id], async () => {
       await this.repo.updateContent(id, content, { base: note.content, fromAgent: true })
       return {}
@@ -708,6 +713,11 @@ export class NoteTools {
       if (refs.some((m) => at < m.index + m[0].length && at + find.length > m.index)) {
         throw new AccessError(
           `${prefix}The edit overlaps a protected fragment. Edit only regular text.`,
+        )
+      }
+      if (/<!--\s*collapsed fixnote-app\b/i.test(replace)) {
+        throw new Error(
+          `${prefix}Cannot write a collapsed fixnote-app placeholder marker into a note. Use the full fixnote-app block or edit other text.`,
         )
       }
       const next = cur.slice(0, at) + replace + cur.slice(at + find.length)

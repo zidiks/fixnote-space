@@ -10,7 +10,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@fixnote/ui'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AtSign, Bell, CheckCheck, Folder as FolderIcon, MessageSquare, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -47,14 +47,16 @@ export function NotificationsButton() {
   })
   const list = pending.length ? (invites.data ?? []) : []
 
-  // Resolve local note id + title for each unread comment notification.
+  // Resolve local note id + title for each unread comment notification (kept live so locally
+  // deleted notes drop out of the Bell counter immediately without waiting for server cleanup).
   const sharedIds = useMemo(
     () => [...new Set(commentEvents.map((e) => e.sharedNoteId))].sort(),
     [commentEvents],
   )
   const { data: noteMap } = useQuery({
     queryKey: ['comment-notif-notes', sharedIds.join(',')],
-    enabled: open && sharedIds.length > 0,
+    enabled: sharedIds.length > 0,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const placeholders = sharedIds.map(() => '?').join(',')
       const rows = await driver.query<{ id: string; shared_id: string; title: string }>(
@@ -67,13 +69,18 @@ export function NotificationsButton() {
     },
   })
 
+  const visibleCommentEvents = useMemo(() => {
+    if (!noteMap) return commentEvents
+    return commentEvents.filter((ev) => noteMap.has(ev.sharedNoteId))
+  }, [commentEvents, noteMap])
+
   const allActorEmails = useMemo(
-    () => commentEvents.map((e) => e.actorEmail).filter(Boolean),
-    [commentEvents],
+    () => visibleCommentEvents.map((e) => e.actorEmail).filter(Boolean),
+    [visibleCommentEvents],
   )
 
   const release = useReleaseNotice()
-  const totalCount = pending.length + commentEvents.length + Number(release.unread)
+  const totalCount = pending.length + visibleCommentEvents.length + Number(release.unread)
 
   const answer = async (invite: SharedInvite, accept: boolean) => {
     if (!ctx) return
@@ -143,7 +150,7 @@ export function NotificationsButton() {
           <span className="text-xs font-medium text-muted-foreground">
             {t('notifications.title')}
           </span>
-          {commentEvents.length > 0 || release.unread ? (
+          {visibleCommentEvents.length > 0 || release.unread ? (
             <button
               type="button"
               onClick={markAllRead}
@@ -155,7 +162,7 @@ export function NotificationsButton() {
           ) : null}
         </div>
         {list.length ||
-        commentEvents.length ||
+        visibleCommentEvents.length ||
         release.notice ||
         (pending.length && invites.isLoading) ? (
           <div className="max-h-[min(60dvh,420px)] overflow-y-auto">
@@ -223,9 +230,9 @@ export function NotificationsButton() {
                 ))}
               </ul>
             ) : null}
-            {commentEvents.length ? (
+            {visibleCommentEvents.length ? (
               <ul className={list.length ? 'mt-1 border-t pt-1' : undefined}>
-                {commentEvents.map((ev) => {
+                {visibleCommentEvents.map((ev) => {
                   const target = noteMap?.get(ev.sharedNoteId)
                   const display = emailDisplayName(ev.actorEmail, allActorEmails)
                   const bg = colorFor(ev.actorId)

@@ -34,7 +34,9 @@ Rules:
 - Keep the language of the text (do not translate unless asked). Keep the author's voice.
 - Keep facts, names, numbers, links and #tags. Do not add information that is not in the text.
 - Markdown allowed: **bold**, *italic*, ~~strike~~, \`code\`, links, lists, "- [ ]" checklists,
-  "#", "##", "###" headings, "> " quotes, code blocks. Nothing else (no tables, no HTML).
+  "#", "##", "###" headings, "> " quotes, tables, code blocks, and fenced \`\`\`fixnote-app\`\`\`
+  interactive widget blocks. Preserve any existing \`\`\`fixnote-app\`\`\` blocks intact unless asked
+  to edit or remove them. Do not write raw HTML outside \`\`\`fixnote-app\`\`\` fences.
 - The surrounding text is context only; never repeat or change it.
 
 ${WRITING_STYLE}`

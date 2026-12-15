@@ -281,3 +281,59 @@ export function Settings(props: SVGProps<SVGSVGElement>) {
     </svg>
   )
 }
+export function ClockIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <circle
+        cx="8"
+        cy="8"
+        r="6.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M8 4.5V8L10.25 9.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}
+export function PinIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M8 11.3333V14.6667"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M6 7.17333C6 7.36988 5.94626 7.56268 5.84457 7.73087C5.74288 7.89906 5.59712 8.03628 5.423 8.12767L3.91 8.91833C3.73589 9.00972 3.59013 9.14694 3.48844 9.31513C3.38675 9.48332 3.333 9.67612 3.333 9.87267V10.6667C3.333 10.8435 3.40324 11.013 3.52826 11.1381C3.65329 11.2631 3.82286 11.3333 3.99967 11.3333H11.9997C12.1765 11.3333 12.346 11.2631 12.4711 11.1381C12.5961 11.013 12.6663 10.8435 12.6663 10.6667V9.87267C12.6663 9.67612 12.6126 9.48332 12.5109 9.31513C12.4092 9.14694 12.2634 9.00972 12.0893 8.91833L10.5763 8.12767C10.4022 8.03628 10.2565 7.89906 10.1548 7.73087C10.0531 7.56268 9.99933 7.36988 9.99933 7.17333V4.66667C9.99933 4.48986 10.0696 4.32029 10.1946 4.19526C10.3196 4.07024 10.4892 4 10.666 4C10.8428 4 11.0124 3.92976 11.1374 3.80474C11.2624 3.67971 11.3327 3.51014 11.3327 3.33333V2.66667C11.3327 2.48986 11.2624 2.32029 11.1374 2.19526C11.0124 2.07024 10.8428 2 10.666 2H5.33267C5.15586 2 4.98629 2.07024 4.86126 2.19526C4.73624 2.32029 4.666 2.48986 4.666 2.66667V3.33333C4.666 3.51014 4.73624 3.67971 4.86126 3.80474C4.98629 3.92971 5.15586 4 5.33267 4C5.50948 4 5.67905 4.07024 5.80407 4.19526C5.9291 4.32029 5.99933 4.48986 5.99933 4.66667V7.17333Z"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}
+export function CheckSquareIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M14 6.66667V12.6667C14 13.0203 13.8595 13.3594 13.6095 13.6095C13.3594 13.8595 13.0203 14 12.6667 14H3.33333C2.97971 14 2.64057 13.8595 2.39052 13.6095C2.14048 13.3594 2 13.0203 2 12.6667V3.33333C2 2.97971 2.14048 2.64057 2.39052 2.39052C2.64057 2.14048 2.97971 2 3.33333 2H10.6667"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M6 7.33333L8 9.33333L14.6667 2.66667"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}

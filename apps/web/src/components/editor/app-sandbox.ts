@@ -37,7 +37,7 @@ export const APP_BOOTSTRAP_SCRIPT = [
   '  var themeCbs = [];',
   '  var paramsCbs = [];',
   '  var lastHeight = 0;',
-  '  var resizeTimer = 0;',
+  '  var resizeRaf = 0;',
   '',
   '  function clone(v) {',
   '    try { return v === undefined ? null : JSON.parse(JSON.stringify(v)); } catch (e) { return null; }',
@@ -50,20 +50,29 @@ export const APP_BOOTSTRAP_SCRIPT = [
   '  }',
   '  function measure() {',
   "    var root = document.getElementById('__fn_root__');",
-  '    var h = root ? Math.ceil(root.getBoundingClientRect().height) : 0;',
-  '    if (!h && document.body) h = Math.ceil(document.body.scrollHeight);',
-  '    h = Math.max(minH, Math.min(maxH, h || minH));',
-  '    if (Math.abs(h - lastHeight) >= 2) {',
+  '    var rectH = root ? Math.ceil(root.getBoundingClientRect().height) : 0;',
+  '    var scrollH = root ? Math.ceil(root.scrollHeight) : 0;',
+  '    var rawH = Math.max(rectH, scrollH);',
+  '    if (!rawH && document.body) rawH = Math.ceil(document.body.scrollHeight);',
+  "    var overflow = rawH > maxH ? 'auto' : 'hidden';",
+  '    if (document.documentElement.style.overflowY !== overflow) {',
+  '      document.documentElement.style.overflowY = overflow;',
+  '    }',
+  '    if (document.body && document.body.style.overflowY !== overflow) {',
+  '      document.body.style.overflowY = overflow;',
+  '    }',
+  '    var h = Math.max(minH, Math.min(maxH, rawH || minH));',
+  '    if (h !== lastHeight) {',
   '      lastHeight = h;',
   "      post('fixnote:resize', { height: h });",
   '    }',
   '  }',
   '  function scheduleResize() {',
-  '    if (resizeTimer) return;',
-  '    resizeTimer = setTimeout(function() {',
-  '      resizeTimer = 0;',
-  '      requestAnimationFrame(measure);',
-  '    }, 60);',
+  '    if (resizeRaf) return;',
+  '    resizeRaf = requestAnimationFrame(function() {',
+  '      resizeRaf = 0;',
+  '      measure();',
+  '    });',
   '  }',
   '',
   "  window.addEventListener('message', function(ev) {",
@@ -94,6 +103,12 @@ export const APP_BOOTSTRAP_SCRIPT = [
   '    ev.preventDefault();',
   "    post('fixnote:contextmenu', { x: ev.clientX, y: ev.clientY });",
   '  });',
+  "  document.addEventListener('click', function(ev) {",
+  "    var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;",
+  '    if (!a) return;',
+  "    var href = String(a.getAttribute('href') || '').trim();",
+  "    if (href && href.charAt(0) !== '#') ev.preventDefault();",
+  '  }, true);',
   '',
   "  window.addEventListener('error', function(ev) {",
   "    post('fixnote:error', { message: String(ev.message || 'Script error').slice(0, 240) });",
@@ -200,7 +215,7 @@ export const APP_BOOTSTRAP_SCRIPT = [
 ].join('\n')
 
 /** SHA-256 CSP source expression for `APP_BOOTSTRAP_SCRIPT` (verified against `_headers` & `tauri.conf.json`). */
-export const APP_BOOTSTRAP_HASH = "'sha256-1PemubU2bpvlJtN5giU75VLKowrt1HYoBbNU6maCPFc='"
+export const APP_BOOTSTRAP_HASH = "'sha256-sf20/QTPKFzyqwScGYoHY9+4zKAEJ/36VD655+wpE28='"
 
 /**
  * Hardened zero-network CSP embedded as the very first tag in every `fixnote-app` `srcdoc`.
@@ -350,6 +365,8 @@ const BASE_KIT_CSS = `
   html, body {
     margin: 0;
     padding: 0;
+    overflow-x: hidden;
+    overflow-y: hidden;
     background: var(--fn-bg);
     color: var(--fn-fg);
     font-family: var(--fn-font);
@@ -456,9 +473,11 @@ const BASE_KIT_CSS = `
 const CUSTOM_BASE_CSS = `
 @layer base {
   *, *::before, *::after { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; overflow-y: hidden; }
 }
 `
+
+const DANGEROUS_META_RE = /<\s*(?:meta|base)\b[^>]*>/gi
 
 const SCRIPT_TAG_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
 const TYPE_ATTR_RE = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i
@@ -522,7 +541,7 @@ export function buildAppSrcdoc(
   }
   const parsedState = extractAppState(safeCode)
   const parsedParams = extractAppParams(safeCode)
-  const stripped = stripAppStateTag(safeCode)
+  const stripped = stripAppStateTag(safeCode).replace(DANGEROUS_META_RE, '')
   const { markup, scripts } = extractWidgetScripts(stripped)
   const minH = APP_MIN_HEIGHT
   const maxH = opts.expanded ? 4000 : APP_MAX_HEIGHT
@@ -577,15 +596,51 @@ export async function hashAppCode(code: string): Promise<string> {
   return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
 }
 
-/** Session-scoped set of approved executable code hashes (shared notes / public links). */
+/** Persistent LRU cache of explicitly approved executable code hashes (shared notes / public links). */
+const APPROVED_STORAGE_KEY = 'fixnote.approvedApps'
+const APPROVED_MAX = 200
 const approvedHashes = new Set<string>()
+let loadedApproved = false
+
+function ensureApprovedLoaded(): void {
+  if (loadedApproved) return
+  loadedApproved = true
+  try {
+    if (typeof localStorage === 'undefined') return
+    const raw = localStorage.getItem(APPROVED_STORAGE_KEY)
+    if (!raw) return
+    const list: unknown = JSON.parse(raw)
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (typeof item === 'string' && item) approvedHashes.add(item)
+      }
+    }
+  } catch {
+    // Storage unavailable (private mode or SSR).
+  }
+}
 
 export function isAppHashApproved(hash: string): boolean {
+  ensureApprovedLoaded()
   return approvedHashes.has(hash)
 }
 
 export function approveAppHash(hash: string): void {
+  ensureApprovedLoaded()
+  approvedHashes.delete(hash)
   approvedHashes.add(hash)
+  while (approvedHashes.size > APPROVED_MAX) {
+    const oldest = approvedHashes.values().next().value
+    if (oldest === undefined) break
+    approvedHashes.delete(oldest)
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(APPROVED_STORAGE_KEY, JSON.stringify([...approvedHashes]))
+    }
+  } catch {
+    // Ignore storage quota errors.
+  }
 }
 
 /** Generates an unguessable per-iframe postMessage token. */
