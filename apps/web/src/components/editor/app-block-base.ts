@@ -7,7 +7,7 @@ import {
 } from '@fixnote/core'
 import { type JSONContent, type MarkdownToken, mergeAttributes, Node } from '@tiptap/core'
 
-const FENCE_OPEN = /^(`{3,}|~{3,})[ \t]*fixnote-app(?:[ \t]+([^\n]*))?[ \t]*(?:\r?\n|$)/
+const FENCE_OPEN = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*fixnote-app(?:[ \t]+([^\n]*))?[ \t]*(?:\r?\n|$)/
 
 /**
  * Headless schema definition for interactive ` ```fixnote-app ` blocks. Used directly by Yjs ⇄
@@ -76,7 +76,7 @@ export const FixnoteAppBase = Node.create({
   markdownTokenizer: {
     name: 'fixnoteApp',
     level: 'block',
-    start: (src: string) => src.search(/^(`{3,}|~{3,})[ \t]*fixnote-app(?=[ \t\r\n]|$)/m),
+    start: (src: string) => src.search(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*fixnote-app(?=[ \t\r\n]|$)/m),
     tokenize(src: string) {
       const open = FENCE_OPEN.exec(src)
       if (!open?.[1]) return undefined
@@ -84,7 +84,7 @@ export const FixnoteAppBase = Node.create({
       const markerLen = open[1].length
       const info = open[2] ?? ''
       const rest = src.slice(open[0].length)
-      const closeRe = new RegExp(`^${markerChar}{${markerLen},}[ \\t]*(?:\\r?\\n|$)`, 'm')
+      const closeRe = new RegExp(`^[ ]{0,3}${markerChar}{${markerLen},}[ \\t]*(?:\\r?\\n|$)`, 'm')
       const close = closeRe.exec(rest)
       let raw: string
       let code: string

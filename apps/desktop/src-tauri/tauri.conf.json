@@ -26,7 +26,7 @@
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self' 'wasm-unsafe-eval' 'sha256-EY4ITPqoPcHNawEoOtZmCdiqs7KPHG31m6k6cPp5OrE=' blob:",
+        "script-src": "'self' 'wasm-unsafe-eval' 'sha256-1PemubU2bpvlJtN5giU75VLKowrt1HYoBbNU6maCPFc=' blob:",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self' data:",
         "img-src": "'self' data: blob: https:",

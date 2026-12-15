@@ -37,6 +37,22 @@ const ATTR_RE = /([a-zA-Z][\w-]*)\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*
 const STATE_SCRIPT_RE =
   /<script\b(?=[^>]*\bid\s*=\s*["']fixnote-state["'])(?=[^>]*\btype\s*=\s*["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i
 
+const PARAMS_SCRIPT_RE =
+  /<script\b(?=[^>]*\bid\s*=\s*["']fixnote-params["'])(?=[^>]*\btype\s*=\s*["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i
+
+export type AppParamType = 'string' | 'number' | 'boolean' | 'select' | 'color'
+
+export interface AppParamField {
+  key: string
+  label: string
+  type: AppParamType
+  value: string | number | boolean
+  options?: string[]
+  min?: number
+  max?: number
+  step?: number
+}
+
 /** Parses fence info attributes after `fixnote-app` (e.g. `title="Budget" theme="custom" height="320"`). */
 export function parseAppFenceInfo(raw: string): AppBlockMeta {
   const attrs: Record<string, string> = {}
@@ -174,9 +190,108 @@ export function clearAppState(code: string): string {
     .trimEnd()
 }
 
-/** Removes `#fixnote-state` when hashing or comparing executable app code. */
+/** Removes `#fixnote-state` and `#fixnote-params` when hashing or comparing executable app code. */
 export function stripAppStateTag(code: string): string {
-  return code.replace(STATE_SCRIPT_RE, '').trim()
+  return code.replace(STATE_SCRIPT_RE, '').replace(PARAMS_SCRIPT_RE, '').trim()
+}
+
+/** Extracts declarative widget parameters from `<script type="application/json" id="fixnote-params">`. */
+export function extractAppParams(code: string): {
+  fields: AppParamField[]
+  values: Record<string, string | number | boolean>
+} | null {
+  const m = PARAMS_SCRIPT_RE.exec(code)
+  if (!m?.[1]) return null
+  const raw = m[1].trim()
+  if (!raw || new TextEncoder().encode(raw).byteLength > MAX_APP_STATE_BYTES) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+
+  const fields: AppParamField[] = []
+  const values: Record<string, string | number | boolean> = {}
+
+  for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+    if (typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean') {
+      const type: AppParamType =
+        typeof entry === 'boolean' ? 'boolean' : typeof entry === 'number' ? 'number' : 'string'
+      fields.push({ key, label: key, type, value: entry })
+      values[key] = entry
+      continue
+    }
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      const rec = entry as Record<string, unknown>
+      const val = rec.value
+      if (typeof val !== 'string' && typeof val !== 'number' && typeof val !== 'boolean') continue
+      const options = Array.isArray(rec.options)
+        ? rec.options.filter((o): o is string => typeof o === 'string')
+        : undefined
+      let type: AppParamType =
+        typeof val === 'boolean' ? 'boolean' : typeof val === 'number' ? 'number' : 'string'
+      if (
+        rec.type === 'string' ||
+        rec.type === 'number' ||
+        rec.type === 'boolean' ||
+        rec.type === 'select' ||
+        rec.type === 'color'
+      ) {
+        type = rec.type
+      } else if (options?.length) {
+        type = 'select'
+      }
+      fields.push({
+        key,
+        label: typeof rec.label === 'string' && rec.label.trim() ? rec.label.trim() : key,
+        type,
+        value: val,
+        ...(options?.length ? { options } : {}),
+        ...(typeof rec.min === 'number' && Number.isFinite(rec.min) ? { min: rec.min } : {}),
+        ...(typeof rec.max === 'number' && Number.isFinite(rec.max) ? { max: rec.max } : {}),
+        ...(typeof rec.step === 'number' && Number.isFinite(rec.step) ? { step: rec.step } : {}),
+      })
+      values[key] = val
+    }
+  }
+  return fields.length ? { fields, values } : null
+}
+
+/** Updates parameter values inside `<script type="application/json" id="fixnote-params">`. */
+export function replaceAppParams(
+  code: string,
+  nextValues: Record<string, string | number | boolean>,
+): string | null {
+  const m = PARAMS_SCRIPT_RE.exec(code)
+  if (!m?.[1]) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(m[1].trim())
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const updated: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(parsed as Record<string, unknown>)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
+    if (!(key in nextValues)) {
+      updated[key] = entry
+      continue
+    }
+    const nextVal = nextValues[key]
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      updated[key] = { ...(entry as Record<string, unknown>), value: nextVal }
+    } else {
+      updated[key] = nextVal
+    }
+  }
+  const safe = serializeAppStateJson(updated)
+  if (safe === null) return null
+  const tag = `<script type="application/json" id="fixnote-params">${safe}</script>`
+  return code.replace(PARAMS_SCRIPT_RE, () => tag)
 }
 
 /**

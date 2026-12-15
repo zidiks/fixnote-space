@@ -65,7 +65,9 @@ describe('app-sandbox', () => {
     expect(res.html).toContain(
       `<head>\n<meta http-equiv="Content-Security-Policy" content="${APP_SANDBOX_CSP}">`,
     )
+    expect(res.html).toContain('<style id="__fn_vars__">:root{color-scheme:light;')
     expect(res.html).toContain('--fn-accent:')
+    expect(res.html).toContain('--fn-font:')
     expect(res.html).toContain('.fn-btn-primary')
     expect(res.html).toContain('<div id="__fn_root__"><div>Hello</div></div>')
     // User script payload lives inside #__fn_boot__ with `<` escaped so tags cannot break out.
@@ -157,5 +159,15 @@ describe('app-sandbox', () => {
         't1',
       ),
     ).toBeNull()
+    expect(
+      parseAppHostMessage(
+        {
+          source: fakeWin,
+          data: { type: 'fixnote:contextmenu', token: 't1', x: 42, y: 84 },
+        } as MessageEvent,
+        fakeWin,
+        't1',
+      ),
+    ).toEqual({ type: 'fixnote:contextmenu', x: 42, y: 84 })
   })
 })

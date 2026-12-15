@@ -4,10 +4,12 @@ import { deriveExcerpt, toPlainText } from '../notes/markdown'
 import { buildNoteOutline, collapseLargeDetails, extractSection } from '../notes/sections'
 import {
   clearAppState,
+  extractAppParams,
   extractAppState,
   formatAppBlockMarkdown,
   formatAppFenceInfo,
   parseAppFenceInfo,
+  replaceAppParams,
   replaceAppState,
   stripAppStateTag,
   summarizeAppBlocks,
@@ -106,7 +108,7 @@ Closing notes.`
     const collapsed = collapseLargeDetails(note)
     expect(collapsed.collapsedBlocks).toHaveLength(1)
     expect(collapsed.collapsedBlocks[0]?.label).toBe('MRR Tracker')
-    expect(collapsed.text).toContain('[Interactive app "MRR Tracker"')
+    expect(collapsed.text).toContain('<!-- collapsed fixnote-app "MRR Tracker"')
     expect(collapsed.text).toContain('State: {"mrr":4200,"users":350}')
     expect(collapsed.text).not.toContain('<div>row</div>')
 
@@ -116,5 +118,27 @@ Closing notes.`
     const sec = extractSection(note, 'MRR Tracker')
     expect(sec.title).toBe('MRR Tracker')
     expect(sec.content).toContain('<div>row</div>')
+  })
+
+  it('extracts and updates declarative #fixnote-params safely', () => {
+    const html = [
+      '<div id="app"></div>',
+      '<script type="application/json" id="fixnote-params">',
+      '{"currency":{"label":"Currency","type":"select","options":["$","€"],"value":"$"},"tax":{"label":"Tax %","type":"number","min":0,"max":50,"value":20},"compact":false}',
+      '</script>',
+    ].join('\n')
+
+    const parsed = extractAppParams(html)
+    expect(parsed?.values).toEqual({ currency: '$', tax: 20, compact: false })
+    expect(parsed?.fields).toHaveLength(3)
+
+    const updated = replaceAppParams(html, { currency: '€', tax: 15, compact: true })
+    expect(updated).not.toBeNull()
+    expect(extractAppParams(updated as string)?.values).toEqual({
+      currency: '€',
+      tax: 15,
+      compact: true,
+    })
+    expect(stripAppStateTag(updated as string)).toBe('<div id="app"></div>')
   })
 })

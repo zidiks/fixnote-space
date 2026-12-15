@@ -54,4 +54,52 @@ describe('FixnoteApp Markdown round-trip', () => {
     expect(codeCount).toBe(1)
     editor.destroy()
   })
+
+  it('parses multiple fixnote-app blocks interleaved with headings, prose, and JS backticks', () => {
+    const md = [
+      '# Mixed note',
+      '',
+      'Intro paragraph.',
+      '',
+      '## 1. First widget',
+      '',
+      '```fixnote-app title="Calc"',
+      '<div>One</div>',
+      '<script>',
+      '  const msg = `hello ${1 + 1}`;',
+      '</script>',
+      '```',
+      '',
+      '## 2. Second widget',
+      '',
+      'Middle text.',
+      '',
+      '```fixnote-app title="Tracker"',
+      '<div>Two</div>',
+      '<script>',
+      '  const tpl = `<span>${2 + 2}</span>`;',
+      '</script>',
+      '<script type="application/json" id="fixnote-state">{"ok":true}</script>',
+      '```',
+      '',
+      '## 3. Third widget',
+      '',
+      '```fixnote-app title="Timer" theme="custom"',
+      '<div>Three</div>',
+      '```',
+      '',
+      'Closing paragraph.',
+    ].join('\n')
+
+    const editor = create(md)
+    const titles: string[] = []
+    let codeCount = 0
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'fixnoteApp') titles.push(String(node.attrs.title))
+      if (node.type.name === 'codeBlock') codeCount++
+    })
+    expect(titles).toEqual(['Calc', 'Tracker', 'Timer'])
+    expect(codeCount).toBe(0)
+    editor.destroy()
+  })
 })

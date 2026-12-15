@@ -101,11 +101,21 @@ export interface NoteEditorHandle {
   replaceBody(markdown: string, skillMeta?: Note['skill']): void
 }
 
-import { AppExpandDialog, AppInsertConfirmDialog } from './AppBlockDialogs'
+import {
+  AppContextMenu,
+  AppExpandDialog,
+  AppInsertConfirmDialog,
+  AppSettingsDialog,
+} from './AppBlockDialogs'
 import { AttachmentViewerDialog, type AttachmentViewerTarget } from './AttachmentViewerDialog'
 import { AiRangeExtension, rangeMarkdown } from './ai-range'
 import { AiTyping, aiTypingKey, changedRange, revealRange } from './ai-typing'
-import type { AppExpandTarget, AppInsertRequest } from './app-block'
+import type {
+  AppContextMenuTarget,
+  AppExpandTarget,
+  AppInsertRequest,
+  AppSettingsTarget,
+} from './app-block'
 import { CommentsLayer } from './CommentsPanel'
 import { CollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
@@ -593,7 +603,9 @@ export function NoteEditor({
   const [imageText, setImageText] = useState<string | null>(null)
   /** The attachment currently open in the in-app viewer. */
   const [viewerTarget, setViewerTarget] = useState<AttachmentViewerTarget | null>(null)
-  /** The interactive `fixnote-app` expanded to a modal, and any pending Markdown insert request. */
+  /** Interactive `fixnote-app` overlays: context menu, settings dialog, expand modal, insert confirm. */
+  const [appMenu, setAppMenu] = useState<AppContextMenuTarget | null>(null)
+  const [appSettings, setAppSettings] = useState<AppSettingsTarget | null>(null)
   const [expandedApp, setExpandedApp] = useState<AppExpandTarget | null>(null)
   const [appInsertRequest, setAppInsertRequest] = useState<AppInsertRequest | null>(null)
   const [repeatTask, setRepeatTask] = useState<(TaskTarget & { rule: Recurrence | null }) | null>(
@@ -671,6 +683,8 @@ export function NoteEditor({
             openAi.current('selection')
           },
           onInsertRequest: (req) => setAppInsertRequest(req),
+          onContextMenu: (target) => setAppMenu(target),
+          onOpenSettings: (target) => setAppSettings(target),
         },
       }),
       Placeholder.configure({ placeholder: t('note.placeholder') }),
@@ -1437,6 +1451,8 @@ export function NoteEditor({
       {viewerTarget ? (
         <AttachmentViewerDialog target={viewerTarget} onClose={() => setViewerTarget(null)} />
       ) : null}
+      <AppContextMenu target={appMenu} onClose={() => setAppMenu(null)} />
+      <AppSettingsDialog target={appSettings} onClose={() => setAppSettings(null)} />
       <AppExpandDialog target={expandedApp} onClose={() => setExpandedApp(null)} />
       <AppInsertConfirmDialog
         request={appInsertRequest}

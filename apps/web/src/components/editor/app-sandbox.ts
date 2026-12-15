@@ -2,6 +2,7 @@ import {
   APP_MAX_HEIGHT,
   APP_MIN_HEIGHT,
   type AppThemeMode,
+  extractAppParams,
   extractAppState,
   MAX_APP_CODE_BYTES,
   redactProtectedReferences,
@@ -29,10 +30,12 @@ export const APP_BOOTSTRAP_SCRIPT = [
   "  var TOKEN = String(boot.token || '');",
   "  var currentTheme = boot.mode === 'dark' ? 'dark' : 'light';",
   '  var currentState = boot.state === undefined ? null : boot.state;',
+  '  var currentParams = boot.params && typeof boot.params === "object" ? boot.params : {};',
   '  var readOnly = Boolean(boot.readOnly);',
   '  var minH = Number(boot.minH) || 80;',
   '  var maxH = Number(boot.maxH) || 680;',
   '  var themeCbs = [];',
+  '  var paramsCbs = [];',
   '  var lastHeight = 0;',
   '  var resizeTimer = 0;',
   '',
@@ -78,6 +81,18 @@ export const APP_BOOTSTRAP_SCRIPT = [
   '        try { themeCbs[i](currentTheme); } catch (e) {}',
   '      }',
   '    }',
+  "    if (d.type === 'fixnote:params' && d.params && typeof d.params === 'object') {",
+  '      currentParams = clone(d.params) || {};',
+  '      for (var j = 0; j < paramsCbs.length; j++) {',
+  '        try { paramsCbs[j](clone(currentParams)); } catch (e) {}',
+  '      }',
+  '      scheduleResize();',
+  '    }',
+  '  });',
+  '',
+  "  document.addEventListener('contextmenu', function(ev) {",
+  '    ev.preventDefault();',
+  "    post('fixnote:contextmenu', { x: ev.clientX, y: ev.clientY });",
   '  });',
   '',
   "  window.addEventListener('error', function(ev) {",
@@ -91,12 +106,21 @@ export const APP_BOOTSTRAP_SCRIPT = [
   '  var api = {',
   '    get theme() { return currentTheme; },',
   '    get readOnly() { return readOnly; },',
+  '    get params() { return clone(currentParams) || {}; },',
   '    onThemeChange: function(cb) {',
   "      if (typeof cb !== 'function') return function() {};",
   '      themeCbs.push(cb);',
   '      return function() {',
   '        var idx = themeCbs.indexOf(cb);',
   '        if (idx >= 0) themeCbs.splice(idx, 1);',
+  '      };',
+  '    },',
+  '    onParamsChange: function(cb) {',
+  "      if (typeof cb !== 'function') return function() {};",
+  '      paramsCbs.push(cb);',
+  '      return function() {',
+  '        var idx = paramsCbs.indexOf(cb);',
+  '        if (idx >= 0) paramsCbs.splice(idx, 1);',
   '      };',
   '    },',
   '    getState: function(fallback) {',
@@ -176,7 +200,7 @@ export const APP_BOOTSTRAP_SCRIPT = [
 ].join('\n')
 
 /** SHA-256 CSP source expression for `APP_BOOTSTRAP_SCRIPT` (verified against `_headers` & `tauri.conf.json`). */
-export const APP_BOOTSTRAP_HASH = "'sha256-EY4ITPqoPcHNawEoOtZmCdiqs7KPHG31m6k6cPp5OrE='"
+export const APP_BOOTSTRAP_HASH = "'sha256-1PemubU2bpvlJtN5giU75VLKowrt1HYoBbNU6maCPFc='"
 
 /**
  * Hardened zero-network CSP embedded as the very first tag in every `fixnote-app` `srcdoc`.
@@ -220,8 +244,9 @@ const FALLBACK_LIGHT: Record<string, string> = {
   '--fn-chart-4': '#14beaf',
   '--fn-chart-5': '#ec4870',
   '--fn-radius': '10px',
-  '--fn-font': 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-  '--fn-mono': 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',
+  '--fn-font':
+    "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif",
+  '--fn-mono': "ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace",
 }
 
 const FALLBACK_DARK: Record<string, string> = {
@@ -331,76 +356,99 @@ const BASE_KIT_CSS = `
     font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     font-variant-numeric: tabular-nums;
   }
-  #__fn_root__ { padding: 16px; }
-  h1, h2, h3, h4 { margin: 0 0 8px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
-  h1 { font-size: 18px; }
+  #__fn_root__ { padding: 18px 20px; }
+  h1, h2, h3, h4 { margin: 0 0 8px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
+  h1 { font-size: 17px; }
   h2 { font-size: 15px; }
   h3 { font-size: 14px; }
-  p { margin: 0 0 8px; }
+  p { margin: 0 0 8px; color: var(--fn-fg); }
   a { color: var(--fn-accent); text-decoration: none; }
-  hr { border: 0; border-top: 1px solid var(--fn-border); margin: 12px 0; }
+  hr { border: 0; border-top: 1px solid var(--fn-border); margin: 14px 0; }
   code, pre { font-family: var(--fn-mono); font-size: 12.5px; }
   button {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     height: 32px; padding: 0 12px; border-radius: 8px;
-    border: 1px solid var(--fn-border); background: var(--fn-bg-subtle); color: var(--fn-fg);
+    border: 1px solid var(--fn-border); background: var(--fn-bg); color: var(--fn-fg);
     font: 500 13px/1 var(--fn-font); cursor: pointer;
-    transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
   }
-  button:hover { filter: brightness(0.96); }
+  button:hover { background: var(--fn-bg-subtle); }
   button:active { transform: scale(0.985); }
   button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-    outline: 2px solid var(--fn-accent); outline-offset: 1px;
+    outline: 2px solid color-mix(in srgb, var(--fn-accent) 45%, transparent); outline-offset: 1px;
   }
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea {
     width: 100%; padding: 6px 10px; border-radius: 8px;
     border: 1px solid var(--fn-input); background: var(--fn-bg); color: var(--fn-fg);
     font: 400 13.5px/1.4 var(--fn-font);
+    transition: border-color 120ms ease;
   }
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select { height: 32px; }
-  input[type="range"] { width: 100%; accent-color: var(--fn-accent); cursor: pointer; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 6px; border-radius: 999px;
+    background: var(--fn-border); cursor: pointer; outline: none; margin: 6px 0;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--fn-accent); border: 2px solid var(--fn-bg);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.22);
+    transition: transform 100ms ease;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.1); }
+  input[type="range"]::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--fn-accent); border: 2px solid var(--fn-bg);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.22);
+  }
   input[type="checkbox"], input[type="radio"] { accent-color: var(--fn-accent); cursor: pointer; }
-  progress { width: 100%; height: 8px; accent-color: var(--fn-accent); }
+  progress { width: 100%; height: 6px; accent-color: var(--fn-accent); border-radius: 999px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--fn-border); }
-  th { font-size: 12px; font-weight: 600; color: var(--fn-fg-muted); }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--fn-border); }
+  th { font-size: 11.5px; font-weight: 500; color: var(--fn-fg-muted); }
   tr:last-child td { border-bottom: 0; }
-  .fn-stack { display: flex; flex-direction: column; gap: 12px; }
+  .fn-stack { display: flex; flex-direction: column; gap: 14px; }
   .fn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .fn-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .fn-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
   .fn-card {
     background: var(--fn-bg-subtle); border: 1px solid var(--fn-border);
     border-radius: var(--fn-radius); padding: 12px 14px;
   }
   .fn-stat {
-    display: flex; flex-direction: column; gap: 2px;
-    background: var(--fn-bg-subtle); border: 1px solid var(--fn-border);
-    border-radius: var(--fn-radius); padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 4px;
+    background: var(--fn-bg-subtle); border: 1px solid color-mix(in srgb, var(--fn-border) 75%, transparent);
+    border-radius: var(--fn-radius); padding: 11px 13px;
   }
-  .fn-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--fn-fg-muted); }
+  .fn-stat strong { font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+  .fn-field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--fn-fg-muted); }
+  .fn-field strong { color: var(--fn-fg); font-weight: 600; }
   .fn-muted { color: var(--fn-fg-muted); font-size: 12px; }
   .fn-badge {
     display: inline-flex; align-items: center; gap: 4px;
-    padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500;
+    padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 500;
     background: var(--fn-bg-subtle); color: var(--fn-fg-muted); border: 1px solid var(--fn-border);
   }
   .fn-btn-primary {
     background: var(--fn-accent); color: var(--fn-accent-fg); border-color: transparent;
   }
-  .fn-btn-primary:hover { filter: brightness(1.06); }
+  .fn-btn-primary:hover { background: color-mix(in srgb, var(--fn-accent) 90%, black); }
   .fn-btn-ghost { background: transparent; border-color: transparent; color: var(--fn-fg-muted); }
-  .fn-btn-ghost:hover { background: var(--fn-bg-subtle); color: var(--fn-fg); filter: none; }
+  .fn-btn-ghost:hover { background: var(--fn-bg-subtle); color: var(--fn-fg); }
   .fn-btn-danger { color: var(--fn-danger); border-color: var(--fn-border); background: transparent; }
   .fn-tabs {
     display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px;
     background: var(--fn-bg-subtle); border: 1px solid var(--fn-border);
   }
-  .fn-tab { height: 26px; padding: 0 10px; border: 0; background: transparent; color: var(--fn-fg-muted); font-size: 12.5px; border-radius: 6px; }
+  .fn-tab { height: 26px; padding: 0 11px; border: 0; background: transparent; color: var(--fn-fg-muted); font-size: 12.5px; border-radius: 6px; }
+  .fn-tab:hover { color: var(--fn-fg); background: transparent; }
   .fn-tab[aria-selected="true"], .fn-tab.active { background: var(--fn-bg); color: var(--fn-fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
-  .fn-bar { width: 100%; height: 8px; border-radius: 999px; background: var(--fn-bg-subtle); overflow: hidden; }
+  .fn-bar { width: 100%; height: 6px; border-radius: 999px; background: var(--fn-bg-subtle); overflow: hidden; }
   .fn-bar-fill { height: 100%; border-radius: 999px; background: var(--fn-accent); transition: width 180ms ease; }
 }
 `
@@ -473,6 +521,7 @@ export function buildAppSrcdoc(
     return { ok: false, reason: 'tooLarge' }
   }
   const parsedState = extractAppState(safeCode)
+  const parsedParams = extractAppParams(safeCode)
   const stripped = stripAppStateTag(safeCode)
   const { markup, scripts } = extractWidgetScripts(stripped)
   const minH = APP_MIN_HEIGHT
@@ -483,6 +532,7 @@ export function buildAppSrcdoc(
     token: opts.token,
     mode: opts.theme.mode,
     state: parsedState ? parsedState.value : null,
+    params: parsedParams ? parsedParams.values : {},
     readOnly: opts.readOnly,
     minH,
     maxH,
@@ -490,12 +540,14 @@ export function buildAppSrcdoc(
   })
 
   // Note: the CSP meta MUST be the very first tag inside <head>.
+  // Theme variables live inside <style> (never an HTML attribute) so font names with quotes never break markup.
   const html = `<!doctype html>
-<html data-theme="${opts.theme.mode}" style="color-scheme:${opts.theme.mode};${cssVarBlock(opts.theme.vars)}">
+<html data-theme="${opts.theme.mode}">
 <head>
 <meta http-equiv="Content-Security-Policy" content="${APP_SANDBOX_CSP}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<style id="__fn_vars__">:root{color-scheme:${opts.theme.mode};${cssVarBlock(opts.theme.vars)}}</style>
 <style>${baseCss}</style>
 </head>
 <body><div id="__fn_root__">${markup}</div><script type="application/json" id="__fn_boot__">${bootPayload}</script><script>${APP_BOOTSTRAP_SCRIPT}</script></body>
@@ -549,6 +601,7 @@ export type AppHostMessage =
   | { type: 'fixnote:toast'; message: string }
   | { type: 'fixnote:insert'; markdown: string }
   | { type: 'fixnote:error'; message: string }
+  | { type: 'fixnote:contextmenu'; x: number; y: number }
 
 /** Validates an incoming postMessage event against the exact iframe window and instance token. */
 export function parseAppHostMessage(
@@ -579,6 +632,16 @@ export function parseAppHostMessage(
       return null
     case 'fixnote:error':
       if (typeof data.message === 'string') return { type: 'fixnote:error', message: data.message }
+      return null
+    case 'fixnote:contextmenu':
+      if (
+        typeof data.x === 'number' &&
+        Number.isFinite(data.x) &&
+        typeof data.y === 'number' &&
+        Number.isFinite(data.y)
+      ) {
+        return { type: 'fixnote:contextmenu', x: data.x, y: data.y }
+      }
       return null
     default:
       return null

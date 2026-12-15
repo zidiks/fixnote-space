@@ -166,7 +166,7 @@ export function collapseLargeDetails(markdown: string, minChars = 2500): Collaps
       collapsedChars += saved
       collapsedBlocks.push({ label, chars: code.length })
       const desc = meta.description ? ` — ${meta.description}` : ''
-      return `[Interactive app "${label}"${desc}: ${code.length.toLocaleString('en-US')} chars (~${approxTokens(code.length).toLocaleString('en-US')} tokens). Call get_note(id, section="${label}") or mode="raw" to read/edit source.]${stateSnippet}`
+      return `<!-- collapsed fixnote-app "${label}"${desc}: ${code.length.toLocaleString('en-US')} chars (~${approxTokens(code.length).toLocaleString('en-US')} tokens) omitted from preview. Call get_note(id, section="${label}") or mode="raw" to inspect. NEVER write this comment marker into notes; always write real \`\`\`fixnote-app blocks. -->${stateSnippet}`
     })
   }
   return { text, collapsedChars, collapsedBlocks }
