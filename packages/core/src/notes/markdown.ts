@@ -1,4 +1,5 @@
 /** Plain-text helpers over note Markdown. Pure functions; no Markdown parser dependency. */
+import { summarizeAppBlocks } from '../apps'
 import { redactProtectedReferences } from '../privacy/reference'
 import { parseSkill } from '../skills'
 
@@ -74,8 +75,10 @@ function plainLines(markdown: string, tasks = false): string[] {
 
 /** The whole note as plain text, one line per block: what full-text search indexes. */
 export function toPlainText(markdown: string, opts: { tasks?: boolean } = {}): string {
+  // Interactive app blocks contribute only their title/description so HTML/JS never pollutes FTS.
+  const withoutApps = summarizeAppBlocks(markdown)
   // Code blocks stay searchable: keep their contents, drop only the fences.
-  const unfenced = markdown.replace(FENCE, (block) => block.split('\n').slice(1, -1).join('\n'))
+  const unfenced = withoutApps.replace(FENCE, (block) => block.split('\n').slice(1, -1).join('\n'))
   return plainLines(unfenced, opts.tasks).join('\n')
 }
 
@@ -93,7 +96,11 @@ export function deriveTitle(markdown: string, max = 120): string {
 
 /** Plain text after the title line, whitespace collapsed. */
 export function deriveExcerpt(markdown: string, max = 240): string {
-  const text = plainLines(tablesAsHeaders(markdown)).slice(1).join(' ').replace(/\s+/g, ' ').trim()
+  const text = plainLines(tablesAsHeaders(summarizeAppBlocks(markdown, true)))
+    .slice(1)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
 

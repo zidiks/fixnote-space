@@ -5,6 +5,8 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import { Link2Off, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { openSharedLink } from '../lib/shared-link'
+import { AppExpandDialog } from './editor/AppBlockDialogs'
+import type { AppExpandTarget } from './editor/app-block'
 import { noteSchema } from './editor/schema'
 
 type State = 'loading' | 'gone' | 'broken' | 'failed' | SharedNote
@@ -100,6 +102,7 @@ export function SharePage({ id, linkKey }: { id: string; linkKey: string }) {
 }
 
 function SharedContent({ note }: { note: SharedNote }) {
+  const [expandedApp, setExpandedApp] = useState<AppExpandTarget | null>(null)
   // One note per page load: the object URLs live as long as the page.
   const files = useMemo(
     () =>
@@ -128,6 +131,11 @@ function SharedContent({ note }: { note: SharedNote }) {
       extensions: noteSchema({
         readOnly: true,
         resolveImage: async (fileId) => files.get(fileId) ?? null,
+        app: {
+          // Public share links always require an explicit click before executing an embedded widget.
+          requireConsent: () => true,
+          onExpand: (target) => setExpandedApp(target),
+        },
       }),
       content: note.content,
       contentType: 'markdown',
@@ -135,5 +143,10 @@ function SharedContent({ note }: { note: SharedNote }) {
     },
     [note, files],
   )
-  return <EditorContent editor={editor} />
+  return (
+    <>
+      <EditorContent editor={editor} />
+      <AppExpandDialog target={expandedApp} onClose={() => setExpandedApp(null)} />
+    </>
+  )
 }

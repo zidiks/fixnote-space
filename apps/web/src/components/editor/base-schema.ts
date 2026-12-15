@@ -4,6 +4,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { TableKit } from '@tiptap/extension-table'
 import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
+import { FixnoteAppBase } from './app-block-base'
 import { AttachmentFile } from './attachment-file'
 import { AttachmentImage } from './attachment-image'
 import { Callout } from './callout'
@@ -33,6 +34,7 @@ export interface NoteSchemaOptions {
 export function headlessNoteSchema(
   opts: NoteSchemaOptions = {},
   customCodeBlock?: AnyExtension,
+  customAppBlock?: AnyExtension,
 ): AnyExtension[] {
   return [
     StarterKit.configure({
@@ -61,6 +63,7 @@ export function headlessNoteSchema(
     }),
     ImageAwareParagraph,
     ...(customCodeBlock ? [customCodeBlock] : []),
+    customAppBlock ?? FixnoteAppBase,
     TaskList,
     TaskItem.configure({ nested: true }),
     // Markdown (GFM) tables, read and written as `| a | b |`.

@@ -1,3 +1,4 @@
+import { summarizeAppBlocks } from '../apps'
 import { toPlainText } from '../notes/markdown'
 
 export interface Chunk {
@@ -72,7 +73,9 @@ export function formatChunkForEmbedding(chunk: Chunk, ctx?: ChunkContext): strin
  * inside a long section never lose their structural context.
  */
 export function chunkNote(markdown: string): Chunk[] {
-  const rawBlocks = markdown.split(/\n\s*\n/)
+  // Collapse interactive HTML app blocks before paragraph splitting so blank lines inside HTML/JS
+  // never leak raw source code into semantic embeddings.
+  const rawBlocks = summarizeAppBlocks(markdown).split(/\n\s*\n/)
   const pieces: Array<{ text: string; heading?: string; isHeading: boolean }> = []
   let activeHeading: string | undefined
 

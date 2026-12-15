@@ -1,0 +1,254 @@
+/**
+ * Interactive HTML/CSS/JS mini-apps embedded in Markdown notes as ` ```fixnote-app ... ` fenced
+ * blocks. Pure parsing, metadata, state serialization, and validation helpers (no DOM/React).
+ */
+
+export type AppThemeMode = 'auto' | 'custom'
+
+export interface AppBlockMeta {
+  /** Human-readable card title (also indexed by search and shown in MCP outlines). */
+  title: string
+  /** `auto`: inherits Fixnote's Light/Dark tokens + base component styles; `custom`: blank canvas. */
+  theme: AppThemeMode
+  /** Initial height hint in px, or `null` for automatic ResizeObserver sizing. */
+  height: number | null
+  /** Optional short description indexed by search / shown in MCP summaries. */
+  description: string
+}
+
+/** Language identifier on the Markdown code fence. */
+export const APP_FENCE_LANG = 'fixnote-app'
+/** Maximum size of a single app block's source code (128 KB). */
+export const MAX_APP_CODE_BYTES = 128 * 1024
+/** Maximum serialized JSON state persisted inside `#fixnote-state` (64 KB). */
+export const MAX_APP_STATE_BYTES = 64 * 1024
+/** Maximum nesting depth of JSON state to prevent stack/DoS abuse. */
+export const MAX_APP_STATE_DEPTH = 16
+/** Inline iframe height clamp in px. */
+export const APP_MIN_HEIGHT = 80
+export const APP_MAX_HEIGHT = 680
+
+/** Matches a complete `` ```fixnote-app ... ``` `` or `~~~fixnote-app ... ~~~` block. */
+export const APP_FENCE_RE =
+  /^(`{3,}|~{3,})[ \t]*fixnote-app(?:[ \t]+([^\n]*))?[ \t]*\r?\n([\s\S]*?)^\1[ \t]*$/gm
+
+const ATTR_RE = /([a-zA-Z][\w-]*)\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s"']+))/g
+
+const STATE_SCRIPT_RE =
+  /<script\b(?=[^>]*\bid\s*=\s*["']fixnote-state["'])(?=[^>]*\btype\s*=\s*["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i
+
+/** Parses fence info attributes after `fixnote-app` (e.g. `title="Budget" theme="custom" height="320"`). */
+export function parseAppFenceInfo(raw: string): AppBlockMeta {
+  const attrs: Record<string, string> = {}
+  const trimmed = raw.trim()
+  // Allow both `fixnote-app title="..."` and just `title="..."`.
+  const rest = trimmed.startsWith(APP_FENCE_LANG)
+    ? trimmed.slice(APP_FENCE_LANG.length).trim()
+    : trimmed
+
+  for (const m of rest.matchAll(ATTR_RE)) {
+    const key = (m[1] ?? '').toLowerCase()
+    const val = (m[2] ?? m[3] ?? m[4] ?? '').replace(/\\(["'\\])/g, '$1')
+    if (key) attrs[key] = val
+  }
+
+  const title = (attrs.title ?? '').trim().slice(0, 120)
+  const theme: AppThemeMode =
+    attrs.theme === 'custom' || attrs.style === 'custom' ? 'custom' : 'auto'
+  const parsedHeight = attrs.height && attrs.height !== 'auto' ? Number(attrs.height) : Number.NaN
+  const height =
+    Number.isFinite(parsedHeight) && parsedHeight >= APP_MIN_HEIGHT
+      ? Math.round(Math.min(APP_MAX_HEIGHT, parsedHeight))
+      : null
+  const description = (attrs.description ?? attrs.desc ?? '').trim().slice(0, 240)
+
+  return { title, theme, height, description }
+}
+
+function escapeAttr(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim()
+}
+
+/** Serializes metadata back into a Markdown fence info string (`fixnote-app title="..."`). */
+export function formatAppFenceInfo(meta: Partial<AppBlockMeta>): string {
+  const parts = [APP_FENCE_LANG]
+  const title = meta.title?.trim()
+  if (title) parts.push(`title="${escapeAttr(title)}"`)
+  if (meta.theme === 'custom') parts.push('theme="custom"')
+  if (typeof meta.height === 'number' && Number.isFinite(meta.height) && meta.height > 0) {
+    parts.push(
+      `height="${Math.round(Math.max(APP_MIN_HEIGHT, Math.min(APP_MAX_HEIGHT, meta.height)))}"`,
+    )
+  }
+  const desc = meta.description?.trim()
+  if (desc) parts.push(`description="${escapeAttr(desc)}"`)
+  return parts.join(' ')
+}
+
+/** Picks a fence marker (at least 3 backticks) that never collides with backticks inside `code`. */
+export function appFenceMarker(code: string): string {
+  let max = 2
+  for (const m of code.matchAll(/`{3,}/g)) {
+    if (m[0].length > max) max = m[0].length
+  }
+  return '`'.repeat(max + 1)
+}
+
+/** Formats a complete Markdown `fixnote-app` fenced block. */
+export function formatAppBlockMarkdown(meta: Partial<AppBlockMeta>, code: string): string {
+  const body = code.replace(/\r\n?/g, '\n').replace(/\n+$/, '')
+  const fence = appFenceMarker(body)
+  const info = formatAppFenceInfo(meta)
+  return body ? `${fence}${info}\n${body}\n${fence}` : `${fence}${info}\n${fence}`
+}
+
+/** Returns true when `value` is a plain JSON-safe value within `MAX_APP_STATE_DEPTH`. */
+export function validateAppState(value: unknown, depth = 0): boolean {
+  if (depth > MAX_APP_STATE_DEPTH) return false
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (Array.isArray(value)) return value.every((item) => validateAppState(item, depth + 1))
+  if (typeof value === 'object') {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return false
+      if (v !== undefined && !validateAppState(v, depth + 1)) return false
+    }
+    return true
+  }
+  return false
+}
+
+/** Escapes `<` sequences inside JSON so serialized state can never close `<script>`. */
+export function serializeAppStateJson(value: unknown): string | null {
+  if (!validateAppState(value)) return null
+  let json: string
+  try {
+    json = JSON.stringify(value)
+  } catch {
+    return null
+  }
+  if (typeof json !== 'string') return null
+  const safe = json
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+  if (new TextEncoder().encode(safe).byteLength > MAX_APP_STATE_BYTES) return null
+  return safe
+}
+
+/** Extracts parsed JSON from `<script type="application/json" id="fixnote-state">…</script>`. */
+export function extractAppState(code: string): { raw: string; value: unknown } | null {
+  const m = STATE_SCRIPT_RE.exec(code)
+  if (!m?.[1]) return null
+  const raw = m[1].trim()
+  if (!raw || new TextEncoder().encode(raw).byteLength > MAX_APP_STATE_BYTES) return null
+  try {
+    const value: unknown = JSON.parse(raw)
+    if (!validateAppState(value)) return null
+    return { raw, value }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Replaces (or appends) `<script type="application/json" id="fixnote-state">…</script>` inside
+ * `code`. Returns `null` when `nextState` fails JSON validation or size/depth limits.
+ */
+export function replaceAppState(code: string, nextState: unknown): string | null {
+  const safe = serializeAppStateJson(nextState)
+  if (safe === null) return null
+  const tag = `<script type="application/json" id="fixnote-state">${safe}</script>`
+  if (STATE_SCRIPT_RE.test(code)) {
+    return code.replace(STATE_SCRIPT_RE, () => tag)
+  }
+  const trimmed = code.replace(/\s+$/, '')
+  return trimmed ? `${trimmed}\n${tag}` : tag
+}
+
+/** Removes the persisted `#fixnote-state` block (used by "Reset state"). */
+export function clearAppState(code: string): string {
+  return code
+    .replace(STATE_SCRIPT_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd()
+}
+
+/** Removes `#fixnote-state` when hashing or comparing executable app code. */
+export function stripAppStateTag(code: string): string {
+  return code.replace(STATE_SCRIPT_RE, '').trim()
+}
+
+/**
+ * Short plain-text summary for a `fixnote-app` block (used in FTS, embeddings, and card previews)
+ * so raw HTML/CSS/JS never pollutes search or triggers false semantic matches.
+ */
+export function appBlockPlainSummary(infoRaw: string, forCard = false): string {
+  const meta = parseAppFenceInfo(infoRaw)
+  const label = meta.title || 'Interactive app'
+  const prefix = forCard ? '⚡ ' : ''
+  return meta.description ? `${prefix}${label} — ${meta.description}` : `${prefix}${label}`
+}
+
+/** Replaces all `fixnote-app` fenced blocks in Markdown with compact plain-text summaries. */
+export function summarizeAppBlocks(markdown: string, forCard = false): string {
+  if (!markdown.includes(APP_FENCE_LANG)) return markdown
+  return markdown.replace(APP_FENCE_RE, (_full, _fence, info: string | undefined) =>
+    appBlockPlainSummary(info ?? '', forCard),
+  )
+}
+
+/** Starter template inserted via `/app` in the editor SlashMenu. */
+export const STARTER_APP_TITLE = 'Quick Calculator'
+export const STARTER_APP_CODE = `<div class="fn-stack">
+  <div class="fn-row" style="justify-content: space-between; align-items: baseline;">
+    <strong style="font-size: 15px;">Quick Calculator</strong>
+    <span class="fn-badge" id="count">0 saved</span>
+  </div>
+  <div class="fn-grid" style="grid-template-columns: 1fr 1fr;">
+    <label class="fn-field">
+      <span>Price ($)</span>
+      <input id="price" type="number" min="0" step="1" value="12" />
+    </label>
+    <label class="fn-field">
+      <span>Users</span>
+      <input id="users" type="number" min="0" step="10" value="100" />
+    </label>
+  </div>
+  <div class="fn-stat">
+    <span class="fn-muted">Monthly revenue</span>
+    <strong id="total" style="font-size: 24px;">$1,200</strong>
+  </div>
+  <div class="fn-row">
+    <button type="button" class="fn-btn-primary" id="save">Save scenario</button>
+    <button type="button" id="copy">Copy result</button>
+  </div>
+</div>
+<script>
+  const state = Object.assign({ price: 12, users: 100, saved: 0 }, fixnote.getState() || {});
+  const priceEl = document.getElementById('price');
+  const usersEl = document.getElementById('users');
+  const totalEl = document.getElementById('total');
+  const countEl = document.getElementById('count');
+  priceEl.value = state.price;
+  usersEl.value = state.users;
+  function render() {
+    state.price = Number(priceEl.value) || 0;
+    state.users = Number(usersEl.value) || 0;
+    const rev = state.price * state.users;
+    totalEl.textContent = '$' + rev.toLocaleString('en-US');
+    countEl.textContent = state.saved + ' saved';
+  }
+  priceEl.addEventListener('input', render);
+  usersEl.addEventListener('input', render);
+  document.getElementById('save').addEventListener('click', () => {
+    state.saved += 1;
+    render();
+    fixnote.setState(state);
+    fixnote.toast('Scenario saved');
+  });
+  document.getElementById('copy').addEventListener('click', () => {
+    fixnote.copy('MRR: ' + totalEl.textContent + ' (' + state.users + ' users × $' + state.price + ')');
+  });
+  render();
+</script>`

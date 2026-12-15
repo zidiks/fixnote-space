@@ -1,3 +1,4 @@
+import { STARTER_APP_CODE, STARTER_APP_TITLE } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { cn } from '@fixnote/ui'
 import type { Editor } from '@tiptap/react'
@@ -16,6 +17,7 @@ import {
   Paperclip,
   StickyNote,
   Table2,
+  Zap,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -147,6 +149,33 @@ export function SlashMenu({
         hint: '```',
         keywords: 'code block snippet код блок codigo',
         run: (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run(),
+      },
+      {
+        id: 'appBlock',
+        icon: Zap,
+        label: t('slash.appBlock'),
+        hint: 'app',
+        keywords:
+          'app widget interactive html calculator tracker dashboard chart виджет миниаппка калькулятор трекер график aplicacion',
+        run: (e, r) =>
+          e
+            .chain()
+            .focus()
+            .deleteRange(r)
+            .insertContent([
+              {
+                type: 'fixnoteApp',
+                attrs: {
+                  title: STARTER_APP_TITLE,
+                  theme: 'auto',
+                  height: null,
+                  description: '',
+                  code: STARTER_APP_CODE,
+                },
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
       },
       {
         id: 'callout',

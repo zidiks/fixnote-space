@@ -101,9 +101,11 @@ export interface NoteEditorHandle {
   replaceBody(markdown: string, skillMeta?: Note['skill']): void
 }
 
+import { AppExpandDialog, AppInsertConfirmDialog } from './AppBlockDialogs'
 import { AttachmentViewerDialog, type AttachmentViewerTarget } from './AttachmentViewerDialog'
 import { AiRangeExtension, rangeMarkdown } from './ai-range'
 import { AiTyping, aiTypingKey, changedRange, revealRange } from './ai-typing'
+import type { AppExpandTarget, AppInsertRequest } from './app-block'
 import { CommentsLayer } from './CommentsPanel'
 import { CollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
@@ -591,6 +593,9 @@ export function NoteEditor({
   const [imageText, setImageText] = useState<string | null>(null)
   /** The attachment currently open in the in-app viewer. */
   const [viewerTarget, setViewerTarget] = useState<AttachmentViewerTarget | null>(null)
+  /** The interactive `fixnote-app` expanded to a modal, and any pending Markdown insert request. */
+  const [expandedApp, setExpandedApp] = useState<AppExpandTarget | null>(null)
+  const [appInsertRequest, setAppInsertRequest] = useState<AppInsertRequest | null>(null)
   const [repeatTask, setRepeatTask] = useState<(TaskTarget & { rule: Recurrence | null }) | null>(
     null,
   )
@@ -655,6 +660,18 @@ export function NoteEditor({
         downloadAttachment: (file) => void saveAttachment(images.current, file.id, file.name),
         loadLinkPreview: (url) => links.current.load(url),
         openLink: (url) => links.current.open(url),
+        app: {
+          // Shared notes require an explicit click before running collaborator-editable code.
+          requireConsent: () => Boolean(liveRef.current || noteRef.current.sharedId),
+          onExpand: (target) => setExpandedApp(target),
+          onAskAi: ({ from }) => {
+            const e = editorRef.current
+            if (!e || e.isDestroyed) return
+            e.commands.setNodeSelection(from)
+            openAi.current('selection')
+          },
+          onInsertRequest: (req) => setAppInsertRequest(req),
+        },
       }),
       Placeholder.configure({ placeholder: t('note.placeholder') }),
       AiRangeExtension,
@@ -1420,6 +1437,11 @@ export function NoteEditor({
       {viewerTarget ? (
         <AttachmentViewerDialog target={viewerTarget} onClose={() => setViewerTarget(null)} />
       ) : null}
+      <AppExpandDialog target={expandedApp} onClose={() => setExpandedApp(null)} />
+      <AppInsertConfirmDialog
+        request={appInsertRequest}
+        onClose={() => setAppInsertRequest(null)}
+      />
       {editor && repeatTask && note.dailyDate ? (
         <RepeatDialog
           date={note.dailyDate}

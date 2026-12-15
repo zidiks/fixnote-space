@@ -1,7 +1,9 @@
+import { APP_FENCE_LANG, APP_FENCE_RE, extractAppState, parseAppFenceInfo } from '../apps'
+
 export interface MarkdownSection {
-  /** Heading level (1-6) or 0 for a `<details>` block. */
+  /** Heading level (1-6) or 0 for a `<details>` or `fixnote-app` block. */
   level: number
-  /** Clean heading text or `<summary>` label. */
+  /** Clean heading text, `<summary>` label, or interactive app title. */
   title: string
   /** Character offset in the original markdown where this section begins. */
   start: number
@@ -9,6 +11,8 @@ export interface MarkdownSection {
   end: number
   /** True when this entry came from a `<details>` block. */
   isDetails: boolean
+  /** True when this entry came from a `` ```fixnote-app `` block. */
+  isApp?: boolean
 }
 
 export interface CollapsedDetailsResult {
@@ -99,29 +103,72 @@ export function parseMarkdownSections(markdown: string): MarkdownSection[] {
     })
   }
 
+  // Also index `fixnote-app` interactive blocks so callers can address e.g. section="Unit economics".
+  if (markdown.includes(APP_FENCE_LANG)) {
+    for (const m of markdown.matchAll(APP_FENCE_RE)) {
+      const full = m[0]
+      const meta = parseAppFenceInfo(m[2] ?? '')
+      const label = meta.title || 'Interactive app'
+      sections.push({
+        level: 0,
+        title: label,
+        start: m.index ?? 0,
+        end: (m.index ?? 0) + full.length,
+        isDetails: false,
+        isApp: true,
+      })
+    }
+  }
+
   return sections.sort((a, b) => a.start - b.start)
 }
 
+const APP_COLLAPSE_MIN_CHARS = 1200
+const APP_STATE_INLINE_MAX_CHARS = 2000
+
 /**
- * Replaces large `<details>` blocks (e.g. raw meeting transcripts >= `minChars`) with a clear,
- * explicit placeholder instructing the agent how to read them verbatim via `get_note(section=...)`.
- * Short `<details>` blocks are left completely untouched.
+ * Replaces large `<details>` blocks (e.g. raw meeting transcripts >= `minChars`) and interactive
+ * `fixnote-app` code blocks with compact placeholders instructing the agent how to read them
+ * verbatim via `get_note(section=...)` or `mode="raw"`. For `fixnote-app`, any compact persisted
+ * JSON state (`#fixnote-state`, <= 2 KB) is included inline so agents see live user data without
+ * spending tokens on HTML/CSS/JS.
  */
 export function collapseLargeDetails(markdown: string, minChars = 2500): CollapsedDetailsResult {
-  if (!markdown.includes('<details')) {
+  const hasDetails = markdown.includes('<details')
+  const hasApps = markdown.includes(APP_FENCE_LANG)
+  if (!hasDetails && !hasApps) {
     return { text: markdown, collapsedChars: 0, collapsedBlocks: [] }
   }
   let collapsedChars = 0
   const collapsedBlocks: Array<{ label: string; chars: number }> = []
-  const text = markdown.replace(DETAILS_RE, (full, inner: string) => {
-    const body = inner.replace(SUMMARY_RE, '').trim()
-    if (body.length < minChars) return full
-    const sm = SUMMARY_RE.exec(inner)
-    const label = (sm?.[1] ? stripInlineTags(sm[1]) : '') || 'Details'
-    collapsedChars += body.length
-    collapsedBlocks.push({ label, chars: body.length })
-    return `[Collapsed section "${label}": ${body.length.toLocaleString('en-US')} chars (~${approxTokens(body.length).toLocaleString('en-US')} tokens). Call get_note(id, section="${label}") to read verbatim.]`
-  })
+  let text = markdown
+  if (hasDetails) {
+    text = text.replace(DETAILS_RE, (full, inner: string) => {
+      const body = inner.replace(SUMMARY_RE, '').trim()
+      if (body.length < minChars) return full
+      const sm = SUMMARY_RE.exec(inner)
+      const label = (sm?.[1] ? stripInlineTags(sm[1]) : '') || 'Details'
+      collapsedChars += body.length
+      collapsedBlocks.push({ label, chars: body.length })
+      return `[Collapsed section "${label}": ${body.length.toLocaleString('en-US')} chars (~${approxTokens(body.length).toLocaleString('en-US')} tokens). Call get_note(id, section="${label}") to read verbatim.]`
+    })
+  }
+  if (hasApps) {
+    text = text.replace(APP_FENCE_RE, (full, _fence, info: string | undefined, body: string) => {
+      const code = body ?? ''
+      if (code.length < APP_COLLAPSE_MIN_CHARS) return full
+      const meta = parseAppFenceInfo(info ?? '')
+      const label = meta.title || 'Interactive app'
+      const state = extractAppState(code)
+      const stateSnippet =
+        state && state.raw.length <= APP_STATE_INLINE_MAX_CHARS ? `\nState: ${state.raw}` : ''
+      const saved = Math.max(0, code.length - stateSnippet.length)
+      collapsedChars += saved
+      collapsedBlocks.push({ label, chars: code.length })
+      const desc = meta.description ? ` — ${meta.description}` : ''
+      return `[Interactive app "${label}"${desc}: ${code.length.toLocaleString('en-US')} chars (~${approxTokens(code.length).toLocaleString('en-US')} tokens). Call get_note(id, section="${label}") or mode="raw" to read/edit source.]${stateSnippet}`
+    })
+  }
   return { text, collapsedChars, collapsedBlocks }
 }
 
@@ -143,6 +190,8 @@ export function buildNoteOutline(markdown: string): string {
     const len = Math.max(0, s.end - s.start)
     if (s.isDetails) {
       lines.push(`- <details> ${s.title} (${len.toLocaleString('en-US')} chars)`)
+    } else if (s.isApp) {
+      lines.push(`- <fixnote-app> ${s.title} (${len.toLocaleString('en-US')} chars)`)
     } else {
       const indent = '  '.repeat(Math.max(0, s.level - 1))
       lines.push(
@@ -308,7 +357,9 @@ export function extractLineRange(
 export function largeNoteHint(markdown: string, thresholdChars = 6000): string {
   const collapsed = collapseLargeDetails(markdown)
   if (markdown.length < thresholdChars && !collapsed.collapsedBlocks.length) return ''
-  const sections = parseMarkdownSections(markdown).filter((s) => s.level >= 2 || s.isDetails)
+  const sections = parseMarkdownSections(markdown).filter(
+    (s) => s.level >= 2 || s.isDetails || s.isApp,
+  )
   const kb = `${Math.round(markdown.length / 1024)} KB`
   const names = sections.slice(0, 6).map((s) => s.title)
   const tail = sections.length > 6 ? `, …, ${sections[sections.length - 1]!.title}` : ''

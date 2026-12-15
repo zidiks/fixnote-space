@@ -1058,6 +1058,306 @@
   color: var(--color-destructive);
 }
 
+/* Interactive fixnote-app widget blocks (sandboxed HTML/CSS/JS inside a note). */
+.fixnote-editor .fixnote-app-card {
+  margin: 0.65rem 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-feature-settings: var(--ui-features);
+  transition:
+    border-color 140ms var(--ease-apple),
+    box-shadow 140ms var(--ease-apple);
+}
+.fixnote-editor .fixnote-app-card:hover {
+  border-color: color-mix(in oklch, var(--color-foreground) 16%, var(--color-border));
+}
+.fixnote-editor .fixnote-app-card.ProseMirror-selectednode {
+  border-color: var(--color-ring);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--color-ring) 24%, transparent);
+}
+.fixnote-editor .fixnote-app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.35rem;
+  padding: 0.35rem 0.5rem 0.35rem 0.75rem;
+  background: color-mix(in oklch, var(--color-muted) 55%, var(--color-card));
+  border-bottom: 1px solid color-mix(in oklch, var(--color-border) 75%, transparent);
+  user-select: none;
+}
+.fixnote-editor .fixnote-app-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  flex: 1;
+}
+.fixnote-editor .fixnote-app-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--color-brand) 14%, transparent);
+  color: var(--color-brand);
+  flex-shrink: 0;
+}
+.fixnote-editor .fixnote-app-title {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--color-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fixnote-editor .fixnote-app-pill {
+  font-size: 0.68rem;
+  font-weight: 500;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-muted);
+  color: var(--color-muted-foreground);
+  border: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.fixnote-editor .fixnote-app-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.fixnote-editor .fixnote-app-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--color-muted);
+  border: 1px solid color-mix(in oklch, var(--color-border) 80%, transparent);
+}
+.fixnote-editor .fixnote-app-switch-btn {
+  border: 0;
+  border-radius: 6px;
+  padding: 0.18rem 0.55rem;
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--color-muted-foreground);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.fixnote-editor .fixnote-app-switch-btn[data-active="true"] {
+  background: var(--color-card);
+  color: var(--color-foreground);
+  box-shadow: var(--shadow-xs);
+}
+.fixnote-editor .fixnote-app-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  opacity: 0.72;
+  transition: opacity 120ms var(--ease-apple);
+}
+.fixnote-editor .fixnote-app-card:hover .fixnote-app-actions,
+.fixnote-editor .fixnote-app-card:focus-within .fixnote-app-actions {
+  opacity: 1;
+}
+.fixnote-editor .fixnote-app-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  cursor: pointer;
+}
+.fixnote-editor .fixnote-app-btn:hover {
+  background: var(--color-accent);
+  color: var(--color-foreground);
+}
+.fixnote-editor .fixnote-app-btn.is-danger:hover {
+  background: color-mix(in oklch, var(--color-destructive) 12%, transparent);
+  color: var(--color-destructive);
+}
+.fixnote-editor .fixnote-app-body {
+  position: relative;
+}
+.fixnote-editor .fixnote-app-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: var(--color-card);
+  transition: height 120ms ease;
+}
+.fixnote-editor .fixnote-app-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1rem 1.1rem;
+}
+.fixnote-editor .fixnote-app-gate-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 10px;
+  background: var(--color-muted);
+  color: var(--color-muted-foreground);
+  flex-shrink: 0;
+}
+.fixnote-editor .fixnote-app-gate-info {
+  min-width: 12rem;
+  flex: 1;
+}
+.fixnote-editor .fixnote-app-gate-title {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--color-foreground);
+}
+.fixnote-editor .fixnote-app-gate-sub {
+  font-size: 0.76rem;
+  color: var(--color-muted-foreground);
+  margin-top: 0.12rem;
+}
+.fixnote-editor .fixnote-app-gate-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+.fixnote-editor .fixnote-app-run-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 1.95rem;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-brand);
+  color: var(--color-brand-foreground);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fixnote-editor .fixnote-app-run-btn:hover {
+  filter: brightness(1.06);
+}
+.fixnote-editor .fixnote-app-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 1.95rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-card);
+  color: var(--color-foreground);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fixnote-editor .fixnote-app-secondary-btn:hover {
+  background: var(--color-accent);
+}
+.fixnote-editor .fixnote-app-notice {
+  padding: 1rem 1.1rem;
+  font-size: 0.82rem;
+  color: var(--color-muted-foreground);
+}
+.fixnote-editor .fixnote-app-code-pane {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-muted);
+}
+.fixnote-editor .fixnote-app-code-pane[hidden] {
+  display: none;
+}
+.fixnote-editor .fixnote-app-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid color-mix(in oklch, var(--color-border) 75%, transparent);
+}
+.fixnote-editor .fixnote-app-meta-input,
+.fixnote-editor .fixnote-app-meta-select {
+  height: 1.85rem;
+  padding: 0 0.55rem;
+  border-radius: 7px;
+  border: 1px solid var(--color-input);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  font-size: 0.78rem;
+  outline: none;
+}
+.fixnote-editor .fixnote-app-meta-input {
+  min-width: 10rem;
+  flex: 1;
+}
+.fixnote-editor .fixnote-app-meta-input:focus,
+.fixnote-editor .fixnote-app-meta-select:focus {
+  border-color: var(--color-ring);
+}
+.fixnote-editor .fixnote-app-textarea {
+  width: 100%;
+  min-height: 14rem;
+  max-height: 26rem;
+  padding: 0.75rem 0.9rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+.fixnote-editor .fixnote-app-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  border-top: 1px solid color-mix(in oklch, var(--color-destructive) 25%, transparent);
+  background: color-mix(in oklch, var(--color-destructive) 8%, var(--color-card));
+  color: var(--color-destructive);
+  font-size: 0.76rem;
+}
+.fixnote-editor .fixnote-app-error[hidden] {
+  display: none;
+}
+.fixnote-editor .fixnote-app-error-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.fixnote-editor .fixnote-app-error-btn {
+  border: 1px solid color-mix(in oklch, var(--color-destructive) 35%, transparent);
+  border-radius: 6px;
+  padding: 0.15rem 0.5rem;
+  background: var(--color-card);
+  color: var(--color-foreground);
+  font-size: 0.72rem;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 /* Drop insertion indicators (internal ProseMirror node drags + external OS file drops). */
 .ProseMirror-dropcursor {
   /* biome-ignore lint/complexity/noImportantStyles: overrides ProseMirror's inline dropcursor style */

@@ -1,5 +1,6 @@
 export * from './agent'
 export * from './ai'
+export * from './apps'
 export * from './attachments'
 export * from './calls'
 export * from './capture'
