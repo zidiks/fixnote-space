@@ -1533,10 +1533,28 @@ Object.assign(jobs, {
   },
 })
 
+function sendMeta() {
+  let fileKey = null
+  try {
+    fileKey = figma.fileKey || null
+  } catch {}
+  figma.ui.postMessage({
+    type: 'meta',
+    file: figma.root.name,
+    fileKey,
+    page: figma.currentPage.name,
+    selection: figma.currentPage.selection.length,
+  })
+}
+
 // Every load, the first or a `reload`, answers with its own jobs: a reloaded file takes the window
 // over (assigning into the jobs of the first load reaches only that load's object, so a second
 // reload would otherwise run against the first reload's code).
 figma.ui.onmessage = async (msg) => {
+  if (msg.type === 'meta-get') {
+    sendMeta()
+    return
+  }
   if (msg.type === 'job') {
     const { id, kind, params } = msg.job
     try {
@@ -1546,6 +1564,7 @@ figma.ui.onmessage = async (msg) => {
     } catch (e) {
       figma.ui.postMessage({ type: 'done', id, error: String(e?.message ? e.message : e) })
     }
+    sendMeta()
   }
   if (msg.type === 'push') {
     // "Send selection": the selected layers as JSON plus a 2x picture of each, into the inbox.
@@ -1566,7 +1585,11 @@ figma.ui.onmessage = async (msg) => {
   if (msg.type === 'storage-set') await figma.clientStorage.setAsync(msg.key, msg.value)
 }
 
-if (!RELOADING)
+if (!RELOADING) {
   figma.on('selectionchange', () => {
     figma.ui.postMessage({ type: 'selection', count: figma.currentPage.selection.length })
+    sendMeta()
   })
+  figma.on('currentpagechange', sendMeta)
+}
+sendMeta()

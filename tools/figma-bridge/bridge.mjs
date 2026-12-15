@@ -29,7 +29,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const VERSION = '2.2.0' // pack.mjs reads it for the archive and the .mcpb manifest
+const VERSION = '2.3.0' // pack.mjs reads it for the archive and the .mcpb manifest
 const HERE = dirname(fileURLToPath(import.meta.url))
 /** The Fixnote UI kit: only inside the repository (kit.mjs reads its sources), none when packed. */
 const kit = existsSync(join(HERE, 'kit.mjs'))
@@ -76,17 +76,40 @@ function save(out, files) {
   return paths
 }
 
+/** Extracts a Figma fileKey from a Figma URL (design/file/board), or null. */
+function extractFileKey(raw) {
+  if (typeof raw !== 'string') return null
+  const m = /figma\.com\/(?:file|design|board)\/([a-zA-Z0-9]+)/.exec(raw)
+  return m ? m[1] : null
+}
+
+/** When no `file` is given, infer a target fileKey if any layer id is a full Figma URL. */
+function fileKeyFromIds(rawIds) {
+  if (!Array.isArray(rawIds)) return undefined
+  for (const raw of rawIds) {
+    const key = extractFileKey(raw)
+    if (key) return key
+  }
+  return undefined
+}
+
+function formatClientLine(c) {
+  const name = c.file || '(unnamed)'
+  const page = c.page ? ` (page: ${c.page})` : ''
+  const sel = c.selection ? ` · ${c.selection} selected` : ''
+  return `  - [${c.id}] "${name}"${page}${sel}`
+}
+
 // ---------------------------------------------------------------------------------------------
-// The bridge: a queue between the commands and the plugin window.
+// The bridge: per-tab queues between commands and each open Figma plugin window.
 
 /** Bridge messages: stderr while stdout carries MCP. */
 let say = (...a) => console.log(...a)
 
 function serve(out) {
-  const queue = []
+  /** @type {Map<string, {id: string, file: string, fileKey: string | null, page: string, selection: number, seen: number, queue: any[], poller: {send: (job: any) => void, close: () => void} | null}>} */
+  const clients = new Map()
   const pending = new Map()
-  const pollers = new Set()
-  let seen = 0
   let next = 1
 
   const send = (res, code, body, type = 'application/json') => {
@@ -111,12 +134,93 @@ function serve(out) {
       })
       req.on('error', no)
     })
-  const online = () => Date.now() - seen < 25_000 || pollers.size > 0
-  const hand = () => {
-    while (queue.length && pollers.size) {
-      const [poll] = pollers
-      pollers.delete(poll)
-      poll(queue.shift())
+
+  const upsertClient = (meta) => {
+    const id = typeof meta?.id === 'string' && meta.id.trim() ? meta.id.trim() : 'default'
+    let c = clients.get(id)
+    if (!c) {
+      c = {
+        id,
+        file: '',
+        fileKey: null,
+        page: '',
+        selection: 0,
+        seen: Date.now(),
+        queue: [],
+        poller: null,
+      }
+      clients.set(id, c)
+    }
+    c.seen = Date.now()
+    if (typeof meta?.file === 'string' && meta.file) c.file = meta.file
+    if (typeof meta?.fileKey === 'string' && meta.fileKey) c.fileKey = meta.fileKey
+    if (typeof meta?.page === 'string' && meta.page) c.page = meta.page
+    if (typeof meta?.selection === 'number') c.selection = meta.selection
+    return c
+  }
+
+  const liveClients = () => {
+    const now = Date.now()
+    const live = []
+    for (const [id, c] of clients) {
+      if (c.poller || now - c.seen < 25_000) live.push(c)
+      else if (now - c.seen > 60_000) clients.delete(id)
+    }
+    return live
+  }
+
+  const resolveClient = (rawTarget) => {
+    const live = liveClients()
+    if (!live.length) {
+      return {
+        status: 503,
+        error: 'The plugin is not running: open Plugins → Development → Figma Bridge in Figma.',
+      }
+    }
+    const target = typeof rawTarget === 'string' ? rawTarget.trim() : ''
+    if (!target) {
+      if (live.length === 1) return { client: live[0] }
+      return {
+        status: 409,
+        error:
+          `Multiple Figma files are connected (${live.length}). Pass \`file\` (name, id, or Figma URL) to target one:\n` +
+          live.map(formatClientLine).join('\n'),
+      }
+    }
+    const q = target.toLowerCase()
+    const urlKey = extractFileKey(target)
+    const byId = live.filter((c) => c.id.toLowerCase() === q)
+    if (byId.length === 1) return { client: byId[0] }
+    const byKey = live.filter(
+      (c) => c.fileKey && (c.fileKey === target || (urlKey && c.fileKey === urlKey)),
+    )
+    if (byKey.length === 1) return { client: byKey[0] }
+    const byExact = live.filter((c) => c.file.toLowerCase() === q)
+    if (byExact.length === 1) return { client: byExact[0] }
+    const bySub = live.filter((c) => c.file.toLowerCase().includes(q))
+    if (bySub.length === 1) return { client: bySub[0] }
+    const ambiguous = byExact.length > 1 ? byExact : bySub.length > 1 ? bySub : null
+    if (ambiguous) {
+      return {
+        status: 409,
+        error:
+          `Multiple Figma files match "${target}". Pass the exact file id:\n` +
+          ambiguous.map(formatClientLine).join('\n'),
+      }
+    }
+    return {
+      status: 404,
+      error:
+        `No connected Figma file matches "${target}". Connected files:\n` +
+        live.map(formatClientLine).join('\n'),
+    }
+  }
+
+  const hand = (c) => {
+    if (c.queue.length && c.poller) {
+      const p = c.poller
+      c.poller = null
+      p.send(c.queue.shift())
     }
   }
 
@@ -125,46 +229,71 @@ function serve(out) {
     try {
       const path = req.url.split('?')[0]
 
-      // The plugin asks for work; held up to 20 s when there is none.
+      // Each plugin tab asks for its own work; held up to 20 s when there is none.
       if (path === '/next' && req.method === 'POST') {
-        seen = Date.now()
-        if (queue.length) return send(res, 200, queue.shift())
-        const poll = (job) => {
-          clearTimeout(timer)
-          send(res, 200, job)
+        const meta = await body(req).catch(() => ({}))
+        const c = upsertClient(meta)
+        if (c.poller) {
+          c.poller.close()
+          c.poller = null
+        }
+        if (c.queue.length) return send(res, 200, c.queue.shift())
+        const poller = {
+          send: (job) => {
+            clearTimeout(timer)
+            send(res, 200, job)
+          },
+          close: () => {
+            clearTimeout(timer)
+            if (!res.writableEnded) send(res, 204, '')
+          },
         }
         const timer = setTimeout(() => {
-          pollers.delete(poll)
-          seen = Date.now()
-          send(res, 204, '')
+          if (c.poller === poller) c.poller = null
+          c.seen = Date.now()
+          if (!res.writableEnded) send(res, 204, '')
         }, 20_000)
-        pollers.add(poll)
+        c.poller = poller
         req.on('close', () => {
           clearTimeout(timer)
-          pollers.delete(poll)
+          if (c.poller === poller) c.poller = null
         })
         return
       }
 
       if (path.startsWith('/result/') && req.method === 'POST') {
-        seen = Date.now()
         const id = path.slice('/result/'.length)
+        const payload = await body(req)
+        if (payload?.meta) upsertClient(payload.meta)
         const wait = pending.get(id)
         pending.delete(id)
-        wait?.(await body(req))
+        wait?.(payload)
         return send(res, 200, { ok: true })
       }
 
       if (path === '/inbox' && req.method === 'POST') {
-        seen = Date.now()
-        const { files = [] } = await body(req)
+        const { files = [], meta } = await body(req)
+        if (meta) upsertClient(meta)
         const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
         const paths = save(join(out, 'inbox', stamp), files)
         say(`inbox: ${paths.length} files → ${join(out, 'inbox', stamp)}`)
         return send(res, 200, { ok: true, paths })
       }
 
-      if (path === '/status') return send(res, 200, { plugin: online(), out })
+      if (path === '/status') {
+        const live = liveClients()
+        return send(res, 200, {
+          plugin: live.length > 0,
+          out,
+          files: live.map((c) => ({
+            id: c.id,
+            file: c.file || '(unnamed)',
+            fileKey: c.fileKey,
+            page: c.page,
+            selection: c.selection,
+          })),
+        })
+      }
 
       // web/capture.js for pages: `await import('http://127.0.0.1:7331/web/capture.js')`.
       if (path.startsWith('/web/') && req.method === 'GET') {
@@ -178,13 +307,13 @@ function serve(out) {
         }
       }
 
-      // A command queues a job and waits for the plugin's answer.
+      // A command queues a job for the resolved tab and waits for its answer.
       if (path === '/job' && req.method === 'POST') {
-        if (!online())
-          return send(res, 503, {
-            error: 'The plugin is not running: open Plugins → Development → Figma Bridge in Figma.',
-          })
-        const job = { id: String(next++), ...(await body(req)) }
+        const { target, ...restJob } = await body(req)
+        const resolved = resolveClient(target)
+        if (resolved.error) return send(res, resolved.status, { error: resolved.error })
+        const client = resolved.client
+        const job = { id: String(next++), ...restJob }
         const answer = await new Promise((ok) => {
           const timer = setTimeout(() => {
             pending.delete(job.id)
@@ -194,11 +323,15 @@ function serve(out) {
             clearTimeout(timer)
             ok(r)
           })
-          queue.push(job)
-          hand()
+          client.queue.push(job)
+          hand(client)
         })
-        say(`${answer.error ? '✗' : '✓'} ${job.kind}${job.label ? ` ${job.label}` : ''}`)
-        return send(res, answer.error ? 422 : 200, answer)
+        const tag = client.file ? `[${client.file}] ` : ''
+        say(`${tag}${answer.error ? '✗' : '✓'} ${job.kind}${job.label ? ` ${job.label}` : ''}`)
+        return send(res, answer.error ? 422 : 200, {
+          ...answer,
+          client: { id: client.id, file: client.file, page: client.page },
+        })
       }
 
       send(res, 404, { error: 'Not found' })
@@ -230,47 +363,55 @@ function serve(out) {
 
 const PLUGIN_CODE = join(HERE, 'plugin', 'code.js')
 let sentCode = null
+const syncedClients = new Set()
 
 /**
  * The plugin reads code.js only when it starts; when the file is newer than what this process last
- * sent, send it (`reload`), so edits take effect without restarting the plugin in Figma.
+ * sent to a given tab, send it (`reload`), so edits take effect without restarting the plugin.
  */
-async function syncPlugin() {
+async function syncPlugin(target) {
   let code
   try {
     code = readFileSync(PLUGIN_CODE, 'utf8')
   } catch {
     return
   }
-  if (code === sentCode) return
+  if (code !== sentCode) {
+    sentCode = code
+    syncedClients.clear()
+  }
+  const key = target ? String(target).trim().toLowerCase() : '__single__'
+  if (syncedClients.has(key)) return
   try {
-    await send('reload', { code }, 'plugin code')
+    const res = await sendRaw('reload', { code }, 'plugin code', target)
+    syncedClients.add(key)
+    if (res.client?.id) syncedClients.add(res.client.id.toLowerCase())
   } catch (e) {
     // A plugin from before `reload` existed: it runs what it has until it is restarted.
     if (!(e instanceof Stop) || !/Unknown job reload/.test(e.message)) throw e
+    syncedClients.add(key)
   }
-  sentCode = code
 }
 
-async function job(kind, params, label) {
-  await syncPlugin()
-  return send(kind, params, label)
+async function job(kind, params, label, target) {
+  await syncPlugin(target)
+  return (await sendRaw(kind, params, label, target)).result
 }
 
-async function send(kind, params, label) {
+async function sendRaw(kind, params, label, target) {
   let res
   try {
     res = await fetch(`${URL_BASE}/job`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind, params, label }),
+      body: JSON.stringify({ kind, params, label, ...(target ? { target } : {}) }),
     })
   } catch {
     fail('The bridge is not running: start `node bridge.mjs serve` in another terminal.')
   }
   const data = await res.json()
   if (data.error) fail(data.error)
-  return data.result
+  return data
 }
 
 const readJson = (file) => {
@@ -288,7 +429,7 @@ const readJson = (file) => {
  * step to another page. A step with `unless` is skipped when the step `id` it names created that
  * mode (the Dark collection for plans with one mode). Returns one line per step.
  */
-async function applyBundle(bundle, { page, log = () => {} } = {}) {
+async function applyBundle(bundle, { page, file, log = () => {} } = {}) {
   if (bundle?.format !== 'figma-bridge/bundle@1' || !Array.isArray(bundle.steps))
     fail('Not a Figma Bridge bundle (format figma-bridge/bundle@1).')
   const done = new Map()
@@ -301,7 +442,7 @@ async function applyBundle(bundle, { page, log = () => {} } = {}) {
     const before = step.unless && done.get(step.unless.step)
     if (before?.modes?.includes(step.unless.mode)) continue
     const params = page && 'page' in step.params ? { ...step.params, page } : step.params
-    const r = await job(step.kind, params, step.label ?? step.kind)
+    const r = await job(step.kind, params, step.label ?? step.kind, file)
     if (step.id) done.set(step.id, r)
     if (step.kind === 'variables') {
       say(
@@ -320,11 +461,11 @@ async function applyBundle(bundle, { page, log = () => {} } = {}) {
  * one per layer so big pages fit) and rebuilt by a build step. Components it uses by key (a kit)
  * must be applied before it in the other file.
  */
-async function exportPage(page, log = () => {}) {
-  const list = await job('export', { page }, page)
+async function exportPage(page, log = () => {}, file) {
+  const list = await job('export', { page }, page, file)
   const steps = []
   for (const t of list.top) {
-    const r = await job('export', { page, ids: [t.id] }, t.name)
+    const r = await job('export', { page, ids: [t.id] }, t.name, file)
     for (const n of r.nodes)
       steps.push({
         kind: 'build',
@@ -365,38 +506,57 @@ const SPEC = `A layer spec is JSON:
 Numbers such as gap, pad, radius and strokeWidth can be "$variable" to bind a FLOAT variable.
 Children are matched by key, else by type + name, so layers keep their ids across pushes.`
 
+const FILE_PARAM = {
+  type: 'string',
+  description: 'Target Figma file (name, id, or Figma URL). Required when multiple files are open.',
+}
+
 /** The tools an MCP client sees; each runs one or more plugin jobs. */
 const TOOLS = [
   {
     name: 'figma_status',
-    description: 'Is the bridge up and is the Figma plugin connected.',
+    description: 'Is the bridge up and which Figma files/tabs are connected.',
     input: {},
     run: async () => {
       const s = await fetch(`${URL_BASE}/status`).then((r) => r.json())
-      return s.plugin
-        ? 'Bridge running, plugin connected.'
-        : 'Bridge running, plugin not connected: open Plugins → Development → Figma Bridge (local) in Figma.'
+      if (!s.plugin) {
+        return 'Bridge running, plugin not connected: open Plugins → Development → Figma Bridge (local) in Figma.'
+      }
+      const files = Array.isArray(s.files) ? s.files : []
+      if (!files.length) return 'Bridge running, plugin connected.'
+      const header =
+        files.length === 1
+          ? 'Bridge running, 1 Figma file connected:'
+          : `Bridge running, ${files.length} Figma files connected (pass \`file\` on tool calls to target one):`
+      return `${header}\n${files.map(formatClientLine).join('\n')}`
     },
   },
   {
     name: 'figma_info',
     description: 'The open file, current page and selection.',
     input: {},
-    run: async () => JSON.stringify(await job('info', {}, ''), null, 2),
+    run: async (a) => JSON.stringify(await job('info', {}, '', a.file), null, 2),
   },
   {
     name: 'figma_tree',
     description: 'Outline of layers: id, type, name, size, text. No ids = the selection.',
     input: { ids: { type: 'array', items: { type: 'string' } }, depth: { type: 'number' } },
     run: async (a) =>
-      (await job('tree', { ids: (a.ids ?? []).map(toId), depth: a.depth ?? 2 }, 'mcp')).text,
+      (
+        await job(
+          'tree',
+          { ids: (a.ids ?? []).map(toId), depth: a.depth ?? 2 },
+          'mcp',
+          a.file ?? fileKeyFromIds(a.ids),
+        )
+      ).text,
   },
   {
     name: 'figma_find',
     description: 'Layers on the current page whose name or text contains the query.',
     input: { query: { type: 'string' } },
     required: ['query'],
-    run: async (a) => (await job('find', { query: a.query }, a.query)).text,
+    run: async (a) => (await job('find', { query: a.query }, a.query, a.file)).text,
   },
   {
     name: 'figma_nodes',
@@ -406,7 +566,7 @@ const TOOLS = [
     run: async (a) => {
       const params = { ids: (a.ids ?? []).map(toId) }
       if (a.depth !== undefined) params.depth = a.depth
-      const r = await job('nodes', params, 'mcp')
+      const r = await job('nodes', params, 'mcp', a.file ?? fileKeyFromIds(a.ids))
       const text = r.files.map((f) => f.text).join('\n')
       return text.length > 120_000
         ? `${text.slice(0, 120_000)}\n… (cut; ask for a smaller depth)`
@@ -428,6 +588,7 @@ const TOOLS = [
         'render',
         { ids: (a.ids ?? []).map(toId), format, scale: a.scale ?? 1 },
         'mcp',
+        a.file ?? fileKeyFromIds(a.ids),
       )
       const paths = save(out, r.files)
       const content = [{ type: 'text', text: paths.join('\n') }]
@@ -455,7 +616,10 @@ const TOOLS = [
       prune: { type: 'boolean' },
     },
     required: ['collection', 'variables'],
-    run: async (a) => JSON.stringify(await job('variables', a, a.collection), null, 2),
+    run: async (a) => {
+      const { file, ...params } = a
+      return JSON.stringify(await job('variables', params, a.collection, file), null, 2)
+    },
   },
   {
     name: 'figma_styles',
@@ -466,14 +630,20 @@ const TOOLS = [
       text: { type: 'array', items: { type: 'object' } },
       effect: { type: 'array', items: { type: 'object' } },
     },
-    run: async (a) => JSON.stringify(await job('styles', a, 'styles'), null, 2),
+    run: async (a) => {
+      const { file, ...params } = a
+      return JSON.stringify(await job('styles', params, 'styles', file), null, 2)
+    },
   },
   {
     name: 'figma_page',
     description: 'Make sure a page with this name exists; show: true switches to it.',
     input: { name: { type: 'string' }, show: { type: 'boolean' } },
     required: ['name'],
-    run: async (a) => JSON.stringify(await job('page', a, a.name)),
+    run: async (a) => {
+      const { file, ...params } = a
+      return JSON.stringify(await job('page', params, a.name, file))
+    },
   },
   {
     name: 'figma_build',
@@ -485,14 +655,20 @@ const TOOLS = [
       show: { type: 'boolean' },
     },
     required: ['nodes'],
-    run: async (a) =>
-      JSON.stringify(await job('build', a, a.nodes.map((n) => n.key).join(' ')), null, 2),
+    run: async (a) => {
+      const { file, ...params } = a
+      return JSON.stringify(
+        await job('build', params, a.nodes.map((n) => n.key).join(' '), file),
+        null,
+        2,
+      )
+    },
   },
   {
     name: 'figma_keys',
     description: 'Layers this bridge has pushed to the open file: key, id, type, name.',
     input: {},
-    run: async () => (await job('keys', {}, '')).text,
+    run: async (a) => (await job('keys', {}, '', a.file)).text,
   },
   {
     name: 'figma_remove',
@@ -503,7 +679,12 @@ const TOOLS = [
     },
     run: async (a) =>
       JSON.stringify(
-        await job('remove', { keys: a.keys ?? [], ids: (a.ids ?? []).map(toId) }, 'remove'),
+        await job(
+          'remove',
+          { keys: a.keys ?? [], ids: (a.ids ?? []).map(toId) },
+          'remove',
+          a.file ?? fileKeyFromIds(a.ids),
+        ),
       ),
   },
   {
@@ -515,7 +696,12 @@ const TOOLS = [
     },
     run: async (a) =>
       JSON.stringify(
-        await job('show', { keys: a.keys ?? [], ids: (a.ids ?? []).map(toId) }, 'show'),
+        await job(
+          'show',
+          { keys: a.keys ?? [], ids: (a.ids ?? []).map(toId) },
+          'show',
+          a.file ?? fileKeyFromIds(a.ids),
+        ),
       ),
   },
   {
@@ -526,17 +712,17 @@ const TOOLS = [
     input: { code: { type: 'string' } },
     required: ['code'],
     run: async (a) =>
-      JSON.stringify((await job('script', { code: a.code }, 'script')).value, null, 2),
+      JSON.stringify((await job('script', { code: a.code }, 'script', a.file)).value, null, 2),
   },
   {
     name: 'figma_export',
     description:
       'Save a whole page of the open Figma file as a bundle file (every top-level layer as build specs: auto layout, ' +
       'variables and styles by name, kit components by key, vectors as SVG, images inline), to rebuild it in another file with figma_apply.',
-    input: { page: { type: 'string' }, file: { type: 'string' } },
+    input: { page: { type: 'string' }, file: { type: 'string' }, target: { type: 'string' } },
     required: ['page', 'file'],
     run: async (a) => {
-      const bundle = await exportPage(a.page)
+      const bundle = await exportPage(a.page, () => {}, a.target)
       writeFileSync(a.file, JSON.stringify(bundle))
       return `${resolve(a.file)}: ${bundle.steps.length} layers of page ${bundle.page}`
     },
@@ -547,9 +733,10 @@ const TOOLS = [
       'Build what a bundle file holds in the open Figma file: a UI kit someone exported with export-kit ' +
       '(variables, text and effect styles, icons, components, sample screens), step by step. Pass the full path ' +
       'of the .json file; page puts it on another page. Applying again updates the same layers.',
-    input: { file: { type: 'string' }, page: { type: 'string' } },
+    input: { file: { type: 'string' }, page: { type: 'string' }, target: { type: 'string' } },
     required: ['file'],
-    run: async (a) => (await applyBundle(readJson(a.file), { page: a.page })).join('\n'),
+    run: async (a) =>
+      (await applyBundle(readJson(a.file), { page: a.page, file: a.target })).join('\n'),
   },
   ...(kit
     ? [
@@ -565,7 +752,11 @@ const TOOLS = [
             page: { type: 'string' },
           },
           run: async (a) =>
-            (await applyBundle(await kit.kitBundle({ parts: a.parts, page: a.page }))).join('\n'),
+            (
+              await applyBundle(await kit.kitBundle({ parts: a.parts, page: a.page }), {
+                file: a.file,
+              })
+            ).join('\n'),
         },
       ]
     : []),
@@ -603,6 +794,7 @@ async function mcp(out) {
         serverInfo: { name: 'figma-bridge', version: VERSION },
         instructions:
           'Reads and writes the Figma file open in Figma desktop through the Figma Bridge plugin. ' +
+          'When multiple Figma files have the plugin open, call figma_status to see them and pass `file` (or `target` for figma_export/figma_apply) with the file name, id, or URL on every call so you target only the right tab. ' +
           'Writes are idempotent by key: push the same specs again to update. Order: figma_variables, ' +
           `figma_styles, components, then layers that use them${kit ? '; figma_push_kit does all of it for Fixnote' : ''}.`,
       })
@@ -612,7 +804,14 @@ async function mcp(out) {
         tools: TOOLS.map((t) => ({
           name: t.name,
           description: t.description,
-          inputSchema: { type: 'object', properties: t.input, required: t.required ?? [] },
+          inputSchema: {
+            type: 'object',
+            properties:
+              t.name === 'figma_status' || 'file' in t.input
+                ? t.input
+                : { ...t.input, file: FILE_PARAM },
+            required: t.required ?? [],
+          },
         })),
       })
     if (method === 'tools/call') {
@@ -777,12 +976,13 @@ ${
 
   install                                copy to ~/Figma Bridge, add to Claude Code and Cursor
 
-Ids: 279:51, 279-51 or a Figma link; none = the current selection. --out <dir> (default ./.figma).`
+Ids: 279:51, 279-51 or a Figma link; none = the current selection. --out <dir> (default ./.figma). --file <name|id> targets one tab when multiple Figma files are open.`
 
 const [command, ...argv] = process.argv.slice(2)
 const { flags, rest } = parse(argv)
 // biome-ignore lint/suspicious/noUndeclaredEnvVars: a standalone tool, not a Turborepo task
 const out = resolve(expandHome(flags.out ?? process.env.FIGMA_BRIDGE_OUT ?? '.figma'))
+const target = typeof flags.file === 'string' ? flags.file : undefined
 const ids = () => rest.map(toId)
 const label = () => (rest.length ? rest.map(toId).join(' ') : '(selection)')
 
@@ -798,15 +998,21 @@ try {
       const s = await fetch(`${URL_BASE}/status`)
         .then((r) => r.json())
         .catch(() => null)
-      console.log(
-        !s
-          ? 'Bridge: not running'
-          : `Bridge: running, files in ${s.out}\nPlugin: ${s.plugin ? 'connected' : 'not connected'}`,
-      )
+      if (!s) console.log('Bridge: not running')
+      else {
+        console.log(`Bridge: running, files in ${s.out}`)
+        const files = Array.isArray(s.files) ? s.files : []
+        if (!s.plugin) console.log('Plugin: not connected')
+        else if (!files.length) console.log('Plugin: connected')
+        else {
+          console.log(`Plugin: ${files.length} file${files.length === 1 ? '' : 's'} connected`)
+          for (const c of files) console.log(formatClientLine(c))
+        }
+      }
       break
     }
     case 'info': {
-      const r = await job('info', {}, '')
+      const r = await job('info', {}, '', target)
       console.log(`File: ${r.file}\nPage: ${r.page.name} (${r.page.id})`)
       console.log(
         r.selection.length
@@ -817,12 +1023,19 @@ try {
     }
     case 'tree':
       console.log(
-        (await job('tree', { ids: ids(), depth: Number(flags.depth ?? 2) }, label())).text,
+        (
+          await job(
+            'tree',
+            { ids: ids(), depth: Number(flags.depth ?? 2) },
+            label(),
+            target ?? fileKeyFromIds(rest),
+          )
+        ).text,
       )
       break
     case 'find':
       if (!rest.length) fail('What to look for? e.g. find "Remember the idea"')
-      console.log((await job('find', { query: rest.join(' ') }, rest.join(' '))).text)
+      console.log((await job('find', { query: rest.join(' ') }, rest.join(' '), target)).text)
       break
     case 'nodes':
     case 'render':
@@ -833,7 +1046,7 @@ try {
         params.format = String(flags.format ?? 'png')
         params.scale = Number(flags.scale ?? 2)
       }
-      const r = await job(command, params, label())
+      const r = await job(command, params, label(), target ?? fileKeyFromIds(rest))
       for (const p of save(out, r.files)) console.log(`  ${p}`)
       break
     }
@@ -841,7 +1054,7 @@ try {
       if (!kit) fail('push-kit needs the Fixnote repository (tools/figma-bridge/bridge.mjs there).')
       await applyBundle(
         await kit.kitBundle({ parts: rest.length ? rest : undefined, page: flags.page }),
-        { log: (l) => console.log(l) },
+        { file: target, log: (l) => console.log(l) },
       )
       break
     case 'export-kit': {
@@ -859,39 +1072,43 @@ try {
     case 'export-page': {
       const [page, file = `${page}.json`] = rest
       if (!page) fail('Which page? e.g. export-page Screens screens.json')
-      const bundle = await exportPage(page, (l) => console.log(l))
+      const bundle = await exportPage(page, (l) => console.log(l), target)
       writeFileSync(file, JSON.stringify(bundle))
       console.log(`${resolve(file)}: ${bundle.steps.length} layers of page ${bundle.page}`)
       break
     }
     case 'apply':
       if (!rest[0]) fail('Which file? e.g. apply fixnote-ui-kit.json')
-      await applyBundle(readJson(rest[0]), { page: flags.page, log: (l) => console.log(l) })
+      await applyBundle(readJson(rest[0]), {
+        page: flags.page,
+        file: target,
+        log: (l) => console.log(l),
+      })
       break
     case 'variables':
     case 'styles': {
       const spec = readJson(rest[0])
-      console.log(JSON.stringify(await job(command, spec, rest[0]), null, 2))
+      console.log(JSON.stringify(await job(command, spec, rest[0], target), null, 2))
       break
     }
     case 'build': {
       const spec = readJson(rest[0])
       const params = Array.isArray(spec) ? { nodes: spec } : spec
       if (flags.page) params.page = flags.page
-      const r = await job('build', params, rest[0])
+      const r = await job('build', params, rest[0], target)
       console.log(`${r.made} new, ${r.updated} updated`)
       for (const n of r.nodes) console.log(`  ${n.key}  ${n.id}  ${n.type}  ${n.name}`)
       break
     }
     case 'keys':
-      console.log((await job('keys', {}, '')).text)
+      console.log((await job('keys', {}, '', target)).text)
       break
     case 'remove':
-      console.log(JSON.stringify(await job('remove', { keys: rest }, rest.join(' '))))
+      console.log(JSON.stringify(await job('remove', { keys: rest }, rest.join(' '), target)))
       break
     case 'script': {
       if (!rest[0]) fail('Which file? e.g. script make.js')
-      const r = await job('script', { code: readFileSync(rest[0], 'utf8') }, rest[0])
+      const r = await job('script', { code: readFileSync(rest[0], 'utf8') }, rest[0], target)
       console.log(JSON.stringify(r.value, null, 2))
       break
     }

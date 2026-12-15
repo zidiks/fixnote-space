@@ -213,6 +213,15 @@
       const pushLabel = document.getElementById('push-label')
       const log = document.getElementById('log')
       const waiting = new Map()
+      const clientId =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID().slice(0, 8)
+          : Math.random().toString(36).slice(2, 10)
+      const meta = { id: clientId, file: '', fileKey: null, page: '', selection: 0 }
+      let resolveMetaReady
+      const metaReady = new Promise((r) => {
+        resolveMetaReady = r
+      })
       let online = false
       let busy = false
       let selected = 0
@@ -299,9 +308,14 @@
       }
 
       async function loop() {
+        await Promise.race([metaReady, new Promise((r) => setTimeout(r, 250))])
         for (;;) {
           try {
-            const res = await fetch(`${BRIDGE}/next`, { method: 'POST' })
+            const res = await fetch(`${BRIDGE}/next`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(meta),
+            })
             setOnline(true)
             if (res.status === 200) {
               const job = await res.json()
@@ -310,7 +324,9 @@
               await fetch(`${BRIDGE}/result/${job.id}`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(done.error ? { error: done.error } : { result: pack(done.result) }),
+                body: JSON.stringify(
+                  done.error ? { error: done.error, meta } : { result: pack(done.result), meta },
+                ),
               })
               setBusy(null)
               note(summary(job, done.result, done.error), Boolean(done.error))
@@ -339,6 +355,13 @@
           waiting.get(msg.id)?.(msg)
           waiting.delete(msg.id)
         }
+        if (msg.type === 'meta') {
+          meta.file = msg.file || ''
+          meta.fileKey = msg.fileKey || null
+          meta.page = msg.page || ''
+          if (typeof msg.selection === 'number') meta.selection = msg.selection
+          resolveMetaReady?.()
+        }
         if (msg.type === 'storage') setOpen(msg.value === true, false)
         if (msg.type === 'selection') {
           selected = msg.count
@@ -365,6 +388,7 @@
       })
 
       post({ type: 'storage-get', key: 'open' })
+      post({ type: 'meta-get' })
       loop()
     </script>
   </body>
