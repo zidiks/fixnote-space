@@ -160,6 +160,11 @@ export function createTauriPlatform(): Platform {
         invoke<void>('call_pill_update', { active, startedAt, status, theme }),
       onStop: (cb) => listen('call-pill-stop', () => cb()),
     },
+    linkPeek: {
+      show: ({ url, x, y, width, height }) =>
+        invoke<void>('link_peek_show', { url, x, y, width, height }),
+      hide: () => invoke<void>('link_peek_hide'),
+    },
     appIcon: (variant) => invoke('set_app_icon', { variant }),
     deepLinks,
     ocr: () => {

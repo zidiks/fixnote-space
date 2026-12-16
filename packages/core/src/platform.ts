@@ -364,6 +364,11 @@ export interface Platform {
   readonly checkProjectLink?: (path: string) => Promise<ProjectLinkStatus>
   /** Desktop only: opens a folder picker and writes the skills snippet into AGENTS.md. */
   readonly linkProjectFolder?: (snippet: string) => Promise<LinkedProjectResult | null>
+  /** Desktop only: native live web-page preview window shown during long-press on a link. */
+  readonly linkPeek?: {
+    show(opts: { url: string; x: number; y: number; width: number; height: number }): Promise<void>
+    hide(): Promise<void>
+  }
   /** Desktop only: syncs active folder skills into `<project>/.agents/skills/<slug>/SKILL.md`. */
   readonly syncProjectSkills?: (
     path: string,

@@ -32,6 +32,7 @@
         "img-src": "'self' data: blob: https:",
         "media-src": "'self' blob:",
         "connect-src": "'self' ipc: http://ipc.localhost https://nsteehqbmljuczxgkvae.supabase.co wss://nsteehqbmljuczxgkvae.supabase.co https://mcp.fixnote.space wss://mcp.fixnote.space https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net",
+        "frame-src": "https: http:",
         "worker-src": "'self' blob:"
       }
     }
