@@ -691,6 +691,7 @@ const ru: LocaleResource = {
     attachedToSidebar: 'Папка заметок: {{folder}}',
     applyLink: 'Применить',
     multiSelectHint: 'Можно выбрать несколько папок.',
+    releaseToClose: 'Отпустите, чтобы закрыть',
   },
   folderFilter: {
     all: 'Все',

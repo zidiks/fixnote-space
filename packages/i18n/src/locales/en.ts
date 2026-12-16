@@ -690,6 +690,7 @@ const en = {
     attachedToSidebar: 'Notes folder: {{folder}}',
     applyLink: 'Apply',
     multiSelectHint: 'You can pick multiple folders.',
+    releaseToClose: 'Release to close',
   },
   folderFilter: {
     all: 'All',

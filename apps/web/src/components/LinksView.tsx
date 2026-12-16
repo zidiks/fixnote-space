@@ -4,6 +4,7 @@ import {
   findLinkNote,
   folderTree,
   type LinkFolder,
+  type LinkPreview,
   linkDescriptionOf,
   linkHost,
   linkMarkdown,
@@ -49,7 +50,7 @@ import { type Route, useUi } from '../app/store'
 import { useLlm } from '../lib/assistant/llm'
 import { useDb } from '../lib/db'
 import { errorMessage } from '../lib/errors'
-import { linkFetcher } from '../lib/links'
+import { linkFetcher, useLoadPreview } from '../lib/links'
 import { useNoteList } from '../lib/note-list'
 import { platform } from '../lib/platform'
 import {
@@ -569,6 +570,79 @@ export function LinksView({ route }: { route: LinksRoute }) {
   const showFolderEmpty = !query && !list.pending && displayedNotes.length === 0 && !showModuleEmpty
   const showSearchEmpty = Boolean(query) && !searchQuery.isPending && displayedNotes.length === 0
 
+  // Domain grouping in folder view (matching Figma `1594:155275`: lead link + "N more v" pill).
+  const [expandedDomains, setExpandedDomains] = useState<Set<string>>(() => new Set())
+  const folderScopeKey = activeFolderId ?? '__personal__'
+
+  const toggleDomainGroup = useCallback(
+    (domain: string) => {
+      const k = `${folderScopeKey}:${domain}`
+      setExpandedDomains((prev) => {
+        const next = new Set(prev)
+        if (next.has(k)) next.delete(k)
+        else next.add(k)
+        return next
+      })
+    },
+    [folderScopeKey],
+  )
+
+  const domainGroups = useMemo(() => {
+    if (query) return null
+    const groups: { key: string; lead: NoteSummary; rest: NoteSummary[] }[] = []
+    const byKey = new Map<string, { key: string; lead: NoteSummary; rest: NoteSummary[] }>()
+    for (const note of displayedNotes) {
+      const host = (linkHost(note.url ?? '') || '').toLowerCase()
+      const key = host || note.id
+      const existing = byKey.get(key)
+      if (existing) {
+        existing.rest.push(note)
+      } else {
+        const g = { key, lead: note, rest: [] }
+        byKey.set(key, g)
+        groups.push(g)
+      }
+    }
+    return groups
+  }, [displayedNotes, query])
+
+  // iOS-style long-press preview ("Peek") state.
+  const [peekTarget, setPeekTarget] = useState<{
+    note: NoteSummary
+    linkFolderName: string
+    sidebarFolderNames: string[]
+  } | null>(null)
+  const [peekOpen, setPeekOpen] = useState(false)
+  const peekCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const handlePeekStart = useCallback(
+    (payload: { note: NoteSummary; linkFolderName: string; sidebarFolderNames: string[] }) => {
+      if (peekCloseTimer.current) {
+        clearTimeout(peekCloseTimer.current)
+        peekCloseTimer.current = null
+      }
+      setPeekTarget(payload)
+      setPeekOpen(true)
+    },
+    [],
+  )
+
+  const handlePeekEnd = useCallback(() => {
+    setPeekOpen(false)
+    if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
+    peekCloseTimer.current = setTimeout(() => {
+      setPeekTarget(null)
+      peekCloseTimer.current = null
+    }, 180)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
+    },
+    [],
+  )
+
   return (
     <div
       className={cn(
@@ -982,33 +1056,104 @@ export function LinksView({ route }: { route: LinksRoute }) {
               </p>
             ) : null}
             <ul className="flex flex-col gap-0.5">
-              {displayedNotes.map((note) => {
-                const linkFolderName = note.linkFolderId
-                  ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
-                  : t('links.personalTab')
-                const attachedIds = note.folderIds ?? (note.folderId ? [note.folderId] : [])
-                const sidebarFolderNames = attachedIds
-                  .map((id) => sidebarFolderById.get(id)?.name)
-                  .filter((n): n is string => Boolean(n))
-                return (
-                  <BookmarkRow
-                    key={note.id}
-                    note={note}
-                    query={query}
-                    linkFolderName={linkFolderName}
-                    sidebarFolderNames={sidebarFolderNames}
-                    linkFolders={linkFolders}
-                    sidebarFolders={sidebarFolders}
-                    onCreateLinkFolder={(name) => create.mutateAsync(name)}
-                    onAssignLinkFolder={(noteId, lfId) =>
-                      assign.mutateAsync({ noteId, linkFolderId: lfId })
+              {domainGroups
+                ? domainGroups.map((group) => {
+                    const expanded = expandedDomains.has(`${folderScopeKey}:${group.key}`)
+                    const renderRow = (
+                      note: NoteSummary,
+                      opts?: { extraCount?: number; nested?: boolean },
+                    ) => {
+                      const linkFolderName = note.linkFolderId
+                        ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
+                        : t('links.personalTab')
+                      const attachedIds = note.folderIds ?? (note.folderId ? [note.folderId] : [])
+                      const sidebarFolderNames = attachedIds
+                        .map((id) => sidebarFolderById.get(id)?.name)
+                        .filter((n): n is string => Boolean(n))
+                      return (
+                        <BookmarkRow
+                          key={note.id}
+                          note={note}
+                          query={query}
+                          linkFolderName={linkFolderName}
+                          sidebarFolderNames={sidebarFolderNames}
+                          linkFolders={linkFolders}
+                          sidebarFolders={sidebarFolders}
+                          onCreateLinkFolder={(name) => create.mutateAsync(name)}
+                          onAssignLinkFolder={(noteId, lfId) =>
+                            assign.mutateAsync({ noteId, linkFolderId: lfId })
+                          }
+                          highlighted={note.id === recentId}
+                          groupCount={opts?.extraCount}
+                          groupExpanded={opts?.extraCount ? expanded : undefined}
+                          onToggleGroup={
+                            opts?.extraCount ? () => toggleDomainGroup(group.key) : undefined
+                          }
+                          nested={opts?.nested}
+                          onPeekStart={() =>
+                            handlePeekStart({ note, linkFolderName, sidebarFolderNames })
+                          }
+                          onPeekEnd={handlePeekEnd}
+                        />
+                      )
                     }
-                    highlighted={note.id === recentId}
-                  />
-                )
-              })}
+
+                    return (
+                      <li key={group.key} className="list-none">
+                        {renderRow(group.lead, { extraCount: group.rest.length })}
+                        {group.rest.length > 0 && expanded ? (
+                          <ul className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l border-border/70 pl-3">
+                            {group.rest.map((child) => (
+                              <li key={child.id} className="list-none">
+                                {renderRow(child, { nested: true })}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </li>
+                    )
+                  })
+                : displayedNotes.map((note) => {
+                    const linkFolderName = note.linkFolderId
+                      ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
+                      : t('links.personalTab')
+                    const attachedIds = note.folderIds ?? (note.folderId ? [note.folderId] : [])
+                    const sidebarFolderNames = attachedIds
+                      .map((id) => sidebarFolderById.get(id)?.name)
+                      .filter((n): n is string => Boolean(n))
+                    return (
+                      <li key={note.id} className="list-none">
+                        <BookmarkRow
+                          note={note}
+                          query={query}
+                          linkFolderName={linkFolderName}
+                          sidebarFolderNames={sidebarFolderNames}
+                          linkFolders={linkFolders}
+                          sidebarFolders={sidebarFolders}
+                          onCreateLinkFolder={(name) => create.mutateAsync(name)}
+                          onAssignLinkFolder={(noteId, lfId) =>
+                            assign.mutateAsync({ noteId, linkFolderId: lfId })
+                          }
+                          highlighted={note.id === recentId}
+                          onPeekStart={() =>
+                            handlePeekStart({ note, linkFolderName, sidebarFolderNames })
+                          }
+                          onPeekEnd={handlePeekEnd}
+                        />
+                      </li>
+                    )
+                  })}
             </ul>
             {!query ? <div ref={list.sentinel} aria-hidden className="h-px" /> : null}
+            {peekTarget ? (
+              <LinkPeekOverlay
+                note={peekTarget.note}
+                linkFolderName={peekTarget.linkFolderName}
+                sidebarFolderNames={peekTarget.sidebarFolderNames}
+                open={peekOpen}
+                reading={reading}
+              />
+            ) : null}
           </>
         )}
       </div>
@@ -1758,6 +1903,12 @@ function BookmarkRow({
   onCreateLinkFolder,
   onAssignLinkFolder,
   highlighted,
+  groupCount = 0,
+  groupExpanded = false,
+  onToggleGroup,
+  nested = false,
+  onPeekStart,
+  onPeekEnd,
 }: {
   note: NoteSummary
   query: string
@@ -1768,27 +1919,87 @@ function BookmarkRow({
   onCreateLinkFolder: (name: string) => Promise<LinkFolder>
   onAssignLinkFolder: (noteId: string, linkFolderId: string | null) => Promise<void>
   highlighted: boolean
+  groupCount?: number
+  groupExpanded?: boolean
+  onToggleGroup?: () => void
+  nested?: boolean
+  onPeekStart: () => void
+  onPeekEnd: () => void
 }) {
   const { t } = useTranslation()
   const navigate = useUi((s) => s.navigate)
   const deleteWithUndo = useDeleteWithUndo()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [pressing, setPressing] = useState(false)
+  const suppressClickRef = useRef(false)
+  const peekCleanupRef = useRef<(() => void) | null>(null)
   const url = note.url ?? ''
   const domain = linkHost(url) || url
+  const displayTitle = note.title || domain
+  const showInlineDomain =
+    Boolean(domain) && displayTitle.trim().toLowerCase() !== domain.trim().toLowerCase()
 
-  // In folder view show sidebar folders if pinned (e.g. "FixNote +1"), otherwise show the personal
-  // link folder name (matching Figma). In search view show the personal link folder where it lives.
-  const sidebarSummary =
-    sidebarFolderNames.length === 0
-      ? undefined
-      : sidebarFolderNames.length === 1
-        ? sidebarFolderNames[0]
-        : `${sidebarFolderNames[0]} +${sidebarFolderNames.length - 1}`
-  const displayedFolder = query ? linkFolderName : (sidebarSummary ?? linkFolderName)
-  const folderTooltip = sidebarFolderNames.length
-    ? t('links.attachedToSidebar', { folder: sidebarFolderNames.join(', ') })
-    : linkFolderName
+  useEffect(
+    () => () => {
+      peekCleanupRef.current?.()
+    },
+    [],
+  )
+
+  const handleRowPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || settingsOpen) return
+    peekCleanupRef.current?.()
+    const startX = e.clientX
+    const startY = e.clientY
+    let peeked = false
+
+    const timer = setTimeout(() => {
+      peeked = true
+      suppressClickRef.current = true
+      setPressing(true)
+      onPeekStart()
+    }, 260)
+
+    const cleanup = () => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onEnd)
+      window.removeEventListener('pointercancel', onEnd)
+      window.removeEventListener('blur', onEnd)
+      window.removeEventListener('keydown', onKey)
+      peekCleanupRef.current = null
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      if (peeked) return
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 8) {
+        cleanup()
+      }
+    }
+
+    const onEnd = () => {
+      cleanup()
+      if (peeked) {
+        setPressing(false)
+        onPeekEnd()
+        setTimeout(() => {
+          suppressClickRef.current = false
+        }, 60)
+      }
+    }
+
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onEnd()
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onEnd)
+    window.addEventListener('pointercancel', onEnd)
+    window.addEventListener('blur', onEnd)
+    window.addEventListener('keydown', onKey)
+    peekCleanupRef.current = cleanup
+  }
 
   const copyUrl = async (e?: React.MouseEvent) => {
     e?.stopPropagation()
@@ -1804,73 +2015,113 @@ function BookmarkRow({
   }
 
   return (
-    <li>
-      <ContextMenu>
-        <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
-          <ContextMenuTrigger asChild>
-            <div
-              className={cn(
-                'group flex w-full items-start gap-2 rounded-sm py-2 pr-2 pl-2.5 transition-colors hover:bg-accent active:bg-subtle-hover has-[:focus-visible]:bg-accent has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring',
-                (settingsOpen || highlighted) && 'bg-accent',
-                highlighted && 'ring-1 ring-ring',
-              )}
-            >
-              <PopoverTrigger asChild>
+    <ContextMenu>
+      <Popover
+        open={settingsOpen}
+        onOpenChange={(next) => {
+          if (next && suppressClickRef.current) return
+          setSettingsOpen(next)
+        }}
+      >
+        <ContextMenuTrigger asChild>
+          <div
+            className={cn(
+              'group flex w-full items-center gap-3 rounded-sm py-2 pr-2 pl-2.5 transition-[background-color,transform] duration-150 hover:bg-accent active:bg-subtle-hover has-[:focus-visible]:bg-accent has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-ring',
+              note.excerpt ? 'items-start' : 'min-h-[48px] items-center',
+              (settingsOpen || highlighted) && 'bg-accent',
+              highlighted && 'ring-1 ring-ring',
+              pressing && 'scale-[0.992] bg-subtle-hover',
+              nested && 'py-1.5',
+            )}
+          >
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                onPointerDown={handleRowPointerDown}
+                onClick={(e) => {
+                  if (suppressClickRef.current) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    return
+                  }
+                  if (e.metaKey || e.ctrlKey) {
+                    e.preventDefault()
+                    if (url) void platform.openExternal(url)
+                  }
+                }}
+                onDoubleClick={() => {
+                  if (url) void platform.openExternal(url)
+                }}
+                className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left outline-none select-none"
+              >
+                {/* Favicon slot (16x24, Figma `1594:155277`) */}
+                <span className="flex h-6 w-4 shrink-0 items-center justify-center">
+                  <BookmarkFavicon url={url} className="size-4" />
+                </span>
+
+                {/* Identity: Title + inline domain, optional full-width description below */}
+                <span className="min-w-0 flex-1 py-0.5">
+                  <span className="flex min-w-0 items-baseline gap-1.5">
+                    <span className="min-w-0 truncate text-sm font-normal leading-5 text-foreground">
+                      <HighlightMatch text={displayTitle} query={query} />
+                    </span>
+                    {showInlineDomain ? (
+                      <span
+                        className="shrink-0 text-sm font-normal leading-5 text-muted-foreground"
+                        title={url}
+                      >
+                        <HighlightMatch text={domain} query={query} />
+                      </span>
+                    ) : null}
+                  </span>
+                  {note.excerpt ? (
+                    <span className="mt-0.5 block truncate text-[13px] font-normal leading-5 text-muted-foreground">
+                      <HighlightMatch text={note.excerpt} query={query} />
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+            </PopoverTrigger>
+
+            {/* Right controls: optional folder chip in search, "N more v" domain group pill, hover Copy */}
+            <div className="flex shrink-0 items-center gap-1.5 self-center">
+              {query ? (
+                <span
+                  title={
+                    sidebarFolderNames.length
+                      ? t('links.attachedToSidebar', { folder: sidebarFolderNames.join(', ') })
+                      : linkFolderName
+                  }
+                  className="hidden max-w-[140px] items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-normal leading-4 text-muted-foreground sm:inline-flex"
+                >
+                  <FolderIcon className="size-3.5 shrink-0" />
+                  <span className="truncate">
+                    <HighlightMatch text={linkFolderName} query={query} />
+                  </span>
+                </span>
+              ) : null}
+
+              {groupCount > 0 && onToggleGroup ? (
                 <button
                   type="button"
                   onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey) {
-                      e.preventDefault()
-                      if (url) void platform.openExternal(url)
-                    }
+                    e.stopPropagation()
+                    onToggleGroup()
                   }}
-                  onDoubleClick={() => {
-                    if (url) void platform.openExternal(url)
-                  }}
-                  className="flex min-w-0 flex-1 cursor-pointer items-start gap-6 text-left outline-none"
+                  aria-expanded={groupExpanded}
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-sm bg-subtle-hover px-3 text-[13px] font-normal leading-5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
-                  {/* Identity */}
-                  <span className="flex min-w-0 flex-1 items-start gap-2.5">
-                    <span className="flex h-6 w-4 shrink-0 items-center justify-center">
-                      <BookmarkFavicon url={url} className="size-4" />
-                    </span>
-                    <span className="min-w-0 flex-1 py-0.5">
-                      <span className="block truncate text-sm font-normal leading-5 text-foreground">
-                        <HighlightMatch text={note.title || domain} query={query} />
-                      </span>
-                      {note.excerpt ? (
-                        <span className="block truncate text-[13px] leading-5 text-muted-foreground">
-                          <HighlightMatch text={note.excerpt} query={query} />
-                        </span>
-                      ) : null}
-                    </span>
-                  </span>
-
-                  {/* Meta details */}
-                  <span className="hidden shrink-0 items-center gap-4 py-0.5 text-[13px] leading-5 text-muted-foreground sm:flex">
-                    <span className="w-[152px] truncate" title={url}>
-                      <HighlightMatch text={domain} query={query} />
-                    </span>
-                    <span
-                      className="hidden w-[168px] items-center gap-1.5 md:flex"
-                      title={folderTooltip}
-                    >
-                      <FolderIcon
-                        className={cn(
-                          'size-3.5 shrink-0',
-                          sidebarFolderNames.length > 0 && !query && 'text-foreground/75',
-                        )}
-                      />
-                      <span className="truncate">
-                        <HighlightMatch text={displayedFolder} query={query} />
-                      </span>
-                    </span>
-                  </span>
+                  <span>{t('links.moreFolders', { count: groupCount })}</span>
+                  <ChevronDownIcon
+                    className={cn(
+                      'size-4 shrink-0 transition-transform duration-150',
+                      groupExpanded && 'rotate-180',
+                    )}
+                  />
                 </button>
-              </PopoverTrigger>
+              ) : null}
 
-              {/* Reserved 24x24 copy slot — nothing shifts on hover */}
-              <div className="flex size-6 shrink-0 items-center justify-center self-start">
+              <div className="flex size-6 shrink-0 items-center justify-center">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -1891,60 +2142,211 @@ function BookmarkRow({
                 </Tooltip>
               </div>
             </div>
-          </ContextMenuTrigger>
+          </div>
+        </ContextMenuTrigger>
 
-          <BookmarkSettingsPopover
-            note={note}
-            linkFolders={linkFolders}
-            sidebarFolders={sidebarFolders}
-            open={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            onCopy={() => void copyUrl()}
-            onCreateLinkFolder={onCreateLinkFolder}
-            onAssignLinkFolder={onAssignLinkFolder}
-          />
-        </Popover>
+        <BookmarkSettingsPopover
+          note={note}
+          linkFolders={linkFolders}
+          sidebarFolders={sidebarFolders}
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onCopy={() => void copyUrl()}
+          onCreateLinkFolder={onCreateLinkFolder}
+          onAssignLinkFolder={onAssignLinkFolder}
+        />
+      </Popover>
 
-        <ContextMenuContent className="w-[200px] rounded-lg p-1 shadow-float">
-          <ContextMenuItem
-            onSelect={() => {
-              if (url) void platform.openExternal(url)
-            }}
-            className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
-          >
-            <ArrowUpRightIcon className="size-4 text-muted-foreground" />
-            {t('links.openWebsite')}
-          </ContextMenuItem>
-          <ContextMenuItem
-            onSelect={() => void copyUrl()}
-            className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
-          >
-            <CopyIcon className="size-4 text-muted-foreground" />
-            {t('links.copyLink')}
-          </ContextMenuItem>
-          <ContextMenuItem
-            onSelect={() => navigate({ kind: 'note', id: note.id })}
-            className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
-          >
-            <FileText className="size-4 text-muted-foreground" />
-            {t('links.openAsNote')}
-          </ContextMenuItem>
-          {!note.readOnly ? (
-            <>
-              <ContextMenuSeparator />
-              <ContextMenuItem
-                destructive
-                onSelect={() => void deleteWithUndo(note.id)}
-                className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
-              >
-                <TrashIcon className="size-4" />
-                {t('common.delete')}
-              </ContextMenuItem>
-            </>
+      <ContextMenuContent className="w-[200px] rounded-lg p-1 shadow-float">
+        <ContextMenuItem
+          onSelect={() => {
+            if (url) void platform.openExternal(url)
+          }}
+          className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
+        >
+          <ArrowUpRightIcon className="size-4 text-muted-foreground" />
+          {t('links.openWebsite')}
+        </ContextMenuItem>
+        <ContextMenuItem
+          onSelect={() => void copyUrl()}
+          className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
+        >
+          <CopyIcon className="size-4 text-muted-foreground" />
+          {t('links.copyLink')}
+        </ContextMenuItem>
+        <ContextMenuItem
+          onSelect={() => navigate({ kind: 'note', id: note.id })}
+          className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
+        >
+          <FileText className="size-4 text-muted-foreground" />
+          {t('links.openAsNote')}
+        </ContextMenuItem>
+        {!note.readOnly ? (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              destructive
+              onSelect={() => void deleteWithUndo(note.id)}
+              className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
+            >
+              <TrashIcon className="size-4" />
+              {t('common.delete')}
+            </ContextMenuItem>
+          </>
+        ) : null}
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+}
+
+/**
+ * Extracts readable page text stored inside a link note's `<details>` block (or body text)
+ * so the iOS-style long-press Peek card can preview articles and posts immediately.
+ */
+function extractSavedPageExcerpt(content: string): string {
+  const detailsMatch = content.match(/<details\b[^>]*>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/i)
+  const raw = detailsMatch?.[1] ?? ''
+  if (!raw) return ''
+  return raw
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 420)
+}
+
+/**
+ * iOS Photos / Safari style long-press Peek overlay: appears smoothly with backdrop blur while
+ * holding a bookmark row and dismisses automatically as soon as the pointer is released.
+ */
+function LinkPeekOverlay({
+  note,
+  linkFolderName,
+  sidebarFolderNames,
+  open,
+  reading,
+}: {
+  note: NoteSummary
+  linkFolderName: string
+  sidebarFolderNames: string[]
+  open: boolean
+  reading: boolean
+}) {
+  const { t } = useTranslation()
+  const { repo } = useDb()
+  const loadPreview = useLoadPreview()
+  const url = note.url ?? ''
+  const domain = linkHost(url) || url
+
+  const [mounted, setMounted] = useState(false)
+  const [preview, setPreview] = useState<LinkPreview | null>(null)
+  const [imageBroken, setImageBroken] = useState(false)
+  const [pageExcerpt, setPageExcerpt] = useState('')
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setMounted(true))
+    return () => cancelAnimationFrame(raf)
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    setPreview(null)
+    setImageBroken(false)
+    setPageExcerpt('')
+    if (url) {
+      void loadPreview(url)
+        .then((p) => {
+          if (alive && p) setPreview(p)
+        })
+        .catch(() => undefined)
+    }
+    void repo
+      .getNote(note.id)
+      .then((full) => {
+        if (!alive || !full) return
+        setPageExcerpt(extractSavedPageExcerpt(full.content))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [note.id, url, loadPreview, repo])
+
+  const shown = open && mounted
+  const title = preview?.title?.trim() || note.title || domain
+  const description = note.excerpt || preview?.description?.trim() || ''
+  const heroImage = !imageBroken && preview?.image ? preview.image : null
+
+  return createPortal(
+    <div
+      aria-hidden={!open}
+      className={cn(
+        'pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6 transition-[opacity,backdrop-filter] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        shown
+          ? 'bg-background/45 opacity-100 backdrop-blur-[6px]'
+          : 'bg-background/0 opacity-0 backdrop-blur-none',
+        !reading && "font-['Geist_Variable',var(--ui-font)] [font-feature-settings:normal]",
+      )}
+    >
+      <div
+        className={cn(
+          'w-[min(540px,calc(100vw-2.5rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          shown ? 'scale-100 opacity-100' : 'scale-[0.94] opacity-0',
+        )}
+      >
+        {/* Top bar */}
+        <div className="flex items-center gap-2.5 border-b border-border/70 px-4 py-3">
+          <BookmarkFavicon url={url} className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
+            {preview?.site || domain}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <FolderIcon className="size-3" />
+            {linkFolderName}
+          </span>
+          {sidebarFolderNames.length > 0 ? (
+            <span className="hidden shrink-0 items-center gap-1 rounded-sm bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand sm:inline-flex">
+              {sidebarFolderNames.length === 1
+                ? sidebarFolderNames[0]
+                : `${sidebarFolderNames[0]} +${sidebarFolderNames.length - 1}`}
+            </span>
           ) : null}
-        </ContextMenuContent>
-      </ContextMenu>
-    </li>
+        </div>
+
+        {/* Hero preview image when available */}
+        {heroImage ? (
+          <div className="max-h-[240px] w-full overflow-hidden border-b border-border/70 bg-muted">
+            <img
+              src={heroImage}
+              alt=""
+              onError={() => setImageBroken(true)}
+              className="max-h-[240px] w-full object-cover"
+            />
+          </div>
+        ) : null}
+
+        {/* Content */}
+        <div className="space-y-2.5 px-5 py-4">
+          <h3 className="text-base font-semibold leading-6 text-foreground">{title}</h3>
+          {description ? (
+            <p className="line-clamp-4 text-sm leading-5 text-muted-foreground">{description}</p>
+          ) : null}
+          {pageExcerpt && pageExcerpt !== description ? (
+            <p className="line-clamp-5 rounded-lg bg-muted/50 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+              {pageExcerpt}
+            </p>
+          ) : null}
+        </div>
+
+        {/* Footer URL + release hint */}
+        <div className="flex items-center justify-between gap-3 border-t border-border/70 bg-muted/30 px-4 py-2.5 text-[11px] text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate font-mono">{url}</span>
+          <span className="shrink-0 font-medium">{t('links.releaseToClose')}</span>
+        </div>
+      </div>
+    </div>,
+    document.body,
   )
 }
 

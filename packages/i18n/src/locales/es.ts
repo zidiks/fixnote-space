@@ -692,6 +692,7 @@ const es: LocaleResource = {
     attachedToSidebar: 'Carpeta de notas: {{folder}}',
     applyLink: 'Aplicar',
     multiSelectHint: 'Puedes elegir varias carpetas.',
+    releaseToClose: 'Suelta para cerrar',
   },
   folderFilter: {
     all: 'Todo',
