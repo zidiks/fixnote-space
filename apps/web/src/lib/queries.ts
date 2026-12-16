@@ -95,6 +95,43 @@ export function useLinkFolders() {
   return useQuery({ queryKey: [...keys.notes, 'link-folders'], queryFn: () => repo.linkFolders() })
 }
 
+/** Personal folders that belong only to the Links module (separate from sidebar folders). */
+export function usePersonalLinkFolders() {
+  const repo = useRepo()
+  return useQuery({
+    queryKey: [...keys.notes, 'personal-link-folders'],
+    queryFn: () => repo.listLinkFolders(),
+  })
+}
+
+export function useLinkFolderMutations() {
+  const repo = useRepo()
+  const invalidate = useInvalidateNotes()
+  return {
+    create: useMutation({
+      mutationFn: (name: string) => repo.createLinkFolder(name),
+      onSuccess: invalidate,
+    }),
+    rename: useMutation({
+      mutationFn: ({ id, name }: { id: string; name: string }) => repo.renameLinkFolder(id, name),
+      onSuccess: invalidate,
+    }),
+    reorder: useMutation({
+      mutationFn: (orderedIds: string[]) => repo.reorderLinkFolders(orderedIds),
+      onSuccess: invalidate,
+    }),
+    assign: useMutation({
+      mutationFn: ({ noteId, linkFolderId }: { noteId: string; linkFolderId: string | null }) =>
+        repo.setNoteLinkFolder(noteId, linkFolderId),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (id: string) => repo.deleteLinkFolder(id),
+      onSuccess: invalidate,
+    }),
+  }
+}
+
 /** Counts of notes, links, and skills inside a folder (to show filter chips only when links or skills exist). */
 export function useFolderKinds(folderId: string | null) {
   const repo = useRepo()

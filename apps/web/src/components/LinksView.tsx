@@ -1,15 +1,13 @@
 import {
-  addLesson,
   cleanUrl,
   type Folder,
   findLinkNote,
   folderTree,
-  LESSONS_KEY,
+  type LinkFolder,
   linkDescriptionOf,
   linkHost,
   linkMarkdown,
   type NoteSummary,
-  parseLessons,
   standaloneUrl,
   updateLinkMarkdown,
 } from '@fixnote/core'
@@ -34,61 +32,57 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@fixnote/ui'
+import { ArrowLeft, ArrowRight, FileText, FolderPlus, Loader2 } from 'lucide-react'
 import {
-  ArrowLeft,
-  ArrowRight,
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  Copy,
-  FileText,
-  Folder as FolderLucide,
-  FolderPlus,
-  Globe,
-  Link2,
-  Loader2,
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-  Users,
-  X,
-} from 'lucide-react'
-import {
-  type DragEvent,
+  type PointerEvent as ReactPointerEvent,
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { type Route, useUi } from '../app/store'
-import { useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
 import { useDb } from '../lib/db'
 import { errorMessage } from '../lib/errors'
-import { kvStore } from '../lib/kv'
 import { linkFetcher } from '../lib/links'
 import { useNoteList } from '../lib/note-list'
 import { platform } from '../lib/platform'
 import {
   useCounts,
   useDeleteWithUndo,
-  useFolderMutations,
   useFolders,
   useInvalidateNotes,
-  useLinkFolders,
+  useLinkFolderMutations,
+  usePersonalLinkFolders,
   useSearch,
 } from '../lib/queries'
-import { FolderShareDialog } from './FolderShareDialog'
-import { usePasteUrlToSave } from './NewLinkDialog'
-import { FolderIcon } from './SidebarIcons'
+import {
+  ArrowUpRightIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  CopyIcon,
+  FolderIcon,
+  GlobeIcon,
+  Link2 as Link2Icon,
+  PlusIcon,
+  Search as SearchIcon,
+  SquarePen,
+  TrashIcon,
+} from './SidebarIcons'
 
 type LinksRoute = Extract<Route, { kind: 'links' }>
 
-const MAX_VISIBLE_TABS = 7
+const FIELD_CLASS =
+  'h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring disabled:opacity-60'
+
+const FIELD_WRAP_CLASS =
+  'flex h-10 items-center gap-2 rounded-sm border border-input bg-card px-3 transition-colors focus-within:border-ring'
 
 /** Accepts bare domains like `linear.app` as well as full `https://…` URLs. */
 function coerceUrl(raw: string): string | null {
@@ -100,6 +94,41 @@ function coerceUrl(raw: string): string | null {
     return standaloneUrl(`https://${trimmed}`)
   }
   return null
+}
+
+/** Highlights search query matches in SemiBold (`600`), matching Figma `Links · 04 · Search — results` (`1470:158640`). */
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  const tokens = useMemo(
+    () =>
+      query
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    [query],
+  )
+  if (!tokens.length || !text) return <>{text}</>
+  const regex = new RegExp(`(${tokens.join('|')})`, 'gi')
+  const parts = text.split(regex)
+  if (parts.length <= 1) return <>{text}</>
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <mark
+            // biome-ignore lint/suspicious/noArrayIndexKey: static regex split segments
+            key={i}
+            className="bg-transparent font-semibold text-foreground"
+          >
+            {part}
+          </mark>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static regex split segments
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
+  )
 }
 
 /** Favicon for a bookmark with clean Globe fallback matching Figma `Links / Favicon / Fallback`. */
@@ -118,7 +147,7 @@ export function BookmarkFavicon({
     setFailed(false)
   }, [host])
   if (localOnly || !host || failed) {
-    return <Globe className={cn(className, 'shrink-0 text-muted-foreground')} />
+    return <GlobeIcon className={cn(className, 'shrink-0 text-muted-foreground')} />
   }
   return (
     <img
@@ -133,94 +162,272 @@ export function BookmarkFavicon({
   )
 }
 
+interface TabDragState {
+  id: string
+  name: string
+  x: number
+  y: number
+  offsetX: number
+  offsetY: number
+  dropIndex: number
+}
+
 export function LinksView({ route }: { route: LinksRoute }) {
   const { t } = useTranslation()
   const navigate = useUi((s) => s.navigate)
   const reading = useUi((s) => s.fontMode === 'reading')
-  const folders = useFolders().data ?? []
-  const linkFoldersData = useLinkFolders().data ?? []
-  const counts = useCounts().data
-  const canShare = useAccount((s) => s.phase === 'ready')
-  const { create, rename, reorder, removeLinks } = useFolderMutations()
+  const { driver, repo, links } = useDb()
+  const invalidate = useInvalidateNotes()
 
-  const activeFolderId = route.folder
+  const sidebarFolders = useFolders().data ?? []
+  const personalFoldersQuery = usePersonalLinkFolders()
+  const rawLinkFolders = personalFoldersQuery.data ?? []
+  const counts = useCounts().data
+  const { create, rename, reorder, assign, remove } = useLinkFolderMutations()
+
+  // Optimistic order during / right after drag-and-drop so tabs never snap back for a frame.
+  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null)
+  const linkFolders = useMemo(() => {
+    if (!optimisticOrder) return rawLinkFolders
+    const byId = new Map(rawLinkFolders.map((f) => [f.id, f]))
+    const ordered: LinkFolder[] = []
+    for (const id of optimisticOrder) {
+      const f = byId.get(id)
+      if (f) {
+        ordered.push(f)
+        byId.delete(id)
+      }
+    }
+    for (const f of byId.values()) ordered.push(f)
+    return ordered
+  }, [rawLinkFolders, optimisticOrder])
+
+  useEffect(() => {
+    if (!optimisticOrder) return
+    const currentIds = rawLinkFolders.map((f) => f.id)
+    if (
+      currentIds.length === optimisticOrder.length &&
+      currentIds.every((id, i) => id === optimisticOrder[i])
+    ) {
+      setOptimisticOrder(null)
+    }
+  }, [rawLinkFolders, optimisticOrder])
+
+  const linkFolderById = useMemo(() => new Map(linkFolders.map((f) => [f.id, f])), [linkFolders])
+  const sidebarFolderById = useMemo(
+    () => new Map(sidebarFolders.map((f) => [f.id, f])),
+    [sidebarFolders],
+  )
+
+  // Only honor route.folder if it exists as a personal link folder (otherwise default to Personal).
+  const activeFolderId =
+    route.folder && (personalFoldersQuery.isPending || linkFolderById.has(route.folder))
+      ? route.folder
+      : undefined
+  const activeFolder = activeFolderId ? linkFolderById.get(activeFolderId) : undefined
+
   const [searchOpen, setSearchOpen] = useState(false)
   const [queryText, setQueryText] = useState('')
   const query = useDeferredValue(queryText).trim()
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchWrapRef = useRef<HTMLDivElement>(null)
 
   const [addOpen, setAddOpen] = useState(false)
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
-  const [sharingFolder, setSharingFolder] = useState<Folder | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<LinkFolder | null>(null)
   const [recentId, setRecentId] = useState<string | null>(null)
 
-  // Drag-and-drop tab reorder state.
-  const [dragId, setDragId] = useState<string | null>(null)
-  const [dropBeforeId, setDropBeforeId] = useState<string | null>(null)
-
-  // Paste any URL while viewing Links to save directly into the active folder tab.
-  usePasteUrlToSave(true, activeFolderId ?? null)
-
-  // Folder counts map for link-only count per folder.
-  const linkCountByFolder = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const row of linkFoldersData) {
-      if (row.folderId) map.set(row.folderId, row.count)
-    }
-    return map
-  }, [linkFoldersData])
-
-  // Build ordered folder tabs: top-level folders + any subfolder holding links (or currently active),
-  // preserving explicit `folder.sort` order from SQLite.
-  const tabFolders = useMemo(() => {
-    const byId = new Map(folders.map((f) => [f.id, f]))
-    const picked = new Set<string>()
-    for (const f of folders) {
-      if (f.parentId === null) picked.add(f.id)
-      if ((linkCountByFolder.get(f.id) ?? 0) > 0) picked.add(f.id)
-    }
-    if (activeFolderId && byId.has(activeFolderId)) picked.add(activeFolderId)
-    return folders.filter((f) => picked.has(f.id))
-  }, [folders, linkCountByFolder, activeFolderId])
+  // Dynamic single-row tab overflow calculation so the toolbar never wraps to 2 lines.
+  const tabRowRef = useRef<HTMLDivElement>(null)
+  const [tabRowWidth, setTabRowWidth] = useState<number>(680)
+  useLayoutEffect(() => {
+    const el = tabRowRef.current
+    if (!el) return
+    const update = () => setTabRowWidth(el.clientWidth)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   const { visibleTabs, overflowTabs } = useMemo(() => {
-    if (tabFolders.length <= MAX_VISIBLE_TABS) {
-      return { visibleTabs: tabFolders, overflowTabs: [] as Folder[] }
+    if (!linkFolders.length)
+      return { visibleTabs: [] as LinkFolder[], overflowTabs: [] as LinkFolder[] }
+    // Estimate rendered width of each tab (14px Geist Medium ~ 8px/char + 24px horizontal padding + 2px gap).
+    const estWidth = (label: string) =>
+      Math.min(176, Math.max(54, Math.ceil(label.length * 8.2) + 26))
+    const personalW = estWidth(t('links.personalTab')) + 4
+    const plusW = 36
+    const moreReserve = 104
+    const availAll = Math.max(160, tabRowWidth - personalW - plusW)
+    const totalAll = linkFolders.reduce((sum, f) => sum + estWidth(f.name) + 2, 0)
+    if (totalAll <= availAll) {
+      return { visibleTabs: linkFolders, overflowTabs: [] as LinkFolder[] }
     }
-    const vis = tabFolders.slice(0, MAX_VISIBLE_TABS)
-    const rest = tabFolders.slice(MAX_VISIBLE_TABS)
+    const availWithMore = Math.max(120, availAll - moreReserve)
+    const vis: LinkFolder[] = []
+    let used = 0
+    for (const f of linkFolders) {
+      const w = estWidth(f.name) + 2
+      if (vis.length > 0 && used + w > availWithMore) break
+      vis.push(f)
+      used += w
+    }
+    const visIds = new Set(vis.map((f) => f.id))
+    const rest = linkFolders.filter((f) => !visIds.has(f.id))
     if (activeFolderId && rest.some((f) => f.id === activeFolderId)) {
       const active = rest.find((f) => f.id === activeFolderId)
-      if (active) {
-        const swapped = [...vis.slice(0, MAX_VISIBLE_TABS - 1), active]
+      if (active && vis.length > 0) {
+        const swapped = [...vis.slice(0, vis.length - 1), active]
         const swappedIds = new Set(swapped.map((f) => f.id))
         return {
           visibleTabs: swapped,
-          overflowTabs: tabFolders.filter((f) => !swappedIds.has(f.id)),
+          overflowTabs: linkFolders.filter((f) => !swappedIds.has(f.id)),
         }
       }
     }
     return { visibleTabs: vis, overflowTabs: rest }
-  }, [tabFolders, activeFolderId])
+  }, [linkFolders, tabRowWidth, activeFolderId, t])
 
-  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
-  const activeFolder = activeFolderId ? folderById.get(activeFolderId) : undefined
+  // Pointer-based drag-and-drop for reordering personal link folders (Figma 1470:149772).
+  const [dragState, setDragState] = useState<TabDragState | null>(null)
+  const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const suppressClickRef = useRef(false)
 
+  const commitReorder = useCallback(
+    (sourceId: string, insertIndexInVisible: number) => {
+      const fullIds = linkFolders.map((f) => f.id)
+      const from = fullIds.indexOf(sourceId)
+      if (from < 0) return
+
+      // Map visible insertion index back to full list position.
+      const targetTab = visibleTabs[insertIndexInVisible]
+      const nextIds = [...fullIds]
+      nextIds.splice(from, 1)
+      let to: number
+      if (targetTab) {
+        to = nextIds.indexOf(targetTab.id)
+        if (to < 0) to = nextIds.length
+      } else {
+        // Dropped after the last visible tab.
+        const lastVis = visibleTabs[visibleTabs.length - 1]
+        const lastIdx = lastVis ? nextIds.indexOf(lastVis.id) : -1
+        to = lastIdx >= 0 ? lastIdx + 1 : nextIds.length
+      }
+      nextIds.splice(to, 0, sourceId)
+
+      if (nextIds.every((id, i) => id === fullIds[i])) return
+      setOptimisticOrder(nextIds)
+      reorder.mutate(nextIds)
+    },
+    [linkFolders, visibleTabs, reorder],
+  )
+
+  const handleTabPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>, folder: LinkFolder) => {
+      if (e.button !== 0 || renamingId === folder.id) return
+      const startX = e.clientX
+      const startY = e.clientY
+      const rect = e.currentTarget.getBoundingClientRect()
+      const offsetX = startX - rect.left
+      const offsetY = startY - rect.top
+      let dragging = false
+      let latestDrop = Math.max(
+        0,
+        visibleTabs.findIndex((f) => f.id === folder.id),
+      )
+
+      const computeDropIndex = (clientX: number): number => {
+        let idx = visibleTabs.length
+        for (let i = 0; i < visibleTabs.length; i++) {
+          const tab = visibleTabs[i]
+          if (!tab) continue
+          const el = tabButtonRefs.current.get(tab.id)
+          if (!el) continue
+          const r = el.getBoundingClientRect()
+          if (clientX < r.left + r.width / 2) {
+            idx = i
+            break
+          }
+        }
+        return idx
+      }
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX
+        const dy = ev.clientY - startY
+        if (!dragging && Math.hypot(dx, dy) < 5) return
+        if (!dragging) {
+          dragging = true
+          suppressClickRef.current = true
+        }
+        latestDrop = computeDropIndex(ev.clientX)
+        setDragState({
+          id: folder.id,
+          name: folder.name,
+          x: ev.clientX,
+          y: ev.clientY,
+          offsetX,
+          offsetY,
+          dropIndex: latestDrop,
+        })
+      }
+
+      const onEnd = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onEnd)
+        window.removeEventListener('pointercancel', onEnd)
+        if (dragging) {
+          setDragState(null)
+          commitReorder(folder.id, latestDrop)
+          setTimeout(() => {
+            suppressClickRef.current = false
+          }, 0)
+        }
+      }
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onEnd)
+      window.addEventListener('pointercancel', onEnd)
+    },
+    [renamingId, visibleTabs, commitReorder],
+  )
+
+  const moveTabBy = useCallback(
+    (id: string, delta: -1 | 1) => {
+      const ids = linkFolders.map((f) => f.id)
+      const idx = ids.indexOf(id)
+      const next = idx + delta
+      if (idx < 0 || next < 0 || next >= ids.length) return
+      const [item] = ids.splice(idx, 1)
+      if (!item) return
+      ids.splice(next, 0, item)
+      setOptimisticOrder(ids)
+      reorder.mutate(ids)
+    },
+    [linkFolders, reorder],
+  )
+
+  // Filter links by the active personal link folder (`null` = default Personal tab).
   const filter = useMemo(
     () => ({
       links: true as const,
-      ...(activeFolderId ? { folderId: activeFolderId } : {}),
+      linkFolderId: activeFolderId ?? null,
     }),
     [activeFolderId],
   )
   const list = useNoteList(filter, false)
 
-  // Search across ALL links regardless of active folder tab (matches Figma `Links · 04 — Search`).
+  // Keep previous folder's rows for the ~5ms while SQLite resolves the newly selected folder,
+  // eliminating vertical collapse / flash when switching tabs.
+  const settledItemsRef = useRef<NoteSummary[]>([])
+  if (!list.pending) settledItemsRef.current = list.pickable
+  const folderItems = list.pending ? settledItemsRef.current : list.pickable
+
+  // Search across ALL links regardless of active personal folder tab (Figma `Links · 04 — Search`).
   const allLinksFilter = useMemo(() => ({ links: true as const }), [])
   const searchQuery = useSearch(query, allLinksFilter, 100)
-  // Also fallback to local substring matching over loaded items when FTS misses short prefixes (e.g. "no").
   const allList = useNoteList(allLinksFilter, false)
   const searchResults = useMemo(() => {
     if (!query) return [] as NoteSummary[]
@@ -229,20 +436,26 @@ export function LinksView({ route }: { route: LinksRoute }) {
     for (const hit of searchQuery.data ?? []) byId.set(hit.note.id, hit.note)
     for (const item of allList.pickable) {
       if (byId.has(item.id)) continue
-      const folderName = item.folderId ? (folderById.get(item.folderId)?.name ?? '') : ''
+      const linkFolderName = item.linkFolderId
+        ? (linkFolderById.get(item.linkFolderId)?.name ?? '')
+        : t('links.personalTab')
+      const sidebarFolderName = item.folderId
+        ? (sidebarFolderById.get(item.folderId)?.name ?? '')
+        : ''
       if (
         item.title.toLocaleLowerCase().includes(qLower) ||
         item.excerpt.toLocaleLowerCase().includes(qLower) ||
         (item.url ?? '').toLocaleLowerCase().includes(qLower) ||
-        folderName.toLocaleLowerCase().includes(qLower)
+        linkFolderName.toLocaleLowerCase().includes(qLower) ||
+        sidebarFolderName.toLocaleLowerCase().includes(qLower)
       ) {
         byId.set(item.id, item)
       }
     }
     return [...byId.values()]
-  }, [query, searchQuery.data, allList.pickable, folderById])
+  }, [query, searchQuery.data, allList.pickable, linkFolderById, sidebarFolderById, t])
 
-  const displayedNotes = query ? searchResults : list.pickable
+  const displayedNotes = query ? searchResults : folderItems
   const totalLinksCount = counts?.links ?? allList.pickable.length
 
   const selectFolder = useCallback(
@@ -254,63 +467,94 @@ export function LinksView({ route }: { route: LinksRoute }) {
     [navigate],
   )
 
-  const commitReorder = useCallback(
-    (sourceId: string, targetId: string | null) => {
-      if (sourceId === targetId) return
-      const ids = tabFolders.map((f) => f.id)
-      const from = ids.indexOf(sourceId)
-      if (from < 0) return
-      ids.splice(from, 1)
-      const to = targetId ? ids.indexOf(targetId) : ids.length
-      ids.splice(to < 0 ? ids.length : to, 0, sourceId)
-      reorder.mutate(ids)
-    },
-    [tabFolders, reorder],
-  )
+  const highlightRecent = useCallback((id: string) => {
+    setRecentId(id)
+    setTimeout(() => setRecentId((cur) => (cur === id ? null : cur)), 2400)
+  }, [])
 
-  const moveTabBy = useCallback(
-    (id: string, delta: -1 | 1) => {
-      const ids = tabFolders.map((f) => f.id)
-      const idx = ids.indexOf(id)
-      const next = idx + delta
-      if (idx < 0 || next < 0 || next >= ids.length) return
-      const [item] = ids.splice(idx, 1)
-      if (!item) return
-      ids.splice(next, 0, item)
-      reorder.mutate(ids)
-    },
-    [tabFolders, reorder],
-  )
+  // Paste any URL while viewing Links to save directly into the active personal Link Folder.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('[contenteditable="true"]'))
+      ) {
+        return
+      }
+      const raw = e.clipboardData?.getData('text/plain') ?? ''
+      const url = standaloneUrl(raw)
+      if (!url) return
+      e.preventDefault()
+      void (async () => {
+        try {
+          const existing = await findLinkNote(driver, url)
+          if (existing) {
+            const folderLabel = existing.linkFolderId
+              ? (linkFolderById.get(existing.linkFolderId)?.name ?? t('links.personalTab'))
+              : t('links.personalTab')
+            toast(t('links.already', { path: folderLabel }))
+            highlightRecent(existing.id)
+            return
+          }
+          const preview = await links.get(url, linkFetcher()).catch(() => null)
+          const md = linkMarkdown(
+            {
+              url: cleanUrl(url),
+              title: preview?.title?.trim() || linkHost(url) || url,
+              description: preview?.description?.trim() || undefined,
+            },
+            { pageText: t('links.pageText') },
+          )
+          const created = await repo.createNote({ content: md, folderId: null })
+          if (activeFolderId) await repo.setNoteLinkFolder(created.id, activeFolderId)
+          await invalidate()
+          highlightRecent(created.id)
+          const folderLabel = activeFolder?.name ?? t('links.personalTab')
+          toast(t('links.linkAddedTo', { folder: folderLabel }), {
+            action: {
+              label: t('common.undo'),
+              onClick: () => void repo.deleteNote(created.id).then(invalidate),
+            },
+          })
+        } catch (err) {
+          toast.error(errorMessage(err))
+        }
+      })()
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [
+    driver,
+    repo,
+    links,
+    activeFolderId,
+    activeFolder,
+    linkFolderById,
+    invalidate,
+    highlightRecent,
+    t,
+  ])
 
-  const onTabDragStart = (e: DragEvent, id: string) => {
-    setDragId(id)
-    e.dataTransfer.effectAllowed = 'move'
-    e.dataTransfer.setData('text/plain', id)
-  }
-
-  const onTabDragOver = (e: DragEvent, id: string) => {
-    if (!dragId || dragId === id) return
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    setDropBeforeId(id)
-  }
-
-  const onTabDrop = (e: DragEvent, id: string) => {
-    e.preventDefault()
-    const source = dragId
-    setDragId(null)
-    setDropBeforeId(null)
-    if (source && source !== id) commitReorder(source, id)
-  }
-
-  const onTabDragEnd = () => {
-    setDragId(null)
-    setDropBeforeId(null)
-  }
+  // Close empty search smoothly when clicking outside.
+  useEffect(() => {
+    if (!searchOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (queryText.trim()) return
+      if (searchWrapRef.current?.contains(e.target as Node)) return
+      setSearchOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [searchOpen, queryText])
 
   const openSearch = () => {
     setSearchOpen(true)
-    requestAnimationFrame(() => searchInputRef.current?.focus())
+    setTimeout(() => searchInputRef.current?.focus(), 60)
   }
 
   const closeSearch = () => {
@@ -318,14 +562,9 @@ export function LinksView({ route }: { route: LinksRoute }) {
     setSearchOpen(false)
   }
 
-  const highlightRecent = (id: string) => {
-    setRecentId(id)
-    setTimeout(() => setRecentId((cur) => (cur === id ? null : cur)), 2400)
-  }
-
-  const showModuleEmpty = !query && !activeFolderId && !list.pending && totalLinksCount === 0
-  const showFolderEmpty =
-    !query && Boolean(activeFolderId) && !list.pending && displayedNotes.length === 0
+  const showModuleEmpty =
+    !query && !activeFolderId && !list.pending && totalLinksCount === 0 && linkFolders.length === 0
+  const showFolderEmpty = !query && !list.pending && displayedNotes.length === 0 && !showModuleEmpty
   const showSearchEmpty = Boolean(query) && !searchQuery.isPending && displayedNotes.length === 0
 
   return (
@@ -341,63 +580,87 @@ export function LinksView({ route }: { route: LinksRoute }) {
           <h1 className="text-2xl font-semibold leading-8 tracking-normal text-foreground">
             {t('links.nav')}
           </h1>
-          <p className="text-sm leading-5 text-muted-foreground">{t('links.subtitle')}</p>
+          <p className="text-sm font-normal leading-5 text-muted-foreground">
+            {t('links.subtitle')}
+          </p>
         </div>
 
-        <div className="shrink-0">
-          {searchOpen ? (
-            <label className="flex h-10 w-[280px] max-w-[55vw] items-center gap-2 rounded-sm border border-ring bg-card px-3 text-sm shadow-xs focus-within:ring-2 focus-within:ring-ring/25">
-              <Search className="size-4 shrink-0 text-muted-foreground" />
-              <input
-                ref={searchInputRef}
-                value={queryText}
-                onChange={(e) => setQueryText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.stopPropagation()
-                    closeSearch()
-                  }
-                }}
-                placeholder={t('links.searchPlaceholder')}
-                aria-label={t('links.searchPlaceholder')}
-                className="min-w-0 flex-1 bg-transparent text-sm leading-5 outline-none placeholder:text-muted-foreground"
-              />
-              <button
-                type="button"
-                onClick={closeSearch}
-                aria-label={t('links.clearSearch')}
-                className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            </label>
-          ) : (
-            <Tooltip>
+        {/* Smoothly expanding search box anchored right */}
+        <div ref={searchWrapRef} className="flex h-10 shrink-0 items-center justify-end">
+          <div
+            className={cn(
+              'relative flex h-10 items-center overflow-hidden rounded-sm border transition-[width,background-color,border-color,padding] duration-200 ease-[var(--ease-apple)]',
+              searchOpen
+                ? 'w-[280px] max-w-[55vw] border-ring bg-card px-3'
+                : 'w-9 border-transparent bg-transparent px-0 hover:bg-accent',
+            )}
+          >
+            <Tooltip open={searchOpen ? false : undefined}>
               <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={openSearch}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!searchOpen) openSearch()
+                    else searchInputRef.current?.focus()
+                  }}
                   aria-label={t('links.searchPlaceholder')}
+                  className={cn(
+                    'flex shrink-0 items-center justify-center text-muted-foreground transition-colors',
+                    searchOpen ? 'size-4 cursor-default' : 'size-9 hover:text-foreground',
+                  )}
                 >
-                  <Search className="size-4" />
-                </Button>
+                  <SearchIcon className="size-4" />
+                </button>
               </TooltipTrigger>
               <TooltipContent>{t('links.searchPlaceholder')}</TooltipContent>
             </Tooltip>
-          )}
+
+            <input
+              ref={searchInputRef}
+              value={queryText}
+              tabIndex={searchOpen ? 0 : -1}
+              onChange={(e) => setQueryText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  closeSearch()
+                }
+              }}
+              placeholder={t('links.searchPlaceholder')}
+              aria-label={t('links.searchPlaceholder')}
+              className={cn(
+                'min-w-0 bg-transparent text-sm leading-5 text-foreground outline-none transition-[opacity,margin] duration-150 placeholder:text-muted-foreground',
+                searchOpen ? 'ml-2 flex-1 opacity-100' : 'pointer-events-none ml-0 w-0 opacity-0',
+              )}
+            />
+
+            <button
+              type="button"
+              tabIndex={searchOpen ? 0 : -1}
+              onClick={closeSearch}
+              aria-label={t('links.clearSearch')}
+              className={cn(
+                'flex shrink-0 items-center justify-center rounded text-muted-foreground transition-[opacity,color,width] duration-150 hover:text-foreground',
+                searchOpen
+                  ? 'ml-1.5 size-5 opacity-100'
+                  : 'pointer-events-none ml-0 w-0 overflow-hidden opacity-0',
+              )}
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Toolbar: Folder nav + Add link */}
+      {/* Toolbar: Single-row personal link folder nav + Add link */}
       {!showModuleEmpty ? (
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
+        <div className="mt-7 flex h-8 items-center justify-between gap-4">
+          <div ref={tabRowRef} className="flex h-8 min-w-0 flex-1 flex-nowrap items-center gap-0.5">
             <button
               type="button"
               onClick={() => selectFolder(undefined)}
               className={cn(
-                'inline-flex h-8 items-center gap-1 rounded-sm px-3 text-sm font-medium leading-5 transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                'inline-flex h-8 shrink-0 items-center rounded-sm px-3 text-sm font-medium leading-5 whitespace-nowrap transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 !activeFolderId
                   ? 'bg-subtle-hover text-foreground'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -409,11 +672,15 @@ export function LinksView({ route }: { route: LinksRoute }) {
             {visibleTabs.map((f, index) => {
               const active = activeFolderId === f.id
               const isRenaming = renamingId === f.id
-              const isDropTarget = dropBeforeId === f.id && dragId !== f.id
-              const tabIdx = tabFolders.findIndex((x) => x.id === f.id)
+              const isDraggingThis = dragState?.id === f.id
+              const showDropBefore =
+                dragState !== null &&
+                dragState.dropIndex === index &&
+                dragState.id !== f.id &&
+                visibleTabs[index - 1]?.id !== dragState.id
+              const tabIdx = linkFolders.findIndex((x) => x.id === f.id)
               const canLeft = tabIdx > 0
-              const canRight = tabIdx >= 0 && tabIdx < tabFolders.length - 1
-              const readOnlyFolder = f.access === 'view'
+              const canRight = tabIdx >= 0 && tabIdx < linkFolders.length - 1
 
               if (isRenaming) {
                 return (
@@ -431,105 +698,103 @@ export function LinksView({ route }: { route: LinksRoute }) {
               }
 
               return (
-                <div key={f.id} className="relative flex items-center">
-                  {isDropTarget ? (
+                <div key={f.id} className="relative flex shrink-0 items-center">
+                  {showDropBefore ? (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -left-0.5 top-1 h-6 w-0.5 rounded-full bg-brand"
+                      className="pointer-events-none absolute -left-[2px] top-1 z-10 h-6 w-0.5 rounded-full bg-brand"
                     />
                   ) : null}
                   <ContextMenu>
                     <ContextMenuTrigger asChild>
                       <button
-                        type="button"
-                        draggable={!readOnlyFolder}
-                        onDragStart={(e) => onTabDragStart(e, f.id)}
-                        onDragOver={(e) => onTabDragOver(e, f.id)}
-                        onDrop={(e) => onTabDrop(e, f.id)}
-                        onDragEnd={onTabDragEnd}
-                        onClick={() => selectFolder(f.id)}
-                        onDoubleClick={() => {
-                          if (!readOnlyFolder) setRenamingId(f.id)
+                        ref={(el) => {
+                          if (el) tabButtonRefs.current.set(f.id, el)
+                          else tabButtonRefs.current.delete(f.id)
                         }}
+                        type="button"
+                        onPointerDown={(e) => handleTabPointerDown(e, f)}
+                        onClick={() => {
+                          if (suppressClickRef.current) return
+                          selectFolder(f.id)
+                        }}
+                        onDoubleClick={() => setRenamingId(f.id)}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
-                          'inline-flex h-8 max-w-44 items-center gap-1 rounded-sm px-3 text-sm font-medium leading-5 transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                          'inline-flex h-8 max-w-44 shrink-0 cursor-pointer items-center gap-1 rounded-sm px-3 text-sm font-medium leading-5 whitespace-nowrap select-none transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring',
                           active
                             ? 'bg-subtle-hover text-foreground'
                             : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                          dragId === f.id &&
-                            'border border-border bg-card text-foreground opacity-80 shadow-xs',
+                          isDraggingThis && 'opacity-40',
                         )}
                       >
                         <span className="truncate">{f.name}</span>
                       </button>
                     </ContextMenuTrigger>
-                    <ContextMenuContent className="w-[220px] rounded-lg p-1">
-                      {!readOnlyFolder ? (
-                        <ContextMenuItem
-                          onSelect={() => setTimeout(() => setRenamingId(f.id), 0)}
-                          className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
-                        >
-                          <Pencil className="size-4" />
-                          {t('links.renameFolder')}
-                        </ContextMenuItem>
-                      ) : null}
-                      {canShare && !readOnlyFolder ? (
-                        <ContextMenuItem
-                          onSelect={() => setSharingFolder(f)}
-                          className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
-                        >
-                          <Users className="size-4" />
-                          {t('links.shareFolder')}
-                        </ContextMenuItem>
-                      ) : null}
+                    <ContextMenuContent className="w-[220px] rounded-lg p-1 shadow-float">
+                      <ContextMenuItem
+                        onSelect={() => setTimeout(() => setRenamingId(f.id), 0)}
+                        className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
+                      >
+                        <SquarePen className="size-4 text-muted-foreground" />
+                        {t('links.renameFolder')}
+                      </ContextMenuItem>
                       <ContextMenuItem
                         disabled={!canLeft}
                         onSelect={() => moveTabBy(f.id, -1)}
                         className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
                       >
-                        <ArrowLeft className="size-4" />
+                        <ArrowLeft className="size-4 text-muted-foreground" />
                         {t('links.moveLeft')}
                       </ContextMenuItem>
                       <ContextMenuItem
-                        disabled={!canRight || index < 0}
+                        disabled={!canRight}
                         onSelect={() => moveTabBy(f.id, 1)}
                         className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
                       >
-                        <ArrowRight className="size-4" />
+                        <ArrowRight className="size-4 text-muted-foreground" />
                         {t('links.moveRight')}
                       </ContextMenuItem>
-                      {!readOnlyFolder ? (
-                        <>
-                          <ContextMenuSeparator />
-                          <ContextMenuItem
-                            destructive
-                            onSelect={() => setDeleteTarget(f)}
-                            className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
-                          >
-                            <Trash2 className="size-4" />
-                            {t('links.deleteFolder')}
-                          </ContextMenuItem>
-                        </>
-                      ) : null}
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        destructive
+                        onSelect={() => setDeleteTarget(f)}
+                        className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
+                      >
+                        <TrashIcon className="size-4" />
+                        {t('links.deleteFolder')}
+                      </ContextMenuItem>
                     </ContextMenuContent>
                   </ContextMenu>
                 </div>
               )
             })}
 
+            {/* Drop indicator at the end of the visible tabs */}
+            {dragState !== null &&
+            dragState.dropIndex === visibleTabs.length &&
+            visibleTabs[visibleTabs.length - 1]?.id !== dragState.id ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none h-6 w-0.5 shrink-0 rounded-full bg-brand"
+              />
+            ) : null}
+
             {overflowTabs.length > 0 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
                     type="button"
-                    className="inline-flex h-8 items-center gap-1 rounded-sm px-3 text-sm font-medium leading-5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-sm px-3 text-sm font-medium leading-5 whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     <span>{t('links.moreFolders', { count: overflowTabs.length })}</span>
-                    <ChevronDown className="size-4" />
+                    <ChevronDownIcon className="size-4" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-[200px] rounded-lg p-1">
+                <DropdownMenuContent
+                  align="start"
+                  className="w-[200px] rounded-lg p-1 shadow-float"
+                >
                   {overflowTabs.map((f) => (
                     <DropdownMenuItem
                       key={f.id}
@@ -549,48 +814,74 @@ export function LinksView({ route }: { route: LinksRoute }) {
               open={newFolderOpen}
               onOpenChange={setNewFolderOpen}
               onCreate={async (name) => {
-                const created = await create.mutateAsync({ name })
+                const created = await create.mutateAsync(name)
                 selectFolder(created.id)
                 toast(t('links.folderCreated'))
               }}
             >
-              <Button
-                variant="ghost"
-                size="icon-xs"
+              <button
+                type="button"
                 aria-label={t('links.newFolder')}
-                className="text-muted-foreground hover:text-foreground"
+                className="flex size-7 shrink-0 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
-                <Plus className="size-4" />
-              </Button>
+                <PlusIcon className="size-4" />
+              </button>
             </NewFolderPopover>
           </div>
 
           <AddLinkPopover
             open={addOpen}
             onOpenChange={setAddOpen}
-            defaultFolderId={activeFolderId ?? null}
-            folders={folders}
-            onAdded={(noteId, folderId) => {
-              if (activeFolderId && folderId !== activeFolderId) {
-                selectFolder(folderId ?? undefined)
+            defaultLinkFolderId={activeFolderId ?? null}
+            linkFolders={linkFolders}
+            sidebarFolders={sidebarFolders}
+            onCreateLinkFolder={(name) => create.mutateAsync(name)}
+            onAdded={(noteId, linkFolderId) => {
+              if ((activeFolderId ?? null) !== linkFolderId) {
+                selectFolder(linkFolderId ?? undefined)
               }
               highlightRecent(noteId)
             }}
           >
-            <Button size="sm" className="h-8 gap-1.5 rounded-sm px-3 text-[13px] font-medium">
-              <Plus className="size-4" />
+            <Button
+              size="sm"
+              className="h-8 shrink-0 gap-1.5 rounded-sm px-3 text-[13px] font-medium"
+            >
+              <PlusIcon className="size-4" />
               {t('links.addLink')}
             </Button>
           </AddLinkPopover>
         </div>
       ) : null}
 
+      {/* Floating dragged tab pill matching Figma `1470:150863` (-2deg rotation, shadow-float) */}
+      {dragState
+        ? createPortal(
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'fixed',
+                left: dragState.x - dragState.offsetX,
+                top: dragState.y - dragState.offsetY,
+                zIndex: 60,
+              }}
+              className={cn(
+                'pointer-events-none inline-flex h-8 max-w-44 -rotate-2 items-center rounded-sm border border-border bg-card px-3 text-sm font-medium leading-5 text-foreground shadow-float',
+                !reading && "font-['Geist_Variable',var(--ui-font)] [font-feature-settings:normal]",
+              )}
+            >
+              <span className="truncate">{dragState.name}</span>
+            </div>,
+            document.body,
+          )
+        : null}
+
       {/* Content area */}
       <div className="mt-6">
         {showModuleEmpty ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <Link2 className="size-4" />
+              <Link2Icon className="size-4" />
             </div>
             <h2 className="mt-4 text-base font-semibold leading-6 text-foreground">
               {t('links.emptyTitle')}
@@ -603,7 +894,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
                 open={newFolderOpen}
                 onOpenChange={setNewFolderOpen}
                 onCreate={async (name) => {
-                  const created = await create.mutateAsync({ name })
+                  const created = await create.mutateAsync(name)
                   selectFolder(created.id)
                   toast(t('links.folderCreated'))
                 }}
@@ -620,12 +911,14 @@ export function LinksView({ route }: { route: LinksRoute }) {
               <AddLinkPopover
                 open={addOpen}
                 onOpenChange={setAddOpen}
-                defaultFolderId={null}
-                folders={folders}
+                defaultLinkFolderId={null}
+                linkFolders={linkFolders}
+                sidebarFolders={sidebarFolders}
+                onCreateLinkFolder={(name) => create.mutateAsync(name)}
                 onAdded={(noteId) => highlightRecent(noteId)}
               >
                 <Button size="sm" className="h-8 gap-1.5 rounded-sm px-3 text-[13px] font-medium">
-                  <Plus className="size-4" />
+                  <PlusIcon className="size-4" />
                   {t('links.addLink')}
                 </Button>
               </AddLinkPopover>
@@ -634,13 +927,15 @@ export function LinksView({ route }: { route: LinksRoute }) {
         ) : showFolderEmpty ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <FolderLucide className="size-4" />
+              <FolderIcon className="size-4" />
             </div>
             <h2 className="mt-4 text-base font-semibold leading-6 text-foreground">
               {t('links.emptyFolderTitle')}
             </h2>
             <p className="mt-1 max-w-[372px] text-sm leading-5 text-muted-foreground">
-              {t('links.emptyFolderDescription', { folder: activeFolder?.name ?? '' })}
+              {t('links.emptyFolderDescription', {
+                folder: activeFolder?.name ?? t('links.personalTab'),
+              })}
             </p>
             <div className="mt-4">
               <Button
@@ -649,7 +944,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
                 onClick={() => setAddOpen(true)}
                 className="h-8 gap-1.5 rounded-sm px-3 text-[13px] font-medium"
               >
-                <Plus className="size-4" />
+                <PlusIcon className="size-4" />
                 {t('links.addLink')}
               </Button>
             </div>
@@ -657,7 +952,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
         ) : showSearchEmpty ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <Search className="size-4" />
+              <SearchIcon className="size-4" />
             </div>
             <h2 className="mt-4 text-base font-semibold leading-6 text-foreground">
               {t('links.noResultsTitle')}
@@ -672,7 +967,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
                 onClick={closeSearch}
                 className="h-8 gap-1.5 rounded-sm px-3 text-[13px] font-medium"
               >
-                <X className="size-4" />
+                <CloseIcon className="size-4" />
                 {t('links.clearSearch')}
               </Button>
             </div>
@@ -685,31 +980,44 @@ export function LinksView({ route }: { route: LinksRoute }) {
               </p>
             ) : null}
             <ul className="flex flex-col gap-0.5">
-              {displayedNotes.map((note) => (
-                <BookmarkRow
-                  key={note.id}
-                  note={note}
-                  folderName={note.folderId ? folderById.get(note.folderId)?.name : undefined}
-                  folders={folders}
-                  highlighted={note.id === recentId}
-                />
-              ))}
+              {displayedNotes.map((note) => {
+                const linkFolderName = note.linkFolderId
+                  ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
+                  : t('links.personalTab')
+                const sidebarFolderName = note.folderId
+                  ? sidebarFolderById.get(note.folderId)?.name
+                  : undefined
+                return (
+                  <BookmarkRow
+                    key={note.id}
+                    note={note}
+                    query={query}
+                    linkFolderName={linkFolderName}
+                    sidebarFolderName={sidebarFolderName}
+                    linkFolders={linkFolders}
+                    sidebarFolders={sidebarFolders}
+                    onCreateLinkFolder={(name) => create.mutateAsync(name)}
+                    onAssignLinkFolder={(noteId, lfId) =>
+                      assign.mutateAsync({ noteId, linkFolderId: lfId })
+                    }
+                    highlighted={note.id === recentId}
+                  />
+                )
+              })}
             </ul>
             {!query ? <div ref={list.sentinel} aria-hidden className="h-px" /> : null}
           </>
         )}
       </div>
 
-      {/* Delete folder confirm dialog */}
+      {/* Delete personal link folder confirm dialog */}
       <ConfirmDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title={t('links.deleteFolderTitle', { name: deleteTarget?.name ?? '' })}
         description={
-          (linkCountByFolder.get(deleteTarget?.id ?? '') ?? 0) > 0
-            ? t('links.deleteFolderBody', {
-                count: linkCountByFolder.get(deleteTarget?.id ?? '') ?? 0,
-              })
+          (deleteTarget?.linkCount ?? 0) > 0
+            ? t('links.deleteFolderBody', { count: deleteTarget?.linkCount ?? 0 })
             : t('links.deleteFolderEmptyBody')
         }
         confirmLabel={t('links.deleteFolder')}
@@ -721,17 +1029,12 @@ export function LinksView({ route }: { route: LinksRoute }) {
           if (!target) return
           setDeleteTarget(null)
           try {
-            await removeLinks.mutateAsync(target.id)
+            await remove.mutateAsync(target.id)
             if (activeFolderId === target.id) selectFolder(undefined)
           } catch (err) {
             toast.error(errorMessage(err))
           }
         }}
-      />
-
-      <FolderShareDialog
-        folder={sharingFolder}
-        onOpenChange={(open) => !open && setSharingFolder(null)}
       />
     </div>
   )
@@ -765,6 +1068,283 @@ function InlineTabRename({
       style={{ width: `${Math.max(val.length, 4) + 3}ch` }}
       className="h-8 min-w-16 max-w-44 rounded-sm border border-ring bg-card px-2.5 text-sm font-medium leading-5 text-foreground outline-none"
     />
+  )
+}
+
+/**
+ * Custom Figma-styled dropdown picker for personal Link Folders (`1470:123807` + `1470:123559`),
+ * with inline "+ New folder…" creation.
+ */
+function PersonalFolderSelect({
+  id,
+  value,
+  folders,
+  disabled,
+  onChange,
+  onCreateFolder,
+}: {
+  id: string
+  value: string | null
+  folders: LinkFolder[]
+  disabled?: boolean
+  onChange: (next: string | null) => void
+  onCreateFolder?: (name: string) => Promise<LinkFolder>
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const currentLabel = value
+    ? (folders.find((f) => f.id === value)?.name ?? t('links.personalTab'))
+    : t('links.personalTab')
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (!next) {
+      setCreating(false)
+      setNewName('')
+    }
+  }
+
+  const createAndSelect = async () => {
+    const clean = newName.trim()
+    if (!clean || !onCreateFolder || busy) return
+    setBusy(true)
+    try {
+      const created = await onCreateFolder(clean)
+      onChange(created.id)
+      handleOpenChange(false)
+      toast(t('links.folderCreated'))
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          id={id}
+          type="button"
+          disabled={disabled}
+          aria-expanded={open}
+          className={cn(
+            'flex h-10 w-full items-center justify-between gap-2 rounded-sm border bg-card px-3 text-left text-sm leading-5 text-foreground outline-none transition-colors disabled:opacity-60',
+            open ? 'border-ring' : 'border-input focus-visible:border-ring',
+          )}
+        >
+          <span className="truncate">{currentLabel}</span>
+          <ChevronDownIcon
+            className={cn(
+              'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
+              open && 'rotate-180',
+            )}
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={4}
+        data-select-popover
+        className="z-[60] w-[var(--radix-popover-trigger-width)] rounded-lg border border-border bg-popover p-1 shadow-float"
+      >
+        <div className="max-h-56 overflow-y-auto">
+          <button
+            type="button"
+            onClick={() => {
+              onChange(null)
+              handleOpenChange(false)
+            }}
+            className={cn(
+              'flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent',
+              value === null && 'bg-accent',
+            )}
+          >
+            <FolderIcon
+              className={cn(
+                'size-4 shrink-0',
+                value === null ? 'text-foreground' : 'text-muted-foreground',
+              )}
+            />
+            <span className="min-w-0 flex-1 truncate">{t('links.personalTab')}</span>
+            {value === null ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
+          </button>
+
+          {folders.map((f) => {
+            const active = value === f.id
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  onChange(f.id)
+                  handleOpenChange(false)
+                }}
+                className={cn(
+                  'flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent',
+                  active && 'bg-accent',
+                )}
+              >
+                <FolderIcon
+                  className={cn(
+                    'size-4 shrink-0',
+                    active ? 'text-foreground' : 'text-muted-foreground',
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                {active ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
+              </button>
+            )
+          })}
+
+          {onCreateFolder ? (
+            creating ? (
+              <div className="p-1">
+                <input
+                  // biome-ignore lint/a11y/noAutofocus: explicit inline new folder input
+                  autoFocus
+                  value={newName}
+                  disabled={busy}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      void createAndSelect()
+                    }
+                    if (e.key === 'Escape') {
+                      e.stopPropagation()
+                      setCreating(false)
+                      setNewName('')
+                    }
+                  }}
+                  placeholder={t('links.folderNamePlaceholder')}
+                  className="h-9 w-full rounded-sm border border-ring bg-card px-2.5 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground"
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                className="flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent"
+              >
+                <PlusIcon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{t('links.newFolderEllipsis')}</span>
+              </button>
+            )
+          ) : null}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/**
+ * Custom Figma-styled dropdown picker for optionally attaching a link to a sidebar workspace folder.
+ */
+function SidebarFolderSelect({
+  id,
+  value,
+  folders,
+  disabled,
+  onChange,
+}: {
+  id: string
+  value: string | null
+  folders: Folder[]
+  disabled?: boolean
+  onChange: (next: string | null) => void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+
+  const writableFolders = useMemo(
+    () => folderTree(folders.filter((f) => f.access !== 'view')),
+    [folders],
+  )
+  const currentLabel = value
+    ? (folders.find((f) => f.id === value)?.name ?? t('links.sidebarFolderNone'))
+    : t('links.sidebarFolderNone')
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          id={id}
+          type="button"
+          disabled={disabled}
+          aria-expanded={open}
+          className={cn(
+            'flex h-10 w-full items-center justify-between gap-2 rounded-sm border bg-card px-3 text-left text-sm leading-5 outline-none transition-colors disabled:opacity-60',
+            open ? 'border-ring' : 'border-input focus-visible:border-ring',
+            value ? 'text-foreground' : 'text-muted-foreground',
+          )}
+        >
+          <span className="truncate">{currentLabel}</span>
+          <ChevronDownIcon
+            className={cn(
+              'size-4 shrink-0 text-muted-foreground transition-transform duration-150',
+              open && 'rotate-180',
+            )}
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={4}
+        data-select-popover
+        className="z-[60] w-[var(--radix-popover-trigger-width)] rounded-lg border border-border bg-popover p-1 shadow-float"
+      >
+        <div className="max-h-56 overflow-y-auto">
+          <button
+            type="button"
+            onClick={() => {
+              onChange(null)
+              setOpen(false)
+            }}
+            className={cn(
+              'flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
+              value === null && 'bg-accent text-foreground',
+            )}
+          >
+            <span className="min-w-0 flex-1 truncate">{t('links.sidebarFolderNone')}</span>
+            {value === null ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
+          </button>
+
+          {writableFolders.map(({ folder: f, depth }) => {
+            const active = value === f.id
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  onChange(f.id)
+                  setOpen(false)
+                }}
+                style={{ paddingLeft: `${8 + depth * 12}px` }}
+                className={cn(
+                  'flex h-[34px] w-full items-center gap-2.5 rounded-sm pr-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent',
+                  active && 'bg-accent',
+                )}
+              >
+                <FolderIcon
+                  className={cn(
+                    'size-4 shrink-0',
+                    active ? 'text-foreground' : 'text-muted-foreground',
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                {active ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
+              </button>
+            )
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -824,7 +1404,7 @@ function NewFolderPopover({
             onChange={(e) => setName(e.target.value)}
             placeholder={t('links.folderNamePlaceholder')}
             aria-label={t('links.folderNamePlaceholder')}
-            className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none focus:border-ring focus:ring-2 focus:ring-ring/25"
+            className={FIELD_CLASS}
           />
           <div className="flex items-center justify-end gap-2">
             <Button
@@ -849,16 +1429,20 @@ function NewFolderPopover({
 function AddLinkPopover({
   open,
   onOpenChange,
-  defaultFolderId,
-  folders,
+  defaultLinkFolderId,
+  linkFolders,
+  sidebarFolders,
+  onCreateLinkFolder,
   onAdded,
   children,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  defaultFolderId: string | null
-  folders: Folder[]
-  onAdded: (noteId: string, folderId: string | null) => void
+  defaultLinkFolderId: string | null
+  linkFolders: LinkFolder[]
+  sidebarFolders: Folder[]
+  onCreateLinkFolder: (name: string) => Promise<LinkFolder>
+  onAdded: (noteId: string, linkFolderId: string | null) => void
   children: React.ReactNode
 }) {
   const { t } = useTranslation()
@@ -867,7 +1451,8 @@ function AddLinkPopover({
   const [urlInput, setUrlInput] = useState('')
   const [titleInput, setTitleInput] = useState('')
   const [titleTouched, setTitleTouched] = useState(false)
-  const [folderId, setFolderId] = useState<string>(defaultFolderId ?? '')
+  const [linkFolderId, setLinkFolderId] = useState<string | null>(defaultLinkFolderId)
+  const [sidebarFolderId, setSidebarFolderId] = useState<string | null>(null)
   const [descInput, setDescInput] = useState('')
   const [fetchState, setFetchState] = useState<
     { kind: 'idle' } | { kind: 'fetching' } | { kind: 'done'; url: string; title: string }
@@ -875,21 +1460,17 @@ function AddLinkPopover({
   const [busy, setBusy] = useState(false)
   const urlRef = useRef<HTMLInputElement>(null)
 
-  const writableFolders = useMemo(
-    () => folderTree(folders.filter((f) => f.access !== 'view')),
-    [folders],
-  )
-
   useEffect(() => {
     if (!open) return
     setUrlInput('')
     setTitleInput('')
     setTitleTouched(false)
-    setFolderId(defaultFolderId ?? '')
+    setLinkFolderId(defaultLinkFolderId)
+    setSidebarFolderId(null)
     setDescInput('')
     setFetchState({ kind: 'idle' })
     requestAnimationFrame(() => urlRef.current?.focus())
-  }, [open, defaultFolderId])
+  }, [open, defaultLinkFolderId])
 
   // Debounced live metadata fetch when a valid URL is entered.
   useEffect(() => {
@@ -934,14 +1515,13 @@ function AddLinkPopover({
       const existing = await findLinkNote(driver, valid)
       if (existing) {
         onOpenChange(false)
-        onAdded(existing.id, existing.folderId)
-        const existingFolder = existing.folderId
-          ? folders.find((f) => f.id === existing.folderId)?.name
+        onAdded(existing.id, existing.linkFolderId)
+        const existingFolder = existing.linkFolderId
+          ? linkFolders.find((f) => f.id === existing.linkFolderId)?.name
           : undefined
-        toast(t('links.already', { path: existingFolder ?? t('common.noFolder') }))
+        toast(t('links.already', { path: existingFolder ?? t('links.personalTab') }))
         return
       }
-      const targetFolder = folderId || null
       const md = linkMarkdown(
         {
           url: cleanUrl(valid),
@@ -950,12 +1530,13 @@ function AddLinkPopover({
         },
         { pageText: t('links.pageText') },
       )
-      const created = await repo.createNote({ content: md, folderId: targetFolder })
+      const created = await repo.createNote({ content: md, folderId: sidebarFolderId })
+      if (linkFolderId) await repo.setNoteLinkFolder(created.id, linkFolderId)
       await invalidate()
       onOpenChange(false)
-      onAdded(created.id, targetFolder)
-      const folderLabel = targetFolder
-        ? (folders.find((f) => f.id === targetFolder)?.name ?? t('links.personalTab'))
+      onAdded(created.id, linkFolderId)
+      const folderLabel = linkFolderId
+        ? (linkFolders.find((f) => f.id === linkFolderId)?.name ?? t('links.personalTab'))
         : t('links.personalTab')
       toast(t('links.linkAddedTo', { folder: folderLabel }), {
         action: {
@@ -973,7 +1554,14 @@ function AddLinkPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align="end" className="w-[340px] rounded-lg p-0 shadow-float">
+      <PopoverContent
+        align="end"
+        onInteractOutside={(e) => {
+          const target = e.target as Element | null
+          if (target?.closest('[data-select-popover]')) e.preventDefault()
+        }}
+        className="w-[340px] rounded-lg p-0 shadow-float"
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -994,8 +1582,8 @@ function AddLinkPopover({
               >
                 {t('links.urlLabel')}
               </label>
-              <div className="flex h-10 items-center gap-2 rounded-sm border border-input bg-card px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
-                <Link2 className="size-4 shrink-0 text-muted-foreground" />
+              <div className={FIELD_WRAP_CLASS}>
+                <Link2Icon className="size-4 shrink-0 text-muted-foreground" />
                 <input
                   id="add-link-url"
                   ref={urlRef}
@@ -1003,7 +1591,7 @@ function AddLinkPopover({
                   onChange={(e) => setUrlInput(e.target.value)}
                   placeholder={t('links.urlPlaceholder')}
                   inputMode="url"
-                  className="min-w-0 flex-1 bg-transparent text-sm leading-5 outline-none placeholder:text-muted-foreground"
+                  className="min-w-0 flex-1 bg-transparent text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground"
                 />
               </div>
             </div>
@@ -1017,7 +1605,7 @@ function AddLinkPopover({
               <div className="flex h-9 items-center gap-2 rounded-sm bg-muted px-2.5 text-[13px] leading-5 text-foreground">
                 <BookmarkFavicon url={fetchState.url} className="size-4" />
                 <span className="min-w-0 flex-1 truncate">{fetchState.title}</span>
-                <Check className="size-4 shrink-0 text-success" />
+                <CheckIcon className="size-4 shrink-0 text-success" />
               </div>
             ) : null}
 
@@ -1036,7 +1624,7 @@ function AddLinkPopover({
                   setTitleInput(e.target.value)
                 }}
                 placeholder={t('links.titlePlaceholder')}
-                className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/25"
+                className={FIELD_CLASS}
               />
             </div>
 
@@ -1047,21 +1635,31 @@ function AddLinkPopover({
               >
                 {t('links.folderLabel')}
               </label>
-              <select
+              <PersonalFolderSelect
                 id="add-link-folder"
-                value={folderId}
-                onChange={(e) => setFolderId(e.target.value)}
-                className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none focus:border-ring focus:ring-2 focus:ring-ring/25"
-              >
-                <option value="">{t('links.personalTab')}</option>
-                {writableFolders.map(({ folder: f, depth }) => (
-                  <option key={f.id} value={f.id}>
-                    {'  '.repeat(depth)}
-                    {f.name}
-                  </option>
-                ))}
-              </select>
+                value={linkFolderId}
+                folders={linkFolders}
+                onChange={setLinkFolderId}
+                onCreateFolder={onCreateLinkFolder}
+              />
             </div>
+
+            {sidebarFolders.length > 0 ? (
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="add-link-sidebar-folder"
+                  className="text-xs font-medium leading-4 text-muted-foreground"
+                >
+                  {t('links.sidebarFolderLabel')}
+                </label>
+                <SidebarFolderSelect
+                  id="add-link-sidebar-folder"
+                  value={sidebarFolderId}
+                  folders={sidebarFolders}
+                  onChange={setSidebarFolderId}
+                />
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-1.5">
               <label
@@ -1075,7 +1673,7 @@ function AddLinkPopover({
                 value={descInput}
                 onChange={(e) => setDescInput(e.target.value)}
                 placeholder={t('links.descriptionPlaceholder')}
-                className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/25"
+                className={FIELD_CLASS}
               />
             </div>
           </div>
@@ -1105,13 +1703,23 @@ function AddLinkPopover({
 
 function BookmarkRow({
   note,
-  folderName,
-  folders,
+  query,
+  linkFolderName,
+  sidebarFolderName,
+  linkFolders,
+  sidebarFolders,
+  onCreateLinkFolder,
+  onAssignLinkFolder,
   highlighted,
 }: {
   note: NoteSummary
-  folderName: string | undefined
-  folders: Folder[]
+  query: string
+  linkFolderName: string
+  sidebarFolderName: string | undefined
+  linkFolders: LinkFolder[]
+  sidebarFolders: Folder[]
+  onCreateLinkFolder: (name: string) => Promise<LinkFolder>
+  onAssignLinkFolder: (noteId: string, linkFolderId: string | null) => Promise<void>
   highlighted: boolean
 }) {
   const { t } = useTranslation()
@@ -1121,6 +1729,14 @@ function BookmarkRow({
   const [copied, setCopied] = useState(false)
   const url = note.url ?? ''
   const domain = linkHost(url) || url
+
+  // In folder view show sidebar folder if pinned (so the attachment is visible at a glance),
+  // otherwise show the personal link folder name (matching Figma). In search view show the
+  // personal link folder where the link lives.
+  const displayedFolder = query ? linkFolderName : (sidebarFolderName ?? linkFolderName)
+  const folderTooltip = sidebarFolderName
+    ? t('links.attachedToSidebar', { folder: sidebarFolderName })
+    : linkFolderName
 
   const copyUrl = async (e?: React.MouseEvent) => {
     e?.stopPropagation()
@@ -1168,11 +1784,11 @@ function BookmarkRow({
                     </span>
                     <span className="min-w-0 flex-1 py-0.5">
                       <span className="block truncate text-sm font-normal leading-5 text-foreground">
-                        {note.title || domain}
+                        <HighlightMatch text={note.title || domain} query={query} />
                       </span>
                       {note.excerpt ? (
                         <span className="block truncate text-[13px] leading-5 text-muted-foreground">
-                          {note.excerpt}
+                          <HighlightMatch text={note.excerpt} query={query} />
                         </span>
                       ) : null}
                     </span>
@@ -1181,11 +1797,21 @@ function BookmarkRow({
                   {/* Meta details */}
                   <span className="hidden shrink-0 items-center gap-4 py-0.5 text-[13px] leading-5 text-muted-foreground sm:flex">
                     <span className="w-[152px] truncate" title={url}>
-                      {domain}
+                      <HighlightMatch text={domain} query={query} />
                     </span>
-                    <span className="hidden w-[168px] items-center gap-1.5 md:flex">
-                      <FolderIcon className="size-3.5 shrink-0" />
-                      <span className="truncate">{folderName ?? t('links.personalTab')}</span>
+                    <span
+                      className="hidden w-[168px] items-center gap-1.5 md:flex"
+                      title={folderTooltip}
+                    >
+                      <FolderIcon
+                        className={cn(
+                          'size-3.5 shrink-0',
+                          sidebarFolderName && !query && 'text-foreground/75',
+                        )}
+                      />
+                      <span className="truncate">
+                        <HighlightMatch text={displayedFolder} query={query} />
+                      </span>
                     </span>
                   </span>
                 </button>
@@ -1206,7 +1832,7 @@ function BookmarkRow({
                           : 'opacity-0 group-hover:opacity-100',
                       )}
                     >
-                      {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                      {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>{t('links.copyLink')}</TooltipContent>
@@ -1217,35 +1843,38 @@ function BookmarkRow({
 
           <BookmarkSettingsPopover
             note={note}
-            folders={folders}
+            linkFolders={linkFolders}
+            sidebarFolders={sidebarFolders}
             open={settingsOpen}
             onClose={() => setSettingsOpen(false)}
             onCopy={() => void copyUrl()}
+            onCreateLinkFolder={onCreateLinkFolder}
+            onAssignLinkFolder={onAssignLinkFolder}
           />
         </Popover>
 
-        <ContextMenuContent className="w-[200px] rounded-lg p-1">
+        <ContextMenuContent className="w-[200px] rounded-lg p-1 shadow-float">
           <ContextMenuItem
             onSelect={() => {
               if (url) void platform.openExternal(url)
             }}
             className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
           >
-            <ArrowUpRight className="size-4" />
+            <ArrowUpRightIcon className="size-4 text-muted-foreground" />
             {t('links.openWebsite')}
           </ContextMenuItem>
           <ContextMenuItem
             onSelect={() => void copyUrl()}
             className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
           >
-            <Copy className="size-4" />
+            <CopyIcon className="size-4 text-muted-foreground" />
             {t('links.copyLink')}
           </ContextMenuItem>
           <ContextMenuItem
             onSelect={() => navigate({ kind: 'note', id: note.id })}
             className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
           >
-            <FileText className="size-4" />
+            <FileText className="size-4 text-muted-foreground" />
             {t('links.openAsNote')}
           </ContextMenuItem>
           {!note.readOnly ? (
@@ -1256,7 +1885,7 @@ function BookmarkRow({
                 onSelect={() => void deleteWithUndo(note.id)}
                 className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
               >
-                <Trash2 className="size-4" />
+                <TrashIcon className="size-4" />
                 {t('common.delete')}
               </ContextMenuItem>
             </>
@@ -1269,39 +1898,42 @@ function BookmarkRow({
 
 function BookmarkSettingsPopover({
   note,
-  folders,
+  linkFolders,
+  sidebarFolders,
   open,
   onClose,
   onCopy,
+  onCreateLinkFolder,
+  onAssignLinkFolder,
 }: {
   note: NoteSummary
-  folders: Folder[]
+  linkFolders: LinkFolder[]
+  sidebarFolders: Folder[]
   open: boolean
   onClose: () => void
   onCopy: () => void
+  onCreateLinkFolder: (name: string) => Promise<LinkFolder>
+  onAssignLinkFolder: (noteId: string, linkFolderId: string | null) => Promise<void>
 }) {
   const { t } = useTranslation()
-  const { driver, repo } = useDb()
+  const { repo } = useDb()
   const invalidate = useInvalidateNotes()
   const deleteWithUndo = useDeleteWithUndo()
 
   const [title, setTitle] = useState(note.title)
   const [url, setUrl] = useState(note.url ?? '')
-  const [folderId, setFolderId] = useState<string>(note.folderId ?? '')
+  const [linkFolderId, setLinkFolderId] = useState<string | null>(note.linkFolderId ?? null)
+  const [sidebarFolderId, setSidebarFolderId] = useState<string | null>(note.folderId ?? null)
   const [description, setDescription] = useState(note.excerpt)
   const loadedContentRef = useRef<string | null>(null)
   const dirtyRef = useRef(false)
-
-  const writableFolders = useMemo(
-    () => folderTree(folders.filter((f) => f.access !== 'view')),
-    [folders],
-  )
 
   useEffect(() => {
     if (!open) return
     setTitle(note.title)
     setUrl(note.url ?? '')
-    setFolderId(note.folderId ?? '')
+    setLinkFolderId(note.linkFolderId ?? null)
+    setSidebarFolderId(note.folderId ?? null)
     setDescription(note.excerpt)
     dirtyRef.current = false
     let cancelled = false
@@ -1313,54 +1945,64 @@ function BookmarkSettingsPopover({
     return () => {
       cancelled = true
     }
-  }, [open, note.id, note.title, note.url, note.folderId, note.excerpt, repo])
+  }, [open, note.id, note.title, note.url, note.folderId, note.linkFolderId, note.excerpt, repo])
 
-  const persist = useCallback(async () => {
-    if (note.readOnly || !dirtyRef.current) return
-    const valid = coerceUrl(url)
-    if (!valid) return
-    dirtyRef.current = false
-    try {
-      const full = await repo.getNote(note.id)
-      const base = full?.content ?? loadedContentRef.current ?? ''
-      const nextMd = updateLinkMarkdown(base, {
-        title: title.trim() || linkHost(valid) || valid,
-        url: valid,
-        description,
-      })
-      if (nextMd !== base) {
-        await repo.updateContent(note.id, nextMd, { base })
-      }
-      const nextFolder = folderId || null
-      if (nextFolder !== note.folderId) {
-        await repo.moveNote(note.id, nextFolder)
-        if (nextFolder) {
-          const kv = kvStore(driver)
-          const lessons = addLesson(parseLessons(await kv.get(LESSONS_KEY)), {
-            host: linkHost(valid),
-            title: title.trim(),
-            folderId: nextFolder,
-            at: Date.now(),
-          })
-          await kv.set(LESSONS_KEY, JSON.stringify(lessons))
+  const persist = useCallback(
+    async (override?: { linkFolderId?: string | null; sidebarFolderId?: string | null }) => {
+      const targetLinkFolder =
+        override && 'linkFolderId' in override ? (override.linkFolderId ?? null) : linkFolderId
+      const targetSidebarFolder =
+        override && 'sidebarFolderId' in override
+          ? (override.sidebarFolderId ?? null)
+          : sidebarFolderId
+
+      if (!dirtyRef.current && !override) return
+      dirtyRef.current = false
+
+      try {
+        // Personal link folder is always writable by the current user (even for shared view-only links).
+        if (targetLinkFolder !== (note.linkFolderId ?? null)) {
+          await onAssignLinkFolder(note.id, targetLinkFolder)
         }
+
+        if (!note.readOnly) {
+          const valid = coerceUrl(url)
+          if (valid) {
+            const full = await repo.getNote(note.id)
+            const base = full?.content ?? loadedContentRef.current ?? ''
+            const nextMd = updateLinkMarkdown(base, {
+              title: title.trim() || linkHost(valid) || valid,
+              url: valid,
+              description,
+            })
+            if (nextMd !== base) {
+              await repo.updateContent(note.id, nextMd, { base })
+            }
+          }
+          if (targetSidebarFolder !== note.folderId) {
+            await repo.moveNote(note.id, targetSidebarFolder)
+          }
+        }
+        await invalidate()
+      } catch (err) {
+        toast.error(errorMessage(err))
       }
-      await invalidate()
-    } catch (err) {
-      toast.error(errorMessage(err))
-    }
-  }, [
-    note.id,
-    note.folderId,
-    note.readOnly,
-    url,
-    title,
-    description,
-    folderId,
-    repo,
-    driver,
-    invalidate,
-  ])
+    },
+    [
+      note.id,
+      note.folderId,
+      note.linkFolderId,
+      note.readOnly,
+      url,
+      title,
+      description,
+      linkFolderId,
+      sidebarFolderId,
+      repo,
+      onAssignLinkFolder,
+      invalidate,
+    ],
+  )
 
   const domain = linkHost(url) || url
 
@@ -1368,7 +2010,14 @@ function BookmarkSettingsPopover({
     <PopoverContent
       align="start"
       sideOffset={4}
-      onInteractOutside={() => void persist()}
+      onInteractOutside={(e) => {
+        const target = e.target as Element | null
+        if (target?.closest('[data-select-popover]')) {
+          e.preventDefault()
+          return
+        }
+        void persist()
+      }}
       onEscapeKeyDown={() => void persist()}
       className="w-[320px] rounded-lg p-0 shadow-float"
     >
@@ -1409,7 +2058,7 @@ function BookmarkSettingsPopover({
                 onClose()
               }
             }}
-            className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none focus:border-ring focus:ring-2 focus:ring-ring/25 disabled:opacity-60"
+            className={FIELD_CLASS}
           />
         </div>
 
@@ -1420,8 +2069,8 @@ function BookmarkSettingsPopover({
           >
             {t('links.urlLabel')}
           </label>
-          <div className="flex h-10 items-center gap-2 rounded-sm border border-input bg-card px-3 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25">
-            <Link2 className="size-4 shrink-0 text-muted-foreground" />
+          <div className={FIELD_WRAP_CLASS}>
+            <Link2Icon className="size-4 shrink-0 text-muted-foreground" />
             <input
               id={`bm-url-${note.id}`}
               value={url}
@@ -1437,7 +2086,7 @@ function BookmarkSettingsPopover({
                   onClose()
                 }
               }}
-              className="min-w-0 flex-1 bg-transparent text-sm leading-5 outline-none disabled:opacity-60"
+              className="min-w-0 flex-1 bg-transparent text-sm leading-5 text-foreground outline-none disabled:opacity-60"
             />
           </div>
         </div>
@@ -1449,26 +2098,38 @@ function BookmarkSettingsPopover({
           >
             {t('links.folderLabel')}
           </label>
-          <select
+          <PersonalFolderSelect
             id={`bm-folder-${note.id}`}
-            value={folderId}
-            disabled={note.readOnly}
-            onChange={(e) => {
-              dirtyRef.current = true
-              setFolderId(e.target.value)
+            value={linkFolderId}
+            folders={linkFolders}
+            onChange={(next) => {
+              setLinkFolderId(next)
+              void persist({ linkFolderId: next })
             }}
-            onBlur={() => void persist()}
-            className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none focus:border-ring focus:ring-2 focus:ring-ring/25 disabled:opacity-60"
-          >
-            <option value="">{t('links.personalTab')}</option>
-            {writableFolders.map(({ folder: f, depth }) => (
-              <option key={f.id} value={f.id}>
-                {'  '.repeat(depth)}
-                {f.name}
-              </option>
-            ))}
-          </select>
+            onCreateFolder={onCreateLinkFolder}
+          />
         </div>
+
+        {sidebarFolders.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor={`bm-sidebar-folder-${note.id}`}
+              className="text-xs font-medium leading-4 text-muted-foreground"
+            >
+              {t('links.sidebarFolderLabel')}
+            </label>
+            <SidebarFolderSelect
+              id={`bm-sidebar-folder-${note.id}`}
+              value={sidebarFolderId}
+              folders={sidebarFolders}
+              disabled={note.readOnly}
+              onChange={(next) => {
+                setSidebarFolderId(next)
+                void persist({ sidebarFolderId: next })
+              }}
+            />
+          </div>
+        ) : null}
 
         <div className="flex flex-col gap-1.5">
           <label
@@ -1488,7 +2149,7 @@ function BookmarkSettingsPopover({
             onBlur={() => void persist()}
             placeholder={t('links.descriptionEditPlaceholder')}
             rows={2}
-            className="min-h-16 w-full resize-none rounded-sm border border-input bg-card px-3 py-2.5 text-sm leading-5 outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/25 disabled:opacity-60"
+            className="min-h-16 w-full resize-none rounded-sm border border-input bg-card px-3 py-2.5 text-sm leading-5 text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring disabled:opacity-60"
           />
         </div>
       </div>
@@ -1506,7 +2167,7 @@ function BookmarkSettingsPopover({
             }}
             className="h-8 gap-1.5 rounded-sm px-3 text-[13px] font-medium text-destructive hover:bg-destructive/10 hover:text-destructive"
           >
-            <Trash2 className="size-4" />
+            <TrashIcon className="size-4" />
             {t('common.delete')}
           </Button>
         ) : null}
@@ -1520,7 +2181,7 @@ function BookmarkSettingsPopover({
               onClick={onCopy}
               aria-label={t('links.copyLink')}
             >
-              <Copy className="size-4" />
+              <CopyIcon className="size-4" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>{t('links.copyLink')}</TooltipContent>
@@ -1537,7 +2198,7 @@ function BookmarkSettingsPopover({
           className="h-8 gap-1.5 rounded-sm px-3 text-[13px] font-medium"
         >
           {t('links.openWebsite')}
-          <ArrowUpRight className="size-4" />
+          <ArrowUpRightIcon className="size-4" />
         </Button>
       </div>
     </PopoverContent>

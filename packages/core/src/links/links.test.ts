@@ -85,6 +85,7 @@ describe('link notes', () => {
     expect(await findLinkNote(db, 'http://www.example.com/post/?utm_medium=x')).toEqual({
       id: note.id,
       folderId: null,
+      linkFolderId: null,
     })
     expect(await findLinkNote(db, 'https://example.com/other')).toBeNull()
   })
@@ -115,6 +116,48 @@ describe('link notes', () => {
     const res = await repo.deleteFolderLinks(a.id)
     expect(res).toEqual({ deletedLinks: 1, removedFolder: false })
     expect((await repo.listNotes({ filter: { folderId: a.id } })).items).toHaveLength(1)
+  })
+
+  it('manages personal link folders independently of sidebar workspace folders', async () => {
+    const sidebarFolder = await repo.createFolder('Workspace Project')
+    const lf1 = await repo.createLinkFolder('Design')
+    const lf2 = await repo.createLinkFolder('Tools')
+
+    // Reorder personal link folders without affecting sidebar folders.
+    await repo.reorderLinkFolders([lf2.id, lf1.id])
+    expect((await repo.listLinkFolders()).map((f) => f.id)).toEqual([lf2.id, lf1.id])
+    expect((await repo.listFolders()).map((f) => f.id)).toEqual([sidebarFolder.id])
+
+    // A link can live in a personal link folder AND be attached to a sidebar workspace folder.
+    const pinned = await repo.createNote({
+      content: '# Figma\n\nhttps://figma.com\n',
+      folderId: sidebarFolder.id,
+    })
+    await repo.setNoteLinkFolder(pinned.id, lf1.id)
+
+    const personal = await repo.createNote({ content: '# Linear\n\nhttps://linear.app\n' })
+
+    const designLinks = await repo.listNotes({ filter: { links: true, linkFolderId: lf1.id } })
+    expect(designLinks.items.map((n) => n.id)).toEqual([pinned.id])
+    expect(designLinks.items[0]?.linkFolderId).toBe(lf1.id)
+    expect(designLinks.items[0]?.folderId).toBe(sidebarFolder.id)
+
+    const personalLinks = await repo.listNotes({ filter: { links: true, linkFolderId: null } })
+    expect(personalLinks.items.map((n) => n.id)).toEqual([personal.id])
+
+    expect(await findLinkNote(db, 'https://figma.com')).toEqual({
+      id: pinned.id,
+      folderId: sidebarFolder.id,
+      linkFolderId: lf1.id,
+    })
+
+    // Deleting personal link folder deletes its links but never touches the sidebar folder.
+    await repo.renameLinkFolder(lf1.id, 'UI Design')
+    expect((await repo.listLinkFolders()).find((f) => f.id === lf1.id)?.name).toBe('UI Design')
+    const del = await repo.deleteLinkFolder(lf1.id)
+    expect(del).toEqual({ deletedLinks: 1 })
+    expect((await repo.listLinkFolders()).map((f) => f.id)).toEqual([lf2.id])
+    expect((await repo.listFolders()).map((f) => f.id)).toEqual([sidebarFolder.id])
   })
 })
 

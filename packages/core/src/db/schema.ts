@@ -341,6 +341,24 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX skill_usage_slug_at ON skill_usage(slug, used_at DESC);
   `,
+  // 24: Personal link folders for the Links module, independent of sidebar workspace folders.
+  // A link note can belong to one personal link folder (NULL = default Personal tab) while
+  // optionally also being attached to a sidebar workspace folder via notes.folder_id.
+  `
+  CREATE TABLE link_folders (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    sort       REAL NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE link_folder_items (
+    note_id        TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    link_folder_id TEXT NOT NULL REFERENCES link_folders(id) ON DELETE CASCADE,
+    updated_at     INTEGER NOT NULL
+  );
+  CREATE INDEX link_folder_items_folder ON link_folder_items(link_folder_id);
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

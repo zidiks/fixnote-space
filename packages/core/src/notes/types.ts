@@ -32,6 +32,8 @@ export interface NoteSummary {
   updatedAt: number
   /** A saved link (`links/note.ts`): its address. */
   url?: string
+  /** Personal folder inside the Links module (`null` or omitted = default Personal tab). */
+  linkFolderId?: string | null
   /** An Agent Skill (`skills/index.ts`): parsed YAML frontmatter metadata. */
   skill?: SkillMeta
 }
@@ -52,6 +54,13 @@ export interface NoteFilter {
   pinned?: boolean
   /** Only saved links (`links/note.ts`). */
   links?: boolean
+  /**
+   * Personal link folder filter inside the Links module:
+   * - `string`: links assigned to that personal link folder
+   * - `null`: links in the default Personal tab (not assigned to any custom link folder)
+   * - `undefined`: links across all personal link folders
+   */
+  linkFolderId?: string | null
   /** Only Agent Skills (`skills/index.ts`). */
   skills?: boolean
   /** Filter a folder or list by item kind (`all` includes notes, links, and skills). */
@@ -94,6 +103,14 @@ export interface Folder {
   shared: 'owner' | 'admin' | 'edit' | 'view' | null
   /** The role of the shared folder it is in (itself or a parent), for its subfolders too. */
   access: 'owner' | 'admin' | 'edit' | 'view' | null
+}
+
+/** A personal folder that exists only inside the Links module (separate from sidebar folders). */
+export interface LinkFolder {
+  id: string
+  name: string
+  sort: number
+  linkCount: number
 }
 
 export interface Counts {

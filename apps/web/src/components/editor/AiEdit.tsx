@@ -828,11 +828,13 @@ function FloatingPanel({ editor, children }: { editor: Editor; children: ReactNo
 export function AiEditLayer({
   editor,
   ai,
+  onLink,
   onComment,
   hideBubble = false,
 }: {
   editor: Editor
   ai: AiEdit
+  onLink?: () => void
   onComment?: () => void
   hideBubble?: boolean
 }) {
@@ -910,7 +912,7 @@ export function AiEditLayer({
             {t('ai.button')}
           </button>
           <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
-          <FormatBar editor={editor} />
+          <FormatBar editor={editor} onLink={onLink} />
           {onComment ? (
             <>
               <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />

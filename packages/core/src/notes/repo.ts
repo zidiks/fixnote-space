@@ -14,6 +14,7 @@ import {
   type Counts,
   type Folder,
   type FolderKindCounts,
+  type LinkFolder,
   MARK_END,
   MARK_START,
   type Note,
@@ -74,6 +75,7 @@ export interface RepoOptions {
 interface NoteRow extends SqlRow {
   id: string
   folder_id: string | null
+  link_folder_id: string | null
   type: string
   daily_date: string | null
   title: string
@@ -109,6 +111,7 @@ const PREVIEW_CHARS = 4000
 const SUMMARY_COLUMNS = `
   n.id, n.folder_id, n.type, n.daily_date, n.title, n.pinned_at, n.shared_id, n.created_at,
   n.edited_at AS updated_at,
+  (SELECT lfi.link_folder_id FROM link_folder_items lfi WHERE lfi.note_id = n.id) AS link_folder_id,
   (SELECT d.role FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_role,
   (SELECT d.folder_shared_id FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_folder_id`
 
@@ -117,7 +120,7 @@ function toSummary(row: NoteRow): NoteSummary {
   const parsedSkill = parseSkill(body)
   const url = parsedSkill ? null : linkUrlOf(body)
   return {
-    ...(url ? { url } : {}),
+    ...(url ? { url, linkFolderId: row.link_folder_id ?? null } : {}),
     ...(parsedSkill ? { skill: parsedSkill.meta } : {}),
     id: row.id,
     folderId: row.folder_id,
@@ -169,6 +172,14 @@ function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } 
   if (filter.links) {
     where.push(LINK_SQL)
     where.push(`NOT ${SKILL_SQL}`)
+  }
+  if (filter.linkFolderId === null) {
+    where.push('NOT EXISTS (SELECT 1 FROM link_folder_items lfi WHERE lfi.note_id = n.id)')
+  } else if (typeof filter.linkFolderId === 'string') {
+    where.push(
+      'EXISTS (SELECT 1 FROM link_folder_items lfi WHERE lfi.note_id = n.id AND lfi.link_folder_id = ?)',
+    )
+    params.push(filter.linkFolderId)
   }
   if (filter.skills) where.push(SKILL_SQL)
   if (filter.kind === 'skills') where.push(SKILL_SQL)
@@ -747,6 +758,120 @@ export class NotesRepo {
         GROUP BY n.folder_id ORDER BY cnt DESC`,
     )
     return rows.map((r) => ({ folderId: r.folder_id, count: Number(r.cnt) }))
+  }
+
+  // ── Personal Link Folders (Links module only) ──────────────────────────────
+
+  async listLinkFolders(): Promise<LinkFolder[]> {
+    const rows = await this.db.query<{
+      id: string
+      name: string
+      sort: number
+      link_count: number
+    }>(
+      `SELECT lf.id, lf.name, lf.sort,
+              (SELECT count(*) FROM link_folder_items lfi
+                 JOIN notes n ON n.id = lfi.note_id
+                WHERE lfi.link_folder_id = lf.id
+                  AND n.deleted_at IS NULL
+                  AND ${LINK_SQL} AND NOT ${SKILL_SQL}) AS link_count
+         FROM link_folders lf
+        ORDER BY lf.sort ASC, lf.name COLLATE NOCASE ASC`,
+    )
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      sort: Number(r.sort),
+      linkCount: Number(r.link_count),
+    }))
+  }
+
+  async createLinkFolder(name: string): Promise<LinkFolder> {
+    const clean = name.trim()
+    if (!clean) throw new Error('Folder name is empty')
+    const id = this.newId()
+    const ts = this.now()
+    const [max] = await this.db.query<{ m: number | null }>(
+      'SELECT max(sort) AS m FROM link_folders',
+    )
+    const sort = Number(max?.m ?? 0) + 1
+    await this.db.execute(
+      `INSERT INTO link_folders (id, name, sort, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      [id, clean, sort, ts, ts],
+    )
+    return { id, name: clean, sort, linkCount: 0 }
+  }
+
+  async renameLinkFolder(id: string, name: string): Promise<void> {
+    const clean = name.trim()
+    if (!clean) throw new Error('Folder name is empty')
+    await this.db.execute(
+      `UPDATE link_folders SET name = ?, updated_at = ? WHERE id = ? AND name IS NOT ?`,
+      [clean, this.now(), id, clean],
+    )
+  }
+
+  async reorderLinkFolders(orderedIds: string[]): Promise<void> {
+    if (!orderedIds.length) return
+    const ts = this.now()
+    await this.db.transaction(async (tx) => {
+      for (let i = 0; i < orderedIds.length; i++) {
+        const id = orderedIds[i]
+        if (!id) continue
+        await tx.execute(
+          `UPDATE link_folders SET sort = ?, updated_at = ? WHERE id = ? AND sort IS NOT ?`,
+          [i + 1, ts, id, i + 1],
+        )
+      }
+    })
+  }
+
+  async setNoteLinkFolder(noteId: string, linkFolderId: string | null): Promise<void> {
+    if (!linkFolderId) {
+      await this.db.execute('DELETE FROM link_folder_items WHERE note_id = ?', [noteId])
+      return
+    }
+    const ts = this.now()
+    await this.db.execute(
+      `INSERT INTO link_folder_items (note_id, link_folder_id, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT (note_id) DO UPDATE SET link_folder_id = excluded.link_folder_id, updated_at = excluded.updated_at`,
+      [noteId, linkFolderId, ts],
+    )
+  }
+
+  /**
+   * Deletes a personal link folder and soft-deletes its writable links (view-only shared links are
+   * left untouched and fall back to Personal). Never touches sidebar workspace folders or notes.
+   */
+  async deleteLinkFolder(id: string): Promise<{ deletedLinks: number }> {
+    const ts = this.now()
+    return this.db.transaction(async (tx) => {
+      const linkRows = await tx.query<{ id: string; role: string | null }>(
+        `SELECT n.id, (SELECT d.role FROM shared_docs d WHERE d.shared_id = n.shared_id) AS role
+           FROM link_folder_items lfi
+           JOIN notes n ON n.id = lfi.note_id
+          WHERE lfi.link_folder_id = ?
+            AND n.deleted_at IS NULL
+            AND ${LINK_SQL} AND NOT ${SKILL_SQL}`,
+        [id],
+      )
+      let deletedLinks = 0
+      for (const r of linkRows) {
+        if (r.role === 'view') continue
+        await tx.execute(
+          `UPDATE notes SET deleted_at = ?, updated_at = ?, indexed_at = NULL, indexed_hash = NULL, dirty = 1, local_rev = local_rev + 1
+            WHERE id = ? AND deleted_at IS NULL`,
+          [ts, ts, r.id],
+        )
+        await tx.execute('DELETE FROM chunks WHERE note_id = ?', [r.id])
+        deletedLinks++
+      }
+      await tx.execute('DELETE FROM link_folder_items WHERE link_folder_id = ?', [id])
+      await tx.execute('DELETE FROM link_folders WHERE id = ?', [id])
+      return { deletedLinks }
+    })
   }
 
   // ── Folders ────────────────────────────────────────────────────────────────

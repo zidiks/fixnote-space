@@ -1,7 +1,6 @@
 import {
   cleanUrl,
   findLinkNote,
-  folderTree,
   linkHost,
   linkMarkdown,
   type SavedLink,
@@ -10,7 +9,6 @@ import {
 import { useTranslation } from '@fixnote/i18n'
 import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
 import type { Editor } from '@tiptap/core'
-import { Check, Copy, Link2, Pencil, Plus, Unlink } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
@@ -18,9 +16,21 @@ import { useUi } from '../../app/store'
 import { useDb } from '../../lib/db'
 import { errorMessage } from '../../lib/errors'
 import { linkFetcher } from '../../lib/links'
-import { useFolderMutations, useFolders, useInvalidateNotes } from '../../lib/queries'
+import {
+  useInvalidateNotes,
+  useLinkFolderMutations,
+  usePersonalLinkFolders,
+} from '../../lib/queries'
 import { BookmarkFavicon } from '../LinksView'
-import { FolderIcon } from '../SidebarIcons'
+import {
+  CheckIcon,
+  CopyIcon,
+  FolderIcon,
+  Link2 as Link2Icon,
+  PlusIcon,
+  SquarePen,
+  UnlinkIcon,
+} from '../SidebarIcons'
 
 interface HoveredLink {
   kind: 'mark' | 'mention'
@@ -87,7 +97,7 @@ function findLinkMarkRange(
 
 /**
  * Floating hover card for inline hyperlinks (`<a>`) and link mentions inside `NoteEditor`,
- * matching Figma `Links · 05 — Save from Notes` (`1470:160906`).
+ * matching Figma `Links · 05 — Save from Notes` (`1470:161577`).
  * Intentionally omits the external-open arrow button (clicking the link text opens it).
  */
 export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnly: boolean }) {
@@ -95,8 +105,8 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
   const { driver, repo, links } = useDb()
   const navigate = useUi((s) => s.navigate)
   const reading = useUi((s) => s.fontMode === 'reading')
-  const folders = useFolders().data ?? []
-  const { create: createFolder } = useFolderMutations()
+  const linkFolders = usePersonalLinkFolders().data ?? []
+  const { create: createLinkFolder } = useLinkFolderMutations()
   const invalidate = useInvalidateNotes()
 
   const [hovered, setHovered] = useState<HoveredLink | null>(null)
@@ -105,7 +115,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
   const [savedLink, setSavedLink] = useState<SavedLink | null | undefined>(undefined)
   const [copied, setCopied] = useState(false)
 
-  // Destination picker state
+  // Destination picker state (personal Link Folders)
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
   const [creatingFolder, setCreatingFolder] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
@@ -211,7 +221,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
     }
   }, [editor, cancelClose, scheduleClose])
 
-  // Close on Escape or click outside when in picker/edit mode.
+  // Close on Escape or click outside when open.
   useEffect(() => {
     if (!hovered) return
     const onKey = (e: KeyboardEvent) => {
@@ -260,15 +270,11 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
     }
   }, [hoveredHref, driver, links])
 
-  const writableFolders = useMemo(
-    () => folderTree(folders.filter((f) => f.access !== 'view')),
-    [folders],
-  )
   const savedFolderName = useMemo(() => {
     if (!savedLink) return undefined
-    if (!savedLink.folderId) return t('links.personalTab')
-    return folders.find((f) => f.id === savedLink.folderId)?.name ?? t('links.personalTab')
-  }, [savedLink, folders, t])
+    if (!savedLink.linkFolderId) return t('links.personalTab')
+    return linkFolders.find((f) => f.id === savedLink.linkFolderId)?.name ?? t('links.personalTab')
+  }, [savedLink, linkFolders, t])
 
   if (!hovered) return null
 
@@ -367,9 +373,9 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
     if (saving) return
     setSaving(true)
     try {
-      let targetFolderId = selectedFolder
-      let folderLabel = targetFolderId
-        ? (folders.find((f) => f.id === targetFolderId)?.name ?? t('links.personalTab'))
+      let targetLinkFolderId = selectedFolder
+      let folderLabel = targetLinkFolderId
+        ? (linkFolders.find((f) => f.id === targetLinkFolderId)?.name ?? t('links.personalTab'))
         : t('links.personalTab')
 
       if (creatingFolder) {
@@ -378,8 +384,8 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
           setSaving(false)
           return
         }
-        const created = await createFolder.mutateAsync({ name: cleanName })
-        targetFolderId = created.id
+        const created = await createLinkFolder.mutateAsync(cleanName)
+        targetLinkFolderId = created.id
         folderLabel = created.name
       }
 
@@ -390,7 +396,8 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
         },
         { pageText: t('links.pageText') },
       )
-      await repo.createNote({ content: md, folderId: targetFolderId })
+      const createdNote = await repo.createNote({ content: md, folderId: null })
+      if (targetLinkFolderId) await repo.setNoteLinkFolder(createdNote.id, targetLinkFolderId)
       await invalidate()
       closeNow()
       toast(t('links.linkSavedTitle'), {
@@ -399,7 +406,9 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
           label: t('links.viewInLinks'),
           onClick: () =>
             navigate(
-              targetFolderId ? { kind: 'links', folder: targetFolderId } : { kind: 'links' },
+              targetLinkFolderId
+                ? { kind: 'links', folder: targetLinkFolderId }
+                : { kind: 'links' },
             ),
         },
       })
@@ -425,7 +434,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
     >
       {mode === 'card' ? (
         <>
-          {/* Top link info & actions (explicitly without the external-open arrow button) */}
+          {/* Top link info & 3 right Figma icons (Copy, Edit/SquarePen, Unlink) */}
           <div className="flex items-center gap-2.5 py-2 pr-1.5 pl-3">
             <BookmarkFavicon url={hovered.href} className="size-4" />
             <div className="min-w-0 flex-1">
@@ -445,7 +454,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                     aria-label={t('links.copyLink')}
                     className="flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
-                    {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+                    {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
                   </button>
                 </TooltipTrigger>
                 <TooltipContent>{t('links.copyLink')}</TooltipContent>
@@ -460,7 +469,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                         aria-label={t('links.editLink')}
                         className="flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       >
-                        <Pencil className="size-4" />
+                        <SquarePen className="size-4" />
                       </button>
                     </TooltipTrigger>
                     <TooltipContent>{t('links.editLink')}</TooltipContent>
@@ -473,7 +482,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                         aria-label={t('links.unlink')}
                         className="flex size-7 items-center justify-center rounded-[6px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       >
-                        <Unlink className="size-4" />
+                        <UnlinkIcon className="size-4" />
                       </button>
                     </TooltipTrigger>
                     <TooltipContent>{t('links.unlink')}</TooltipContent>
@@ -487,7 +496,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
           <div className="border-t border-border p-1">
             {savedLink ? (
               <div className="flex items-center gap-2.5 py-1.5 pr-1 pl-2">
-                <Check className="size-4 shrink-0 text-success" />
+                <CheckIcon className="size-4 shrink-0 text-success" />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-medium leading-[18px] text-foreground">
                     {t('links.alreadySaved')}
@@ -503,8 +512,8 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                   onClick={() => {
                     closeNow()
                     navigate(
-                      savedLink.folderId
-                        ? { kind: 'links', folder: savedLink.folderId }
+                      savedLink.linkFolderId
+                        ? { kind: 'links', folder: savedLink.linkFolderId }
                         : { kind: 'links' },
                     )
                   }}
@@ -519,7 +528,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                 onClick={openPicker}
                 className="flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent"
               >
-                <Link2 className="size-4 shrink-0 text-muted-foreground" />
+                <Link2Icon className="size-4 shrink-0 text-muted-foreground" />
                 <span>{t('links.saveToLinks')}</span>
               </button>
             )}
@@ -546,7 +555,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
               autoFocus
               value={editText}
               onChange={(e) => setEditText(e.target.value)}
-              className="h-9 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none focus:border-ring focus:ring-2 focus:ring-ring/25"
+              className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 text-foreground outline-none transition-colors focus:border-ring"
             />
           </div>
           <div className="flex flex-col gap-1.5">
@@ -561,7 +570,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
               value={editHref}
               onChange={(e) => setEditHref(e.target.value)}
               inputMode="url"
-              className="h-9 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 outline-none focus:border-ring focus:ring-2 focus:ring-ring/25"
+              className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 text-foreground outline-none transition-colors focus:border-ring"
             />
           </div>
           <div className="flex items-center justify-end gap-2 pt-1">
@@ -574,7 +583,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
           </div>
         </form>
       ) : (
-        /* Destination picker matching Figma 1470:124107 */
+        /* Destination picker matching Figma `1470:123807` (personal Link Folders) */
         <div>
           <div className="px-4 pt-3.5 pb-2">
             <p className="text-sm font-semibold leading-5 text-foreground">
@@ -599,13 +608,20 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                 selectedFolder === null && !creatingFolder && 'bg-accent',
               )}
             >
-              <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+              <FolderIcon
+                className={cn(
+                  'size-4 shrink-0',
+                  selectedFolder === null && !creatingFolder
+                    ? 'text-foreground'
+                    : 'text-muted-foreground',
+                )}
+              />
               <span className="min-w-0 flex-1 truncate">{t('links.personalTab')}</span>
               {selectedFolder === null && !creatingFolder ? (
-                <Check className="size-4 shrink-0 text-foreground" />
+                <CheckIcon className="size-4 shrink-0 text-foreground" />
               ) : null}
             </button>
-            {writableFolders.map(({ folder: f, depth }) => {
+            {linkFolders.map((f) => {
               const picked = selectedFolder === f.id && !creatingFolder
               return (
                 <button
@@ -615,15 +631,19 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                     setSelectedFolder(f.id)
                     setCreatingFolder(false)
                   }}
-                  style={{ paddingLeft: `${8 + depth * 12}px` }}
                   className={cn(
-                    'flex h-[34px] w-full items-center gap-2.5 rounded-sm pr-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent',
+                    'flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent',
                     picked && 'bg-accent',
                   )}
                 >
-                  <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <FolderIcon
+                    className={cn(
+                      'size-4 shrink-0',
+                      picked ? 'text-foreground' : 'text-muted-foreground',
+                    )}
+                  />
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                  {picked ? <Check className="size-4 shrink-0 text-foreground" /> : null}
+                  {picked ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
                 </button>
               )
             })}
@@ -645,7 +665,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                     }
                   }}
                   placeholder={t('links.folderNamePlaceholder')}
-                  className="h-10 w-full rounded-sm border border-ring bg-card px-3 text-sm leading-5 outline-none"
+                  className="h-10 w-full rounded-sm border border-ring bg-card px-3 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground"
                 />
               </div>
             ) : (
@@ -654,7 +674,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
                 onClick={() => setCreatingFolder(true)}
                 className="flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent"
               >
-                <Plus className="size-4 shrink-0 text-muted-foreground" />
+                <PlusIcon className="size-4 shrink-0 text-muted-foreground" />
                 <span>{t('links.newFolderEllipsis')}</span>
               </button>
             )}
@@ -681,6 +701,178 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
           </div>
         </div>
       )}
+    </div>,
+    document.body,
+  )
+}
+
+export interface SelectionLinkTarget {
+  from: number
+  to: number
+  href: string
+  rect: { left: number; top: number; bottom: number }
+}
+
+/**
+ * Floating popover to attach or edit a hyperlink on the currently selected text in `NoteEditor`,
+ * triggered from the selection BubbleMenu (`FormatBar`), right-click `EditorMenu`, or `Mod+Shift+K`.
+ */
+export function SelectionLinkPopover({
+  editor,
+  target,
+  onClose,
+}: {
+  editor: Editor
+  target: SelectionLinkTarget | null
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const reading = useUi((s) => s.fontMode === 'reading')
+  const [href, setHref] = useState('')
+  const cardRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!target) return
+    setHref(target.href)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    })
+  }, [target])
+
+  useEffect(() => {
+    if (!target) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+        editor.commands.focus()
+      }
+    }
+    const onPointerDown = (e: MouseEvent) => {
+      if (cardRef.current?.contains(e.target as Node)) return
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mousedown', onPointerDown)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mousedown', onPointerDown)
+    }
+  }, [target, onClose, editor])
+
+  if (!target) return null
+
+  const cardWidth = 320
+  const margin = 12
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+  const left = Math.max(margin, Math.min(target.rect.left, vw - cardWidth - margin))
+  const estimatedHeight = 132
+  const showAbove =
+    target.rect.bottom + estimatedHeight + 12 > vh && target.rect.top > estimatedHeight + 12
+  const top = showAbove
+    ? Math.max(margin, target.rect.top - estimatedHeight - 8)
+    : Math.min(vh - margin - 60, target.rect.bottom + 8)
+
+  const apply = () => {
+    const valid = coerceUrl(href)
+    if (!valid) {
+      toast.error(t('links.invalid'))
+      return
+    }
+    if (!editor.isDestroyed) {
+      editor
+        .chain()
+        .focus()
+        .setTextSelection({ from: target.from, to: target.to })
+        .setLink({ href: valid })
+        .run()
+    }
+    onClose()
+  }
+
+  const remove = () => {
+    if (!editor.isDestroyed) {
+      editor
+        .chain()
+        .focus()
+        .setTextSelection({ from: target.from, to: target.to })
+        .unsetLink()
+        .run()
+    }
+    onClose()
+  }
+
+  return createPortal(
+    <div
+      ref={cardRef}
+      role="dialog"
+      aria-label={target.href ? t('menu.editLink') : t('menu.link')}
+      style={{ position: 'fixed', left, top, width: cardWidth, zIndex: 55 }}
+      className={cn(
+        'overflow-hidden rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.98] duration-150',
+        !reading && "font-['Geist_Variable',var(--ui-font)] [font-feature-settings:normal]",
+      )}
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          apply()
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="selection-link-url"
+            className="text-xs font-medium leading-4 text-muted-foreground"
+          >
+            {t('links.urlLabel')}
+          </label>
+          <div className="flex h-10 items-center gap-2 rounded-sm border border-input bg-card px-3 transition-colors focus-within:border-ring">
+            <Link2Icon className="size-4 shrink-0 text-muted-foreground" />
+            <input
+              id="selection-link-url"
+              ref={inputRef}
+              value={href}
+              onChange={(e) => setHref(e.target.value)}
+              placeholder={t('links.urlPlaceholder')}
+              inputMode="url"
+              className="min-w-0 flex-1 bg-transparent text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {target.href ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={remove}
+              className="h-8 gap-1.5 rounded-sm px-2.5 text-[13px] font-medium text-muted-foreground hover:text-destructive"
+            >
+              <UnlinkIcon className="size-4" />
+              {t('links.unlink')}
+            </Button>
+          ) : null}
+          <div className="flex-1" />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              onClose()
+              editor.commands.focus()
+            }}
+          >
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" size="sm" disabled={!coerceUrl(href)}>
+            {t('links.applyLink')}
+          </Button>
+        </div>
+      </form>
     </div>,
     document.body,
   )

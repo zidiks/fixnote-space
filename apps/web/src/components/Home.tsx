@@ -1,4 +1,4 @@
-import { folderTree, type NoteFilter, type NoteType } from '@fixnote/core'
+import { folderTree, type NoteFilter, type NoteKindFilter } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import {
   Button,
@@ -93,12 +93,15 @@ function FilterMenu<T extends string>({
   value,
   options,
   onChange,
+  showCurrent = false,
 }: {
   label: string
   value: T
   /** `depth` indents an option under the one above it (folders inside folders). */
   options: { value: T; label: string; depth?: number }[]
   onChange: (v: T) => void
+  /** Show the selected option's label even when on the default first option. */
+  showCurrent?: boolean
 }) {
   const active = options[0]?.value !== value
   const current = options.find((o) => o.value === value)
@@ -114,7 +117,7 @@ function FilterMenu<T extends string>({
               : 'border-transparent text-muted-foreground hover:text-foreground',
           )}
         >
-          {active ? current?.label : label}
+          {active || showCurrent ? current?.label : label}
           <ChevronDown className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
@@ -159,7 +162,7 @@ export function Home() {
           replace: true,
         })
   const [folderId, setFolderId] = useState('')
-  const [type, setType] = useState<'' | NoteType>('')
+  const [kind, setKind] = useState<NoteKindFilter>('notes')
   const [period, setPeriod] = useState<Period>('any')
   const [since, setSince] = useState<number | undefined>(undefined)
 
@@ -167,12 +170,12 @@ export function Home() {
     () => ({
       scope: folderId ? 'all' : scope,
       ...(folderId ? { folderId } : {}),
-      ...(type ? { type } : {}),
+      kind,
       ...(since !== undefined ? { updatedSince: since } : {}),
     }),
-    [scope, folderId, type, since],
+    [scope, folderId, kind, since],
   )
-  const filtered = scope !== 'all' || folderId || type || period !== 'any'
+  const filtered = scope !== 'all' || folderId || kind !== 'notes' || period !== 'any'
   const noNotes = counts?.all === 0
 
   return (
@@ -243,12 +246,14 @@ export function Home() {
         />
         <FilterMenu
           label={t('home.filters.type')}
-          value={type}
-          onChange={setType}
+          value={kind}
+          onChange={setKind}
+          showCurrent
           options={[
-            { value: '', label: t('home.filters.allTypes') },
-            { value: 'text', label: t('home.filters.notes') },
-            { value: 'daily', label: t('home.filters.daily') },
+            { value: 'notes', label: t('home.filters.notes') },
+            { value: 'links', label: t('home.filters.links') },
+            { value: 'skills', label: t('home.filters.skills') },
+            { value: 'all', label: t('home.filters.allTypes') },
           ]}
         />
         <FilterMenu

@@ -1,27 +1,28 @@
 import { useTranslation } from '@fixnote/i18n'
 import { cn } from '@fixnote/ui'
 import { type Editor, useEditorState } from '@tiptap/react'
-import { Bold, Code, Italic, Strikethrough } from 'lucide-react'
+import { Bold, Code, Italic, Link2, Strikethrough } from 'lucide-react'
 import { combo } from './combo'
 
-const EMPTY_MARKS = { bold: false, italic: false, strike: false, code: false }
+const EMPTY_MARKS = { bold: false, italic: false, strike: false, code: false, link: false }
 
 /**
  * The formatting used most on selected text, next to "Ask AI" in the selection pill. The rest
  * (headings, lists, tasks) stays in the right-click menu.
  */
-export function FormatBar({ editor }: { editor: Editor }) {
+export function FormatBar({ editor, onLink }: { editor: Editor; onLink?: () => void }) {
   const { t } = useTranslation()
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => {
-      // Skip 4 mark checks on every keystroke while the selection bubble is hidden.
+      // Skip mark checks on every keystroke while the selection bubble is hidden.
       if (e.state.selection.empty) return EMPTY_MARKS
       return {
         bold: e.isActive('bold'),
         italic: e.isActive('italic'),
         strike: e.isActive('strike'),
         code: e.isActive('code'),
+        link: e.isActive('link'),
       }
     },
   })
@@ -55,6 +56,17 @@ export function FormatBar({ editor }: { editor: Editor }) {
       on: active.code,
       run: () => chain().toggleCode().run(),
     },
+    ...(onLink
+      ? [
+          {
+            icon: Link2,
+            label: active.link ? t('menu.editLink') : t('menu.link'),
+            hint: combo('K', { shift: true }),
+            on: active.link,
+            run: onLink,
+          },
+        ]
+      : []),
   ]
   return (
     <>

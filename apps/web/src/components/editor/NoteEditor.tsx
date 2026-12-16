@@ -39,6 +39,7 @@ import {
   Heading2,
   ImagePlus,
   Italic,
+  Link2,
   List,
   ListChecks,
   MessageSquarePlus,
@@ -120,7 +121,11 @@ import { CommentsLayer } from './CommentsPanel'
 import { CollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
 import { CommentsHighlight } from './comments-highlight'
-import { HyperlinkPopover } from './HyperlinkPopover'
+import {
+  HyperlinkPopover,
+  SelectionLinkPopover,
+  type SelectionLinkTarget,
+} from './HyperlinkPopover'
 import { ImageTextDialog } from './ImageTextDialog'
 import { LiveCarets } from './LiveCarets'
 import { LinkCards, retryLinkCards } from './link-cards'
@@ -180,6 +185,7 @@ function redactClipboard(fragment: Fragment): Fragment {
 function EditorMenu({
   editor,
   onAskAi,
+  onLink,
   onComment,
   onInsertImage,
   onInsertFile,
@@ -196,6 +202,7 @@ function EditorMenu({
   /** View only: the menu offers copying and selecting, nothing that changes the note. */
   readOnly: boolean
   onAskAi: () => void
+  onLink: () => void
   onComment: () => void
   onInsertImage: () => void
   onInsertFile: () => void
@@ -223,6 +230,7 @@ function EditorMenu({
       italic: e.isActive('italic'),
       strike: e.isActive('strike'),
       code: e.isActive('code'),
+      link: e.isActive('link'),
       h1: e.isActive('heading', { level: 1 }),
       h2: e.isActive('heading', { level: 2 }),
       bulletList: e.isActive('bulletList'),
@@ -317,6 +325,17 @@ function EditorMenu({
       run: () => chain().toggleCode().run(),
       active: state.code,
     },
+    ...(hasSelection
+      ? [
+          {
+            icon: Link2,
+            label: state.link ? t('menu.editLink') : t('menu.link'),
+            hint: combo('K', { shift: true }),
+            run: onLink,
+            active: state.link,
+          },
+        ]
+      : []),
     'sep',
     {
       icon: Heading1,
@@ -545,6 +564,8 @@ export function NoteEditor({
   const hoverCommentRef = useRef<(threadId: string | null) => void>(() => undefined)
   const startCommentRef = useRef<() => void>(() => undefined)
   const toggleCommentsRef = useRef<() => void>(() => undefined)
+  const startLinkRef = useRef<() => void>(() => undefined)
+  const [selectionLink, setSelectionLink] = useState<SelectionLinkTarget | null>(null)
   const platform = usePlatform()
   const loadPreview = useLoadPreview()
   const { attachments, audit, driver, repo } = useDb()
@@ -752,6 +773,10 @@ export function NoteEditor({
           },
           'Mod-Alt-m': () => {
             startCommentRef.current()
+            return true
+          },
+          'Mod-Shift-k': () => {
+            startLinkRef.current()
             return true
           },
         }),
@@ -1034,6 +1059,27 @@ export function NoteEditor({
   hoverCommentRef.current = comments.handleHoverThread
   startCommentRef.current = comments.startDraft
   toggleCommentsRef.current = comments.toggleOverview
+
+  const startLink = useCallback(() => {
+    const e = editorRef.current
+    if (!e || e.isDestroyed || readOnlyRef.current) return
+    const { from, to, empty } = e.state.selection
+    if (empty) return
+    const start = e.view.coordsAtPos(from)
+    const end = e.view.coordsAtPos(to)
+    const existingHref = String(e.getAttributes('link').href ?? '')
+    setSelectionLink({
+      from,
+      to,
+      href: existingHref,
+      rect: {
+        left: Math.min(start.left, end.left),
+        top: Math.min(start.top, end.top),
+        bottom: Math.max(start.bottom, end.bottom),
+      },
+    })
+  }, [])
+  startLinkRef.current = startLink
 
   useImperativeHandle(
     ref,
@@ -1379,6 +1425,7 @@ export function NoteEditor({
             editor={editor}
             readOnly={readOnly}
             onAskAi={() => ai.open('selection')}
+            onLink={() => setTimeout(startLink, 0)}
             onComment={() => setTimeout(comments.startDraft, 0)}
             onInsertImage={() => fileInput.current?.click()}
             onInsertFile={() => anyFileInput.current?.click()}
@@ -1477,11 +1524,19 @@ export function NoteEditor({
         <AiEditLayer
           editor={editor}
           ai={ai}
+          onLink={!readOnly ? startLink : undefined}
           onComment={!readOnly ? comments.startDraft : undefined}
-          hideBubble={Boolean(comments.draft || comments.activeThreadId)}
+          hideBubble={Boolean(comments.draft || comments.activeThreadId || selectionLink)}
         />
       ) : null}
       {editor ? <HyperlinkPopover editor={editor} readOnly={readOnly} /> : null}
+      {editor && !readOnly ? (
+        <SelectionLinkPopover
+          editor={editor}
+          target={selectionLink}
+          onClose={() => setSelectionLink(null)}
+        />
+      ) : null}
       <CommentsLayer
         overviewOpen={comments.overviewOpen}
         readOnly={readOnly}

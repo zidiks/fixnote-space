@@ -337,3 +337,137 @@ export function CheckSquareIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   )
 }
+
+// Links module & Hyperlink popover vectors from Fixnote Figma `1470:161577` (`I1470:161577;1470:124119`).
+export function CopyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M6.4286 5H13.5715C14.3605 5 15 5.6396 15 6.4286V13.5715C15 14.3605 14.3605 15 13.5715 15H6.4286C5.6396 15 5 14.3605 5 13.5715V6.4286C5 5.6396 5.6396 5 6.4286 5Z"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M2.4286 11C1.6429 11 1 10.3571 1 9.5715V2.42857C1 1.64286 1.6429 1 2.4286 1H9.5714C10.3571 1 11 1.64286 11 2.42857"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}
+
+export function UnlinkIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M5.9999 11.3346H4.6666C3.7825 11.3346 2.9347 10.9834 2.3096 10.3583C1.6844 9.7332 1.3333 8.8854 1.3333 8.0013C1.3333 7.1172 1.6844 6.2694 2.3096 5.6443C2.9347 5.0192 3.7825 4.668 4.6666 4.668"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M10 4.668H11.333C11.952 4.668 12.559 4.8404 13.086 5.1658C13.612 5.4912 14.038 5.9569 14.315 6.5106C14.592 7.0643 14.709 7.6841 14.653 8.3007C14.598 8.9172 14.371 9.5061 14 10.0013"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M5.3333 8H7.9999"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M1.3333 1.33203L14.667 14.6654"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}
+
+export function ArrowUpRightIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path d="M5 5H11V11" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+      <path d="M5 11L11 5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+    </svg>
+  )
+}
+
+export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path d="M4 6L8 10L12 6" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+    </svg>
+  )
+}
+
+export function CheckIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M3.5 8.5L6.5 11.5L13 4.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}
+
+export function PlusIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path d="M8 3.5V12.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+      <path d="M3.5 8H12.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+    </svg>
+  )
+}
+
+export function CloseIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path d="M4 4L12 12" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+      <path d="M12 4L4 12" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+    </svg>
+  )
+}
+
+export function GlobeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <circle cx="8" cy="8" r="6.5" stroke="currentColor" />
+      <path d="M1.5 8H14.5" stroke="currentColor" />
+      <path
+        d="M8 1.5C9.75 3.3 10.75 5.6 10.75 8C10.75 10.4 9.75 12.7 8 14.5C6.25 12.7 5.25 10.4 5.25 8C5.25 5.6 6.25 3.3 8 1.5Z"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}
+
+export function TrashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path d="M2.5 4H13.5" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+      <path
+        d="M12.5 4V13C12.5 13.5523 12.0523 14 11.5 14H4.5C3.94772 14 3.5 13.5523 3.5 13V4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M5.5 4V2.5C5.5 2.22386 5.72386 2 6 2H10C10.2761 2 10.5 2.22386 10.5 2.5V4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path d="M6.5 7V11" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+      <path d="M9.5 7V11" strokeLinecap="round" strokeLinejoin="round" stroke="currentColor" />
+    </svg>
+  )
+}

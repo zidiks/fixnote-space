@@ -213,6 +213,7 @@ export const LINK_SQL = `(
 export interface SavedLink {
   id: string
   folderId: string | null
+  linkFolderId: string | null
 }
 
 /** A note that already holds this page (same `normalizeUrl`), if any. */
@@ -220,15 +221,25 @@ export async function findLinkNote(db: SqlDriver, url: string): Promise<SavedLin
   const want = normalizeUrl(url)
   const host = linkHost(url)
   if (!host) return null
-  const rows = await db.query<{ id: string; folder_id: string | null; head: string }>(
-    `SELECT n.id, n.folder_id, substr(n.content, 1, 2000) AS head FROM notes n
+  const rows = await db.query<{
+    id: string
+    folder_id: string | null
+    link_folder_id: string | null
+    head: string
+  }>(
+    `SELECT n.id, n.folder_id,
+            (SELECT lfi.link_folder_id FROM link_folder_items lfi WHERE lfi.note_id = n.id) AS link_folder_id,
+            substr(n.content, 1, 2000) AS head
+       FROM notes n
       WHERE n.deleted_at IS NULL AND ${LINK_SQL} AND instr(lower(substr(n.content, 1, 2000)), ?) > 0
       ORDER BY n.updated_at DESC LIMIT 50`,
     [host],
   )
   for (const r of rows) {
     const found = linkUrlOf(r.head)
-    if (found && normalizeUrl(found) === want) return { id: r.id, folderId: r.folder_id }
+    if (found && normalizeUrl(found) === want) {
+      return { id: r.id, folderId: r.folder_id, linkFolderId: r.link_folder_id ?? null }
+    }
   }
   return null
 }

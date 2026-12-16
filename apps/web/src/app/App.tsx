@@ -144,7 +144,7 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
   )
   const whole = (node: React.ReactNode) => (
     <main className="relative flex min-w-0 flex-1 flex-col bg-background [contain:layout_style]">
-      <div className="min-h-0 flex-1 overflow-y-auto">{node}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">{node}</div>
     </main>
   )
   if (narrow) {
