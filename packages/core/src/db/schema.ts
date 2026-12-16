@@ -359,6 +359,16 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX link_folder_items_folder ON link_folder_items(link_folder_id);
   `,
+  // 25: Many-to-many sidebar folder attachments for skills and links (in addition to primary notes.folder_id).
+  `
+  CREATE TABLE note_folders (
+    note_id    TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    folder_id  TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (note_id, folder_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX note_folders_folder ON note_folders(folder_id);
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

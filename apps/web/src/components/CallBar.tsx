@@ -46,8 +46,39 @@ export function CallBar() {
   const me = useCall((s) => s.me)
   const them = useCall((s) => s.them)
   const left = useCall((s) => s.left)
+  const theme = useUi((s) => s.theme)
   const [now, setNow] = useState(Date.now())
   const [confirm, setConfirm] = useState(false)
+
+  // Mirror recording state to the floating always-on-top call pill when Fixnote is minimized/hidden.
+  useEffect(() => {
+    const pill = platform.callPill
+    if (!pill) return
+    void pill
+      .update({
+        active: status !== 'idle',
+        startedAt: startedAt || Date.now(),
+        status,
+        theme,
+      })
+      .catch(() => undefined)
+  }, [platform.callPill, status, startedAt, theme])
+
+  useEffect(() => {
+    const pill = platform.callPill
+    if (!pill) return
+    let unlisten: (() => void) | undefined
+    void pill
+      .onStop(() => {
+        if (useCall.getState().status === 'recording') void stopCall()
+      })
+      .then((fn) => {
+        unlisten = fn
+      })
+    return () => {
+      unlisten?.()
+    }
+  }, [platform.callPill])
 
   useEffect(() => {
     setCallDeps({

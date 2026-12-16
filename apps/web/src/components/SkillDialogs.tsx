@@ -26,10 +26,6 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Input,
   Popover,
   PopoverContent,
@@ -79,6 +75,7 @@ import {
   useSkillUsage,
 } from '../lib/queries'
 import { formatRelative } from '../lib/time'
+import { SharedFolder } from './SidebarIcons'
 
 /** Exports a Skill note as a standard `SKILL.md` file. */
 export async function exportSkillMarkdown(note: { content: string; skill?: SkillMeta }) {
@@ -153,19 +150,23 @@ export function NewSkillDialog({
   open,
   defaultFolderId = null,
   onClose,
+  onCreated,
 }: {
   open: boolean
   defaultFolderId?: string | null
   onClose: () => void
+  onCreated?: (noteId: string) => void
 }) {
   const { t } = useTranslation()
   const { repo, driver } = useDb()
   const invalidate = useInvalidateNotes()
   const navigate = useUi((s) => s.navigate)
+  const reading = useUi((s) => s.fontMode === 'reading')
   const folders = useFolders().data ?? []
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [folderId, setFolderId] = useState<string>(defaultFolderId ?? '')
+  const [folderIds, setFolderIds] = useState<string[]>(defaultFolderId ? [defaultFolderId] : [])
+  const [scopeOpen, setScopeOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -173,7 +174,8 @@ export function NewSkillDialog({
     if (!open) return
     setName('')
     setDescription('')
-    setFolderId(defaultFolderId ?? '')
+    setFolderIds(defaultFolderId ? [defaultFolderId] : [])
+    setScopeOpen(false)
     requestAnimationFrame(() => inputRef.current?.focus())
   }, [open, defaultFolderId])
 
@@ -181,7 +183,23 @@ export function NewSkillDialog({
     () => folderTree(folders.filter((f) => f.access !== 'view' && f.access !== 'edit')),
     [folders],
   )
-  const selectedFolder = folders.find((f) => f.id === folderId) ?? null
+  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders])
+  const selectedFolders = useMemo(
+    () => folderIds.map((id) => folderById.get(id)).filter((f): f is FolderType => Boolean(f)),
+    [folderIds, folderById],
+  )
+  const selectedSet = useMemo(() => new Set(folderIds), [folderIds])
+
+  const toggleFolder = (id: string) => {
+    setFolderIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const scopeTriggerLabel = useMemo(() => {
+    const first = selectedFolders[0]
+    if (!first) return t('skills.scopeGlobal')
+    if (selectedFolders.length === 1) return first.name
+    return `${first.name} +${selectedFolders.length - 1}`
+  }, [selectedFolders, t])
 
   const submit = async () => {
     const cleanName = name.trim()
@@ -189,21 +207,25 @@ export function NewSkillDialog({
     setBusy(true)
     try {
       const slug = slugifySkill(cleanName)
-      const targetFolder = folderId || null
+      const targetFolder = folderIds[0] ?? null
       const meta: SkillMeta = {
         name: cleanName,
         slug,
         description: description.trim(),
         version: 1,
-        scope: targetFolder ? 'folder' : 'global',
+        scope: folderIds.length > 0 ? 'folder' : 'global',
         status: 'active',
       }
       const content = formatSkillMarkdown(meta, `# ${cleanName}\n\n`)
       const created = await repo.createNote({ content, folderId: targetFolder })
+      if (folderIds.length > 0) {
+        await repo.setNoteFolders(created.id, folderIds)
+      }
       await new SkillStore(driver).recordRevision(created.id, 1, content, 'Initial version')
       await invalidate()
       onClose()
-      navigate({ kind: 'note', id: created.id })
+      if (onCreated) onCreated(created.id)
+      else navigate({ kind: 'note', id: created.id })
     } catch (err) {
       toast.error(errorMessage(err))
     } finally {
@@ -213,81 +235,178 @@ export function NewSkillDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
-      <DialogContent className="max-w-md p-5" data-back-layer>
-        <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-          <Blocks className="size-4 text-brand" />
-          {t('skills.newSkill')}
-        </DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-muted-foreground">
-          {t('skills.newSkillHint')}
-        </DialogDescription>
+      <DialogContent
+        className={cn(
+          'max-w-[480px] gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-float',
+          !reading && "font-['Geist_Variable',var(--ui-font)] [font-feature-settings:normal]",
+        )}
+        data-back-layer
+      >
+        <div className="px-6 pt-6 pb-4">
+          <DialogTitle className="text-lg font-semibold leading-6 text-foreground">
+            {t('skills.newSkill')}
+          </DialogTitle>
+          <DialogDescription className="mt-1 text-sm leading-5 text-muted-foreground">
+            {t('skills.newSkillDialogHint')}
+          </DialogDescription>
+        </div>
+
         <form
-          className="mt-4 space-y-3"
           onSubmit={(e) => {
             e.preventDefault()
             void submit()
           }}
         >
-          <Input
-            ref={inputRef}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t('skills.namePlaceholder')}
-            aria-label={t('skills.namePlaceholder')}
-          />
-          <Input
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={t('skills.descriptionPlaceholder')}
-            aria-label={t('skills.descriptionPlaceholder')}
-          />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={t('note.moveTo')}
-                className="flex h-9 w-full items-center gap-2 rounded-md border bg-background px-3 text-left text-sm transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          <div className="space-y-4 px-6 pb-5">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="new-skill-name"
+                className="block text-xs font-medium leading-4 text-muted-foreground"
               >
-                {selectedFolder ? (
-                  <Folder className="size-4 shrink-0 text-muted-foreground" />
-                ) : (
-                  <Globe className="size-4 shrink-0 text-muted-foreground" />
-                )}
-                <span className="min-w-0 flex-1 truncate">
-                  {selectedFolder ? selectedFolder.name : t('skills.scopeGlobal')}
-                </span>
-                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              className="max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto"
-            >
-              <DropdownMenuItem onSelect={() => setFolderId('')}>
-                <Globe />
-                <span className="flex-1">{t('skills.scopeGlobal')}</span>
-                <Check className={cn(folderId !== '' && 'invisible')} />
-              </DropdownMenuItem>
-              {writableFolders.map(({ folder: f, depth }) => (
-                <DropdownMenuItem
-                  key={f.id}
-                  onSelect={() => setFolderId(f.id)}
-                  style={{ paddingInlineStart: `${0.5 + depth}rem` }}
+                {t('links.titleLabel')}
+              </label>
+              <input
+                id="new-skill-name"
+                ref={inputRef}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t('skills.namePlaceholder')}
+                className="h-10 w-full rounded-sm border border-input bg-card px-3 text-sm leading-5 text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="new-skill-desc"
+                className="block text-xs font-medium leading-4 text-muted-foreground"
+              >
+                {t('skills.newSkillDescLabel')}
+              </label>
+              <textarea
+                id="new-skill-desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={3}
+                placeholder={t('skills.descriptionPlaceholder')}
+                className="min-h-[78px] w-full resize-none rounded-sm border border-input bg-card px-3 py-2.5 text-sm leading-5 text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring"
+              />
+              <p className="text-xs leading-4 text-muted-foreground">
+                {t('skills.newSkillDescHint')}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium leading-4 text-muted-foreground">
+                {t('skills.scopeLabel')}
+              </span>
+              <Popover open={scopeOpen} onOpenChange={setScopeOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={t('skills.scopeLabel')}
+                    title={
+                      selectedFolders.length > 0
+                        ? selectedFolders.map((f) => f.name).join(', ')
+                        : t('skills.scopeGlobal')
+                    }
+                    className="flex h-10 w-full items-center gap-2 rounded-sm border border-input bg-card px-3 text-left text-sm leading-5 text-foreground transition-colors hover:bg-accent/50 focus-visible:border-ring focus-visible:outline-none"
+                  >
+                    {selectedFolders.length > 0 ? (
+                      <Folder className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <Globe className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate">{scopeTriggerLabel}</span>
+                    <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  sideOffset={4}
+                  className="w-[var(--radix-popover-trigger-width)] rounded-xl border border-border bg-popover p-1 shadow-float"
                 >
-                  <Folder />
-                  <span className="flex-1 truncate">{f.name}</span>
-                  <Check className={cn(folderId !== f.id && 'invisible')} />
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
-              {t('window.close')}
-            </Button>
-            <Button type="submit" loading={busy} disabled={!name.trim()}>
-              {t('skills.create')}
-            </Button>
+                  <div className="max-h-60 overflow-y-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFolderIds([])
+                        setScopeOpen(false)
+                      }}
+                      className={cn(
+                        'flex h-9 w-full items-center gap-2 rounded-sm px-2.5 text-left text-sm leading-5 text-foreground transition-colors hover:bg-accent',
+                        folderIds.length === 0 && 'bg-accent/60 font-medium',
+                      )}
+                    >
+                      <Globe className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{t('skills.scopeGlobal')}</span>
+                      <Check
+                        className={cn(
+                          'size-4 shrink-0 text-foreground',
+                          folderIds.length !== 0 && 'invisible',
+                        )}
+                      />
+                    </button>
+                    {writableFolders.map(({ folder: f, depth }) => {
+                      const selected = selectedSet.has(f.id)
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => toggleFolder(f.id)}
+                          style={{ paddingInlineStart: `${10 + depth * 14}px` }}
+                          className={cn(
+                            'flex h-9 w-full items-center gap-2 rounded-sm pr-2.5 text-left text-sm leading-5 text-foreground transition-colors hover:bg-accent',
+                            selected && 'bg-accent/60 font-medium',
+                          )}
+                        >
+                          <Folder className="size-4 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                          {f.shared ? (
+                            <SharedFolder className="size-3.5 shrink-0 text-muted-foreground" />
+                          ) : null}
+                          <Check
+                            className={cn(
+                              'size-4 shrink-0 text-foreground',
+                              !selected && 'invisible',
+                            )}
+                          />
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="mt-1 border-t border-border px-2.5 py-1.5 text-[11px] leading-4 text-muted-foreground">
+                    {t('links.multiSelectHint')}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
+
+          <div className="flex h-14 items-center justify-between gap-3 border-t border-border px-6">
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
+              {t('skills.newSkillNextHint')}
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onClose}
+                disabled={busy}
+                className="h-8 rounded-sm px-3 text-[13px] font-medium"
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                loading={busy}
+                disabled={!name.trim()}
+                className="h-8 rounded-sm px-3.5 text-[13px] font-medium"
+              >
+                {t('skills.createSkill')}
+              </Button>
+            </div>
           </div>
         </form>
       </DialogContent>

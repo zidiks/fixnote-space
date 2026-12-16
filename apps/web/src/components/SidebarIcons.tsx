@@ -471,3 +471,23 @@ export function TrashIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   )
 }
+
+// Skills module icon from Figma `1519:102914` (`Skills / Skill icon`).
+export function SkillIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M6.5 15V9.5M6.5 15H2.375C2.0103 15 1.6606 14.8551 1.40273 14.5972C1.14487 14.3394 1 13.9897 1 13.6249V9.5M6.5 15H10.625C10.9897 15 11.3394 14.8551 11.5973 14.5972C11.8551 14.3394 12 13.9897 12 13.6249V10.1875C12 10.0051 11.9276 9.8303 11.7986 9.7014C11.6697 9.5724 11.4949 9.5 11.3125 9.5H6.5M6.5 9.5V4.6875C6.5 4.5052 6.4276 4.3303 6.2986 4.2014C6.1697 4.0724 5.9948 4 5.8125 4H2.375C2.0103 4 1.6606 4.1449 1.40273 4.4027C1.14487 4.6606 1 5.0103 1 5.375V9.5M6.5 9.5H1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+      <path
+        d="M9.75 1H14.25C14.6642 1 15 1.33578 15 1.74999V6.25C15 6.6642 14.6642 7 14.25 7H9.75C9.3358 7 9 6.6642 9 6.25V1.74999C9 1.33578 9.3358 1 9.75 1Z"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}

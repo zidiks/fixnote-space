@@ -67,6 +67,8 @@ export interface SkillManifest {
   version: number
   scope: SkillScope
   folderId: string | null
+  /** All attached sidebar folder IDs (many-to-many). */
+  folderIds?: string[]
   noteId: string
   files: SkillFileManifest[]
 }
@@ -453,6 +455,16 @@ export class SkillStore {
     const folders = await this.db.query<{ id: string; parent_id: string | null }>(
       'SELECT id, parent_id FROM folders WHERE deleted_at IS NULL',
     )
+    const linkRows = await this.db.query<{ note_id: string; folder_id: string }>(
+      `SELECT nf.note_id, nf.folder_id FROM note_folders nf
+         JOIN folders f ON f.id = nf.folder_id AND f.deleted_at IS NULL`,
+    )
+    const extraByNote = new Map<string, string[]>()
+    for (const lr of linkRows) {
+      const list = extraByNote.get(lr.note_id) ?? []
+      list.push(lr.folder_id)
+      extraByNote.set(lr.note_id, list)
+    }
     const allowedFolders = opts.scope
       ? scopeFolderIds(
           opts.scope,
@@ -481,9 +493,8 @@ export class SkillStore {
       }
     }
 
-    const priorityOf = (folderId: string | null): number | null => {
+    const priorityOfOne = (folderId: string): number | null => {
       if (!opts.projectFolderId || !projectSubtree) return 0
-      if (folderId === null) return 1000
       if (folderId === opts.projectFolderId) return 0
       if (projectSubtree.has(folderId)) return 1
       const anc = ancestorDepth.get(folderId)
@@ -491,20 +502,41 @@ export class SkillStore {
       return null
     }
 
-    const candidates: { row: (typeof rows)[number]; parsed: ParsedSkill; priority: number }[] = []
+    const priorityOf = (folderIds: string[]): number | null => {
+      if (!opts.projectFolderId || !projectSubtree) return 0
+      if (folderIds.length === 0) return 1000
+      let best: number | null = null
+      for (const fid of folderIds) {
+        const p = priorityOfOne(fid)
+        if (p !== null && (best === null || p < best)) best = p
+      }
+      return best
+    }
+
+    const candidates: {
+      row: (typeof rows)[number]
+      folderIds: string[]
+      parsed: ParsedSkill
+      priority: number
+    }[] = []
 
     for (const row of rows) {
+      const folderIds: string[] = []
+      if (row.folder_id) folderIds.push(row.folder_id)
+      for (const fid of extraByNote.get(row.id) ?? []) {
+        if (!folderIds.includes(fid)) folderIds.push(fid)
+      }
       if (allowedFolders && allowedNotes) {
-        const inFolder = row.folder_id !== null && allowedFolders.has(row.folder_id)
+        const inFolder = folderIds.some((fid) => allowedFolders.has(fid))
         if (!inFolder && !allowedNotes.has(row.id)) continue
       }
       const parsed = parseSkill(row.content)
       if (!parsed) continue
       // Draft skills stay private in Fixnote and are never exposed to external MCP agents.
       if (parsed.meta.status === 'draft') continue
-      const priority = priorityOf(row.folder_id)
+      const priority = priorityOf(folderIds)
       if (priority === null) continue
-      candidates.push({ row, parsed, priority })
+      candidates.push({ row, folderIds, parsed, priority })
     }
 
     // Stable sort: more specific scope wins on slug collisions, preserving edited_at DESC within a layer.
@@ -513,9 +545,9 @@ export class SkillStore {
     const out: SkillManifest[] = []
     const seenSlugs = new Set<string>()
 
-    for (const { row, parsed } of candidates) {
-      // Folder placement is the source of truth for scope: no folder = personal/global, in a folder = folder.
-      const effectiveScope: SkillScope = row.folder_id ? 'folder' : 'global'
+    for (const { row, folderIds, parsed } of candidates) {
+      // Folder placement is the source of truth for scope: no folders = personal/global, attached folders = folder.
+      const effectiveScope: SkillScope = folderIds.length > 0 ? 'folder' : 'global'
       if (seenSlugs.has(parsed.meta.slug)) continue
       seenSlugs.add(parsed.meta.slug)
 
@@ -528,7 +560,8 @@ export class SkillStore {
         description: parsed.meta.description,
         version: parsed.meta.version,
         scope: effectiveScope,
-        folderId: row.folder_id,
+        folderId: row.folder_id ?? folderIds[0] ?? null,
+        folderIds,
         noteId: row.id,
         files: [
           {

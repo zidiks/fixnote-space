@@ -13,6 +13,8 @@ export interface SectionOwnershipCounts {
 export interface NoteSummary {
   id: string
   folderId: string | null
+  /** All attached sidebar folder IDs (includes primary `folderId` plus extra many-to-many links). */
+  folderIds?: string[]
   type: NoteType
   /** Local date `YYYY-MM-DD` for daily notes. */
   dailyDate: string | null
@@ -111,6 +113,12 @@ export interface LinkFolder {
   name: string
   sort: number
   linkCount: number
+}
+
+/** A sidebar folder attachment for a skill or link (many-to-many `note_folders`). */
+export interface NoteFolderLink {
+  folderId: string
+  createdAt: number
 }
 
 export interface Counts {

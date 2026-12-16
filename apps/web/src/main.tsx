@@ -22,6 +22,7 @@ const shared = parseShareLocation(location.search, location.hash)
 // Back from paying in the desktop app (?billing=…&to=app), or from ListoPays' static return pages
 // (?billing=…&via=card, the same for everyone): a page that sends to the app, not the app.
 const params = new URLSearchParams(location.search)
+const callPill = params.get('call-pill') === '1'
 const card = params.get('via') === 'card'
 const billing = params.get('to') === 'app' || card ? params.get('billing') : null
 // `?dev-backend`: the fake card payment page (lib/account/dev-plan.ts).
@@ -30,7 +31,9 @@ const devCard =
 // An AI app asks to read the notes (Supabase Auth's OAuth consent step, docs/remote-mcp.md): a page
 // that asks the Fixnote app (fixnote://connect) or signs in for this tab only; not the app.
 const consent = location.pathname === '/oauth/consent' ? params.get('authorization_id') || '' : null
-const page = shared ? (
+const page = callPill ? (
+  await import('./components/CallPillWindow').then(({ CallPillWindow }) => <CallPillWindow />)
+) : shared ? (
   await import('./components/SharePage').then(({ SharePage }) => (
     <SharePage id={shared.id} linkKey={shared.key} />
   ))

@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Mic, Square, WifiOff } from 'lucide-react'
+import { Mic, Power, Square, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { FONT_MODES, type FontMode, type Theme, useUi } from '../../app/store'
@@ -48,6 +48,7 @@ export function GeneralSection() {
   const [lang, setLang] = useState<Language>(currentLanguage())
   return (
     <div className="space-y-5">
+      {platform.autostart ? <AutostartSetting /> : null}
       {platform.kind === 'desktop' ? <OfflineModeSetting /> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-x-3 gap-y-5 border-y py-5">
         <label htmlFor="settings-language" className="text-sm text-muted-foreground">
@@ -292,6 +293,65 @@ function MicrophoneRow() {
         )}
       </div>
     </>
+  )
+}
+
+export function AutostartSetting() {
+  const { t } = useTranslation()
+  const platform = usePlatform()
+  const qc = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const enabled =
+    useQuery({
+      queryKey: ['autostart'],
+      queryFn: () => platform.autostart?.isEnabled() ?? Promise.resolve(false),
+      enabled: Boolean(platform.autostart),
+    }).data ?? false
+
+  const toggle = async (next: boolean) => {
+    if (!platform.autostart || busy) return
+    setBusy(true)
+    qc.setQueryData(['autostart'], next)
+    try {
+      await platform.autostart.setEnabled(next)
+    } catch (err) {
+      qc.setQueryData(['autostart'], !next)
+      const msg = err instanceof Error ? err.message : String(err)
+      toast.error(msg === 'not-installed' ? t('mcp.not-installed') : msg)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <label className="flex w-full cursor-pointer items-start gap-3 rounded-lg border bg-card px-3.5 py-3 transition-colors hover:bg-accent/50">
+      <Power className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <span id="autostart-label" className="block text-sm font-semibold">
+          {t('settings.autostart')}
+        </span>
+        <span id="autostart-description" className="mt-0.5 block text-xs text-muted-foreground">
+          {t('settings.autostartBody')}
+        </span>
+      </span>
+      <span className="shrink-0">
+        <input
+          className="peer sr-only"
+          type="checkbox"
+          role="switch"
+          disabled={busy}
+          aria-checked={enabled}
+          aria-labelledby="autostart-label"
+          aria-describedby="autostart-description"
+          checked={enabled}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
+        <span
+          aria-hidden="true"
+          className="relative block h-5 w-9 rounded-full border bg-muted transition-colors after:absolute after:inset-y-0 after:left-0.5 after:m-auto after:size-3.5 after:rounded-full after:bg-foreground after:transition-transform peer-checked:border-brand peer-checked:bg-brand/25 peer-checked:after:translate-x-4 peer-checked:after:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background"
+        />
+      </span>
+    </label>
   )
 }
 

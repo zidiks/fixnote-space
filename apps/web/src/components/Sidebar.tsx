@@ -2,7 +2,7 @@ import { useTranslation } from '@fixnote/i18n'
 import { appInfo } from '@fixnote/platform-tauri'
 import { Button, cn, Kbd, Logo, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
 import { useQuery } from '@tanstack/react-query'
-import { Blocks, CloudAlert, CloudOff, HardDrive, LayoutDashboard, RefreshCw } from 'lucide-react'
+import { CloudAlert, CloudOff, HardDrive, LayoutDashboard, RefreshCw } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   Search,
   Settings,
+  SkillIcon,
   SquarePen,
   WandSparkles,
 } from './SidebarIcons'
@@ -87,12 +88,15 @@ export function Sidebar({
   const layout = useLayout()
   // The list on screen, or (notes layout) the one beside the open note.
   const list = useListRoute()
-  const whole = route.kind === 'overview' || route.kind === 'tidy' || route.kind === 'links'
+  const whole =
+    route.kind === 'overview' ||
+    route.kind === 'tidy' ||
+    route.kind === 'links' ||
+    route.kind === 'skills'
   const homeActive = layout === 'notes' ? list?.kind === 'home' && !whole : route.kind === 'home'
   const todayActive = layout === 'notes' && list?.kind === 'today' && !whole
   const linksActive = route.kind === 'links'
-  const skillsActive =
-    layout === 'notes' ? list?.kind === 'skills' && !whole : route.kind === 'skills'
+  const skillsActive = route.kind === 'skills'
   const overviewActive = layout === 'notes' && route.kind === 'overview'
   const tidyActive = route.kind === 'tidy'
   const activeNav = homeActive
@@ -230,7 +234,7 @@ export function Sidebar({
             onClick={() => navigate({ kind: 'links' })}
           />
           <NavItem
-            icon={Blocks}
+            icon={SkillIcon}
             label={t('skills.nav')}
             count={pendingSkills > 0 ? pendingSkills : counts?.skills}
             active={skillsActive}

@@ -89,7 +89,9 @@ export async function syncLinkedProjectsForFolder(
 
     const catalog = await store.listCatalog({ projectFolderId: targetId })
     // Folder + inherited parent folder skills (already prioritized & deduplicated by slug).
-    const folderSkills = catalog.filter((s) => s.folderId !== null)
+    const folderSkills = catalog.filter(
+      (s) => s.folderId !== null || (s.folderIds?.length ?? 0) > 0,
+    )
     const files: ProjectSkillFile[] = []
     for (const s of folderSkills) {
       const res = await store.readResource(s.uri, { projectFolderId: targetId })

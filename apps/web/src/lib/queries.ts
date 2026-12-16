@@ -373,6 +373,26 @@ export function useMoveNote() {
   })
 }
 
+/** Sidebar folder attachments (many-to-many) for a skill or link, including connection dates. */
+export function useNoteFolders(noteId: string | null) {
+  const repo = useRepo()
+  return useQuery({
+    queryKey: [...keys.notes, 'note-folders', noteId],
+    queryFn: () => repo.listNoteFolders(noteId as string),
+    enabled: Boolean(noteId),
+  })
+}
+
+export function useSetNoteFolders() {
+  const repo = useRepo()
+  const invalidate = useInvalidateNotes()
+  return useMutation({
+    mutationFn: ({ noteId, folderIds }: { noteId: string; folderIds: string[] }) =>
+      repo.setNoteFolders(noteId, folderIds),
+    onSuccess: invalidate,
+  })
+}
+
 export function useSetPinned() {
   const repo = useRepo()
   const invalidate = useInvalidateNotes()

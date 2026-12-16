@@ -159,6 +159,29 @@ describe('link notes', () => {
     expect((await repo.listLinkFolders()).map((f) => f.id)).toEqual([lf2.id])
     expect((await repo.listFolders()).map((f) => f.id)).toEqual([sidebarFolder.id])
   })
+
+  it('attaches a link to multiple sidebar folders at once', async () => {
+    const f1 = await repo.createFolder('FixNote')
+    const f2 = await repo.createFolder('Design')
+    const link = await repo.createNote({ content: '# Figma\n\nhttps://figma.com\n' })
+    await repo.setNoteFolders(link.id, [f1.id, f2.id])
+
+    const inF1 = await repo.listNotes({ filter: { folderId: f1.id } })
+    const inF2 = await repo.listNotes({ filter: { folderId: f2.id } })
+    expect(inF1.items.map((n) => n.id)).toEqual([link.id])
+    expect(inF2.items.map((n) => n.id)).toEqual([link.id])
+    expect(inF1.items[0]?.folderIds).toEqual([f1.id, f2.id])
+
+    const links = await repo.listNoteFolders(link.id)
+    expect(links.map((l) => l.folderId).sort()).toEqual([f1.id, f2.id].sort())
+
+    // Detaching f1 promotes f2 to primary folder_id without losing the link.
+    await repo.setNoteFolders(link.id, [f2.id])
+    expect((await repo.listNotes({ filter: { folderId: f1.id } })).items).toHaveLength(0)
+    expect((await repo.listNotes({ filter: { folderId: f2.id } })).items.map((n) => n.id)).toEqual([
+      link.id,
+    ])
+  })
 })
 
 const folder = (id: string, name: string, parentId: string | null = null): Folder => ({

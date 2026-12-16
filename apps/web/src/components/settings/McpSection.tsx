@@ -11,6 +11,7 @@ import { kvStore } from '../../lib/kv'
 import { usePlatform } from '../../lib/platform'
 import { remoteAccessChanged } from '../../lib/remote-mcp/bridge'
 import { formatCompactTokens, MCP_SAVINGS_QUERY_KEY } from '../McpSavingsModal'
+import { AutostartSetting } from './GeneralSection'
 import { McpApp, McpApps, McpIllustration } from './McpApps'
 import { McpScopePicker } from './McpScopePicker'
 import { RemoteMcpCard } from './RemoteMcpCard'
@@ -205,6 +206,7 @@ export function McpSection() {
             </McpApp>
           </McpApps>
         )}
+        {platform.autostart ? <AutostartSetting /> : null}
       </section>
       <RemoteMcpCard accessOff={access === 'off'} />
       {savings?.showInSettings ? (

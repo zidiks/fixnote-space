@@ -72,6 +72,7 @@ import {
   Link2 as Link2Icon,
   PlusIcon,
   Search as SearchIcon,
+  SharedFolder,
   SquarePen,
   TrashIcon,
 } from './SidebarIcons'
@@ -439,15 +440,16 @@ export function LinksView({ route }: { route: LinksRoute }) {
       const linkFolderName = item.linkFolderId
         ? (linkFolderById.get(item.linkFolderId)?.name ?? '')
         : t('links.personalTab')
-      const sidebarFolderName = item.folderId
-        ? (sidebarFolderById.get(item.folderId)?.name ?? '')
-        : ''
+      const sidebarFolderNames = (item.folderIds ?? (item.folderId ? [item.folderId] : []))
+        .map((id) => sidebarFolderById.get(id)?.name ?? '')
+        .filter(Boolean)
+        .join(' ')
       if (
         item.title.toLocaleLowerCase().includes(qLower) ||
         item.excerpt.toLocaleLowerCase().includes(qLower) ||
         (item.url ?? '').toLocaleLowerCase().includes(qLower) ||
         linkFolderName.toLocaleLowerCase().includes(qLower) ||
-        sidebarFolderName.toLocaleLowerCase().includes(qLower)
+        sidebarFolderNames.toLocaleLowerCase().includes(qLower)
       ) {
         byId.set(item.id, item)
       }
@@ -984,16 +986,17 @@ export function LinksView({ route }: { route: LinksRoute }) {
                 const linkFolderName = note.linkFolderId
                   ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
                   : t('links.personalTab')
-                const sidebarFolderName = note.folderId
-                  ? sidebarFolderById.get(note.folderId)?.name
-                  : undefined
+                const attachedIds = note.folderIds ?? (note.folderId ? [note.folderId] : [])
+                const sidebarFolderNames = attachedIds
+                  .map((id) => sidebarFolderById.get(id)?.name)
+                  .filter((n): n is string => Boolean(n))
                 return (
                   <BookmarkRow
                     key={note.id}
                     note={note}
                     query={query}
                     linkFolderName={linkFolderName}
-                    sidebarFolderName={sidebarFolderName}
+                    sidebarFolderNames={sidebarFolderNames}
                     linkFolders={linkFolders}
                     sidebarFolders={sidebarFolders}
                     onCreateLinkFolder={(name) => create.mutateAsync(name)}
@@ -1244,44 +1247,72 @@ function PersonalFolderSelect({
 }
 
 /**
- * Custom Figma-styled dropdown picker for optionally attaching a link to a sidebar workspace folder.
+ * Custom Figma-styled multi-select dropdown picker for attaching a link to one or more sidebar
+ * note folders (matches Figma `1519:107141` multi-select picker).
  */
-function SidebarFolderSelect({
+function SidebarFoldersMultiSelect({
   id,
-  value,
+  values,
   folders,
   disabled,
   onChange,
 }: {
   id: string
-  value: string | null
+  values: string[]
   folders: Folder[]
   disabled?: boolean
-  onChange: (next: string | null) => void
+  onChange: (next: string[]) => void
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
 
   const writableFolders = useMemo(
     () => folderTree(folders.filter((f) => f.access !== 'view')),
     [folders],
   )
-  const currentLabel = value
-    ? (folders.find((f) => f.id === value)?.name ?? t('links.sidebarFolderNone'))
+  const filteredFolders = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase()
+    if (!q) return writableFolders
+    return writableFolders.filter(({ folder: f }) => f.name.toLocaleLowerCase().includes(q))
+  }, [writableFolders, search])
+
+  const selectedSet = useMemo(() => new Set(values), [values])
+  const selectedNames = useMemo(
+    () =>
+      values
+        .map((fid) => folders.find((f) => f.id === fid)?.name)
+        .filter((n): n is string => Boolean(n)),
+    [values, folders],
+  )
+  const currentLabel = selectedNames.length
+    ? selectedNames.join(', ')
     : t('links.sidebarFolderNone')
 
+  const toggle = (fid: string) => {
+    const next = selectedSet.has(fid) ? values.filter((x) => x !== fid) : [...values, fid]
+    onChange(next)
+  }
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) setSearch('')
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           id={id}
           type="button"
           disabled={disabled}
           aria-expanded={open}
+          title={currentLabel}
           className={cn(
             'flex h-10 w-full items-center justify-between gap-2 rounded-sm border bg-card px-3 text-left text-sm leading-5 outline-none transition-colors disabled:opacity-60',
             open ? 'border-ring' : 'border-input focus-visible:border-ring',
-            value ? 'text-foreground' : 'text-muted-foreground',
+            selectedNames.length > 0 ? 'text-foreground' : 'text-muted-foreground',
           )}
         >
           <span className="truncate">{currentLabel}</span>
@@ -1297,38 +1328,34 @@ function SidebarFolderSelect({
         align="start"
         sideOffset={4}
         data-select-popover
-        className="z-[60] w-[var(--radix-popover-trigger-width)] rounded-lg border border-border bg-popover p-1 shadow-float"
+        className="z-[60] w-[var(--radix-popover-trigger-width)] rounded-lg border border-border bg-popover p-0 shadow-float"
       >
-        <div className="max-h-56 overflow-y-auto">
-          <button
-            type="button"
-            onClick={() => {
-              onChange(null)
-              setOpen(false)
-            }}
-            className={cn(
-              'flex h-[34px] w-full items-center gap-2.5 rounded-sm px-2 text-left text-sm font-medium leading-5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
-              value === null && 'bg-accent text-foreground',
-            )}
-          >
-            <span className="min-w-0 flex-1 truncate">{t('links.sidebarFolderNone')}</span>
-            {value === null ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
-          </button>
+        {writableFolders.length > 5 ? (
+          <div className="p-2 pb-1">
+            <div className="flex h-9 items-center gap-2 rounded-sm border border-input bg-card px-2.5 transition-colors focus-within:border-ring">
+              <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('skills.findProject')}
+                className="min-w-0 flex-1 bg-transparent text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground"
+              />
+            </div>
+          </div>
+        ) : null}
 
-          {writableFolders.map(({ folder: f, depth }) => {
-            const active = value === f.id
+        <div className="max-h-52 overflow-y-auto p-1">
+          {filteredFolders.map(({ folder: f, depth }) => {
+            const active = selectedSet.has(f.id)
             return (
               <button
                 key={f.id}
                 type="button"
-                onClick={() => {
-                  onChange(f.id)
-                  setOpen(false)
-                }}
-                style={{ paddingLeft: `${8 + depth * 12}px` }}
+                onClick={() => toggle(f.id)}
+                style={{ paddingLeft: `${8 + (search.trim() ? 0 : depth * 12)}px` }}
                 className={cn(
                   'flex h-[34px] w-full items-center gap-2.5 rounded-sm pr-2 text-left text-sm font-medium leading-5 text-foreground transition-colors hover:bg-accent',
-                  active && 'bg-accent',
+                  active && 'bg-accent/70',
                 )}
               >
                 <FolderIcon
@@ -1338,10 +1365,26 @@ function SidebarFolderSelect({
                   )}
                 />
                 <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                {f.shared ? (
+                  <SharedFolder className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : null}
                 {active ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
               </button>
             )
           })}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-border px-2.5 py-2 text-xs text-muted-foreground">
+          <span>{t('links.multiSelectHint')}</span>
+          {values.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => onChange([])}
+              className="shrink-0 font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {t('links.sidebarFolderNone')}
+            </button>
+          ) : null}
         </div>
       </PopoverContent>
     </Popover>
@@ -1452,7 +1495,7 @@ function AddLinkPopover({
   const [titleInput, setTitleInput] = useState('')
   const [titleTouched, setTitleTouched] = useState(false)
   const [linkFolderId, setLinkFolderId] = useState<string | null>(defaultLinkFolderId)
-  const [sidebarFolderId, setSidebarFolderId] = useState<string | null>(null)
+  const [sidebarFolderIds, setSidebarFolderIds] = useState<string[]>([])
   const [descInput, setDescInput] = useState('')
   const [fetchState, setFetchState] = useState<
     { kind: 'idle' } | { kind: 'fetching' } | { kind: 'done'; url: string; title: string }
@@ -1466,7 +1509,7 @@ function AddLinkPopover({
     setTitleInput('')
     setTitleTouched(false)
     setLinkFolderId(defaultLinkFolderId)
-    setSidebarFolderId(null)
+    setSidebarFolderIds([])
     setDescInput('')
     setFetchState({ kind: 'idle' })
     requestAnimationFrame(() => urlRef.current?.focus())
@@ -1530,7 +1573,11 @@ function AddLinkPopover({
         },
         { pageText: t('links.pageText') },
       )
-      const created = await repo.createNote({ content: md, folderId: sidebarFolderId })
+      const created = await repo.createNote({
+        content: md,
+        folderId: sidebarFolderIds[0] ?? null,
+      })
+      if (sidebarFolderIds.length > 0) await repo.setNoteFolders(created.id, sidebarFolderIds)
       if (linkFolderId) await repo.setNoteLinkFolder(created.id, linkFolderId)
       await invalidate()
       onOpenChange(false)
@@ -1652,11 +1699,11 @@ function AddLinkPopover({
                 >
                   {t('links.sidebarFolderLabel')}
                 </label>
-                <SidebarFolderSelect
+                <SidebarFoldersMultiSelect
                   id="add-link-sidebar-folder"
-                  value={sidebarFolderId}
+                  values={sidebarFolderIds}
                   folders={sidebarFolders}
-                  onChange={setSidebarFolderId}
+                  onChange={setSidebarFolderIds}
                 />
               </div>
             ) : null}
@@ -1705,7 +1752,7 @@ function BookmarkRow({
   note,
   query,
   linkFolderName,
-  sidebarFolderName,
+  sidebarFolderNames,
   linkFolders,
   sidebarFolders,
   onCreateLinkFolder,
@@ -1715,7 +1762,7 @@ function BookmarkRow({
   note: NoteSummary
   query: string
   linkFolderName: string
-  sidebarFolderName: string | undefined
+  sidebarFolderNames: string[]
   linkFolders: LinkFolder[]
   sidebarFolders: Folder[]
   onCreateLinkFolder: (name: string) => Promise<LinkFolder>
@@ -1730,12 +1777,17 @@ function BookmarkRow({
   const url = note.url ?? ''
   const domain = linkHost(url) || url
 
-  // In folder view show sidebar folder if pinned (so the attachment is visible at a glance),
-  // otherwise show the personal link folder name (matching Figma). In search view show the
-  // personal link folder where the link lives.
-  const displayedFolder = query ? linkFolderName : (sidebarFolderName ?? linkFolderName)
-  const folderTooltip = sidebarFolderName
-    ? t('links.attachedToSidebar', { folder: sidebarFolderName })
+  // In folder view show sidebar folders if pinned (e.g. "FixNote +1"), otherwise show the personal
+  // link folder name (matching Figma). In search view show the personal link folder where it lives.
+  const sidebarSummary =
+    sidebarFolderNames.length === 0
+      ? undefined
+      : sidebarFolderNames.length === 1
+        ? sidebarFolderNames[0]
+        : `${sidebarFolderNames[0]} +${sidebarFolderNames.length - 1}`
+  const displayedFolder = query ? linkFolderName : (sidebarSummary ?? linkFolderName)
+  const folderTooltip = sidebarFolderNames.length
+    ? t('links.attachedToSidebar', { folder: sidebarFolderNames.join(', ') })
     : linkFolderName
 
   const copyUrl = async (e?: React.MouseEvent) => {
@@ -1806,7 +1858,7 @@ function BookmarkRow({
                       <FolderIcon
                         className={cn(
                           'size-3.5 shrink-0',
-                          sidebarFolderName && !query && 'text-foreground/75',
+                          sidebarFolderNames.length > 0 && !query && 'text-foreground/75',
                         )}
                       />
                       <span className="truncate">
@@ -1920,10 +1972,14 @@ function BookmarkSettingsPopover({
   const invalidate = useInvalidateNotes()
   const deleteWithUndo = useDeleteWithUndo()
 
+  const initialSidebarIds = useMemo(
+    () => note.folderIds ?? (note.folderId ? [note.folderId] : []),
+    [note.folderIds, note.folderId],
+  )
   const [title, setTitle] = useState(note.title)
   const [url, setUrl] = useState(note.url ?? '')
   const [linkFolderId, setLinkFolderId] = useState<string | null>(note.linkFolderId ?? null)
-  const [sidebarFolderId, setSidebarFolderId] = useState<string | null>(note.folderId ?? null)
+  const [sidebarFolderIds, setSidebarFolderIds] = useState<string[]>(initialSidebarIds)
   const [description, setDescription] = useState(note.excerpt)
   const loadedContentRef = useRef<string | null>(null)
   const dirtyRef = useRef(false)
@@ -1933,7 +1989,7 @@ function BookmarkSettingsPopover({
     setTitle(note.title)
     setUrl(note.url ?? '')
     setLinkFolderId(note.linkFolderId ?? null)
-    setSidebarFolderId(note.folderId ?? null)
+    setSidebarFolderIds(initialSidebarIds)
     setDescription(note.excerpt)
     dirtyRef.current = false
     let cancelled = false
@@ -1945,16 +2001,25 @@ function BookmarkSettingsPopover({
     return () => {
       cancelled = true
     }
-  }, [open, note.id, note.title, note.url, note.folderId, note.linkFolderId, note.excerpt, repo])
+  }, [
+    open,
+    note.id,
+    note.title,
+    note.url,
+    initialSidebarIds,
+    note.linkFolderId,
+    note.excerpt,
+    repo,
+  ])
 
   const persist = useCallback(
-    async (override?: { linkFolderId?: string | null; sidebarFolderId?: string | null }) => {
+    async (override?: { linkFolderId?: string | null; sidebarFolderIds?: string[] }) => {
       const targetLinkFolder =
         override && 'linkFolderId' in override ? (override.linkFolderId ?? null) : linkFolderId
-      const targetSidebarFolder =
-        override && 'sidebarFolderId' in override
-          ? (override.sidebarFolderId ?? null)
-          : sidebarFolderId
+      const targetSidebarFolders =
+        override && 'sidebarFolderIds' in override
+          ? (override.sidebarFolderIds ?? [])
+          : sidebarFolderIds
 
       if (!dirtyRef.current && !override) return
       dirtyRef.current = false
@@ -1979,8 +2044,11 @@ function BookmarkSettingsPopover({
               await repo.updateContent(note.id, nextMd, { base })
             }
           }
-          if (targetSidebarFolder !== note.folderId) {
-            await repo.moveNote(note.id, targetSidebarFolder)
+          const sameFolders =
+            targetSidebarFolders.length === initialSidebarIds.length &&
+            targetSidebarFolders.every((id) => initialSidebarIds.includes(id))
+          if (!sameFolders) {
+            await repo.setNoteFolders(note.id, targetSidebarFolders)
           }
         }
         await invalidate()
@@ -1990,14 +2058,14 @@ function BookmarkSettingsPopover({
     },
     [
       note.id,
-      note.folderId,
+      initialSidebarIds,
       note.linkFolderId,
       note.readOnly,
       url,
       title,
       description,
       linkFolderId,
-      sidebarFolderId,
+      sidebarFolderIds,
       repo,
       onAssignLinkFolder,
       invalidate,
@@ -2118,14 +2186,14 @@ function BookmarkSettingsPopover({
             >
               {t('links.sidebarFolderLabel')}
             </label>
-            <SidebarFolderSelect
+            <SidebarFoldersMultiSelect
               id={`bm-sidebar-folder-${note.id}`}
-              value={sidebarFolderId}
+              values={sidebarFolderIds}
               folders={sidebarFolders}
               disabled={note.readOnly}
               onChange={(next) => {
-                setSidebarFolderId(next)
-                void persist({ sidebarFolderId: next })
+                setSidebarFolderIds(next)
+                void persist({ sidebarFolderIds: next })
               }}
             />
           </div>

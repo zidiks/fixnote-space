@@ -25,6 +25,7 @@ import { PaymentDialog } from '../components/PaymentDialog'
 import { Paywall, ProDialog, TrialEndedDialog } from '../components/ProCard'
 import { SelectionArea } from '../components/SelectionBar'
 import { Sidebar } from '../components/Sidebar'
+import { SkillsView } from '../components/SkillsView'
 import { Spotlight } from '../components/Spotlight'
 import { StorageBanner } from '../components/StorageBanner'
 import { TitleBar } from '../components/TitleBar'
@@ -108,6 +109,8 @@ function Content() {
       )
     case 'links':
       return <LinksView route={route} />
+    case 'skills':
+      return <SkillsView route={route} />
     case 'note':
       return <OpenNote id={route.id} />
     default:
@@ -150,6 +153,7 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
   if (narrow) {
     if (route.kind === 'overview') return whole(<Home />)
     if (route.kind === 'links') return whole(<LinksView route={route} />)
+    if (route.kind === 'skills') return whole(<SkillsView route={route} />)
     if (route.kind === 'tidy')
       return whole(
         <Suspense fallback={null}>
@@ -167,6 +171,8 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
           whole(<Home />)
         ) : route.kind === 'links' ? (
           whole(<LinksView route={route} />)
+        ) : route.kind === 'skills' ? (
+          whole(<SkillsView route={route} />)
         ) : route.kind === 'tidy' ? (
           whole(
             <Suspense fallback={null}>

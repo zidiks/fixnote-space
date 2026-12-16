@@ -309,6 +309,21 @@ export interface Platform {
   /** The sound the computer plays, for call notes (the desktop app on Windows and macOS). */
   readonly systemAudio?: SystemAudio
   readonly tray?: DesktopTray
+  /** Desktop only: launch Fixnote automatically at OS login (Windows / macOS / Linux). */
+  readonly autostart?: {
+    isEnabled(): Promise<boolean>
+    setEnabled(enabled: boolean): Promise<void>
+  }
+  /** Desktop only: floating always-on-top call recording pill shown when Fixnote is minimized/hidden. */
+  readonly callPill?: {
+    update(state: {
+      active: boolean
+      startedAt: number
+      status: string
+      theme: string
+    }): Promise<void>
+    onStop(cb: () => void): Promise<() => void>
+  }
   /** Sets the running app's icon (the desktop app: taskbar, Alt+Tab, the macOS Dock). */
   readonly appIcon?: (variant: AppIcon) => Promise<void>
   readonly deepLinks?: DeepLinks

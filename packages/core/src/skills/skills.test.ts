@@ -442,4 +442,49 @@ describe('folder inheritance and skill priority', () => {
     ].join('\n')
     expect(stripMangledFrontmatter(body)).toBe('# Fixnote Release Checklist\n\nRun tests.')
   })
+
+  it('attaches one skill to multiple project folders and updates catalog when detaching', async () => {
+    const projectA = await repo.createFolder('Project A')
+    const projectB = await repo.createFolder('Project B')
+    const projectC = await repo.createFolder('Project C')
+
+    const skill = await repo.createNote({
+      folderId: projectA.id,
+      content: formatSkillMarkdown(
+        {
+          name: 'Shared Conventions',
+          slug: 'shared-conventions',
+          description: 'Used across A and B',
+          version: 1,
+          scope: 'folder',
+        },
+        'Follow strict typing.',
+      ),
+    })
+
+    await repo.setNoteFolders(skill.id, [projectA.id, projectB.id])
+
+    const inA = await store.listCatalog({ projectFolderId: projectA.id })
+    const inB = await store.listCatalog({ projectFolderId: projectB.id })
+    const inC = await store.listCatalog({ projectFolderId: projectC.id })
+
+    expect(inA.map((s) => s.slug)).toContain('shared-conventions')
+    expect(inB.map((s) => s.slug)).toContain('shared-conventions')
+    expect(inC.map((s) => s.slug)).not.toContain('shared-conventions')
+    expect(inA.find((s) => s.slug === 'shared-conventions')?.folderIds).toEqual([
+      projectA.id,
+      projectB.id,
+    ])
+
+    // Detach primary folder A — skill remains attached to B and promotes B as primary folderId.
+    await repo.setNoteFolders(skill.id, [projectB.id])
+    const afterA = await store.listCatalog({ projectFolderId: projectA.id })
+    const afterB = await store.listCatalog({ projectFolderId: projectB.id })
+    expect(afterA.map((s) => s.slug)).not.toContain('shared-conventions')
+    expect(afterB.map((s) => s.slug)).toContain('shared-conventions')
+
+    const reloaded = await repo.getNote(skill.id)
+    expect(reloaded?.folderId).toBe(projectB.id)
+    expect(reloaded?.folderIds).toEqual([projectB.id])
+  })
 })

@@ -45,8 +45,9 @@ keyring = { version = "3.6", features = ["windows-native"] }
 # Direct WebView2 access to switch off browser shortcuts (print, find, reload, zoom).
 webview2-com = "0.38"
 windows-core = "0.61"
-# Whether the app runs from its MSIX package (the Microsoft Store build, see src/store.rs).
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx"] }
+# Whether the app runs from its MSIX package (the Microsoft Store build, see src/store.rs)
+# and HKCU\...\Run registry autostart (see src/autostart.rs).
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Registry"] }
 # Call notes: records what the computer plays (WASAPI loopback, see src/system_audio.rs).
 cpal = "0.18"
 

@@ -20,6 +20,7 @@ import {
   type Note,
   type NoteCursor,
   type NoteFilter,
+  type NoteFolderLink,
   type NotePage,
   type NoteSort,
   type NoteSummary,
@@ -40,7 +41,8 @@ interface FolderRow extends SqlRow {
 }
 
 const FOLDER_COLUMNS = `f.id, f.parent_id, f.name, f.sort,
-  (SELECT count(*) FROM notes n WHERE n.folder_id = f.id AND n.deleted_at IS NULL) AS note_count,
+  (SELECT count(*) FROM notes n WHERE n.deleted_at IS NULL
+     AND (n.folder_id = f.id OR EXISTS (SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id = f.id))) AS note_count,
   (SELECT s.role FROM shared_folders s WHERE s.folder_id = f.id) AS shared_role`
 
 function foldersFromRows(rows: FolderRow[]): Folder[] {
@@ -75,6 +77,7 @@ export interface RepoOptions {
 interface NoteRow extends SqlRow {
   id: string
   folder_id: string | null
+  extra_folder_ids: string | null
   link_folder_id: string | null
   type: string
   daily_date: string | null
@@ -111,19 +114,40 @@ const PREVIEW_CHARS = 4000
 const SUMMARY_COLUMNS = `
   n.id, n.folder_id, n.type, n.daily_date, n.title, n.pinned_at, n.shared_id, n.created_at,
   n.edited_at AS updated_at,
+  (SELECT group_concat(nf.folder_id, ',') FROM note_folders nf WHERE nf.note_id = n.id) AS extra_folder_ids,
   (SELECT lfi.link_folder_id FROM link_folder_items lfi WHERE lfi.note_id = n.id) AS link_folder_id,
   (SELECT d.role FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_role,
   (SELECT d.folder_shared_id FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_folder_id`
+
+function collectFolderIds(primary: string | null, extra: string | null): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  if (primary) {
+    out.push(primary)
+    seen.add(primary)
+  }
+  if (extra) {
+    for (const id of extra.split(',')) {
+      if (id && !seen.has(id)) {
+        out.push(id)
+        seen.add(id)
+      }
+    }
+  }
+  return out
+}
 
 function toSummary(row: NoteRow): NoteSummary {
   const body = row.body ?? ''
   const parsedSkill = parseSkill(body)
   const url = parsedSkill ? null : linkUrlOf(body)
+  const folderIds = collectFolderIds(row.folder_id, row.extra_folder_ids)
   return {
     ...(url ? { url, linkFolderId: row.link_folder_id ?? null } : {}),
     ...(parsedSkill ? { skill: parsedSkill.meta } : {}),
     id: row.id,
     folderId: row.folder_id,
+    ...(folderIds.length ? { folderIds } : {}),
     type: row.type as NoteType,
     dailyDate: row.daily_date,
     title: parsedSkill ? parsedSkill.meta.name : row.title,
@@ -155,15 +179,28 @@ export function conflictCopyBody(content: string): string {
 function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } {
   const where = ['n.deleted_at IS NULL']
   const params: SqlValue[] = []
-  if (filter.scope === 'inbox') where.push('n.folder_id IS NULL')
+  if (filter.scope === 'inbox') {
+    where.push(
+      'n.folder_id IS NULL AND NOT EXISTS (SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id)',
+    )
+  }
   if (filter.folderId) {
-    // A folder shows what is in its subfolders too, at any depth.
-    where.push(`n.folder_id IN (
-      WITH RECURSIVE sub(id) AS (
-        SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
-          WHERE f.deleted_at IS NULL)
-      SELECT id FROM sub)`)
-    params.push(filter.folderId)
+    // A folder shows what is in its subfolders too, at any depth, including multi-attached links/skills.
+    where.push(`(
+      n.folder_id IN (
+        WITH RECURSIVE sub(id) AS (
+          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+            WHERE f.deleted_at IS NULL)
+        SELECT id FROM sub)
+      OR EXISTS (
+        SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id IN (
+          WITH RECURSIVE sub(id) AS (
+            SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+              WHERE f.deleted_at IS NULL)
+          SELECT id FROM sub)
+      )
+    )`)
+    params.push(filter.folderId, filter.folderId)
   }
   if (filter.type) {
     where.push('n.type = ?')
@@ -190,8 +227,15 @@ function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } 
     where.push(`NOT ${LINK_SQL}`)
     where.push(`NOT ${SKILL_SQL}`)
   }
-  if (filter.ownership === 'personal') where.push('n.shared_id IS NULL')
-  else if (filter.ownership === 'shared') where.push('n.shared_id IS NOT NULL')
+  if (filter.ownership === 'personal') {
+    where.push(
+      'n.shared_id IS NULL AND NOT EXISTS (SELECT 1 FROM note_folders nf JOIN shared_folders sf ON sf.folder_id = nf.folder_id WHERE nf.note_id = n.id)',
+    )
+  } else if (filter.ownership === 'shared') {
+    where.push(
+      '(n.shared_id IS NOT NULL OR EXISTS (SELECT 1 FROM note_folders nf JOIN shared_folders sf ON sf.folder_id = nf.folder_id WHERE nf.note_id = n.id))',
+    )
+  }
   if (filter.pinned !== undefined) {
     where.push(filter.pinned ? 'n.pinned_at IS NOT NULL' : 'n.pinned_at IS NULL')
   }
@@ -367,18 +411,102 @@ export class NotesRepo {
   }
 
   async moveNote(id: string, folderId: string | null): Promise<void> {
-    const [existing] = await this.db.query<{ content: string }>(
-      'SELECT content FROM notes WHERE id = ? AND deleted_at IS NULL',
+    const [existing] = await this.db.query<{ content: string; folder_id: string | null }>(
+      'SELECT content, folder_id FROM notes WHERE id = ? AND deleted_at IS NULL',
       [id],
     )
     const isSkill = Boolean(existing && parseSkill(existing.content))
     await this.assertWritableNote(id, { isSkill })
     await this.assertWritableFolder(folderId, { isSkill })
-    await this.db.execute(
-      `UPDATE notes SET folder_id = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
-        WHERE id = ? AND deleted_at IS NULL AND folder_id IS NOT ?`,
-      [folderId, this.now(), id, folderId],
+    const ts = this.now()
+    await this.db.transaction(async (tx) => {
+      await tx.execute(
+        `UPDATE notes SET folder_id = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+          WHERE id = ? AND deleted_at IS NULL AND folder_id IS NOT ?`,
+        [folderId, ts, id, folderId],
+      )
+      if (existing?.folder_id && existing.folder_id !== folderId) {
+        await tx.execute('DELETE FROM note_folders WHERE note_id = ? AND folder_id = ?', [
+          id,
+          existing.folder_id,
+        ])
+      }
+      if (folderId) {
+        await tx.execute(
+          `INSERT OR IGNORE INTO note_folders (note_id, folder_id, created_at) VALUES (?, ?, ?)`,
+          [id, folderId, ts],
+        )
+      }
+    })
+  }
+
+  /** Returns all sidebar folder attachments for a note (primary `folder_id` + `note_folders`). */
+  async listNoteFolders(noteId: string): Promise<NoteFolderLink[]> {
+    const [note] = await this.db.query<{ folder_id: string | null; created_at: number }>(
+      'SELECT folder_id, created_at FROM notes WHERE id = ? AND deleted_at IS NULL',
+      [noteId],
     )
+    if (!note) return []
+    const rows = await this.db.query<{ folder_id: string; created_at: number }>(
+      `SELECT nf.folder_id, nf.created_at
+         FROM note_folders nf
+         JOIN folders f ON f.id = nf.folder_id AND f.deleted_at IS NULL
+        WHERE nf.note_id = ?
+        ORDER BY nf.created_at ASC`,
+      [noteId],
+    )
+    const map = new Map<string, number>()
+    if (note.folder_id) map.set(note.folder_id, Number(note.created_at))
+    for (const r of rows) map.set(r.folder_id, Number(r.created_at))
+    return [...map.entries()].map(([folderId, createdAt]) => ({ folderId, createdAt }))
+  }
+
+  /**
+   * Replaces the full set of sidebar folders attached to a skill or link.
+   * Keeps the current primary `notes.folder_id` if still present, otherwise promotes the first
+   * attached folder (or null when empty), and preserves `created_at` timestamps for existing links.
+   */
+  async setNoteFolders(noteId: string, folderIds: string[]): Promise<void> {
+    const unique = [...new Set(folderIds.filter(Boolean))]
+    const [existing] = await this.db.query<{ content: string; folder_id: string | null }>(
+      'SELECT content, folder_id FROM notes WHERE id = ? AND deleted_at IS NULL',
+      [noteId],
+    )
+    if (!existing) return
+    const isSkill = Boolean(parseSkill(existing.content))
+    await this.assertWritableNote(noteId, { isSkill })
+    const nextPrimary =
+      existing.folder_id && unique.includes(existing.folder_id)
+        ? existing.folder_id
+        : (unique[0] ?? null)
+    if (nextPrimary !== existing.folder_id) {
+      await this.assertWritableFolder(nextPrimary, { isSkill })
+    }
+    const ts = this.now()
+    await this.db.transaction(async (tx) => {
+      if (nextPrimary !== existing.folder_id) {
+        await tx.execute(
+          `UPDATE notes SET folder_id = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+            WHERE id = ? AND deleted_at IS NULL`,
+          [nextPrimary, ts, noteId],
+        )
+      }
+      if (!unique.length) {
+        await tx.execute('DELETE FROM note_folders WHERE note_id = ?', [noteId])
+      } else {
+        const placeholders = unique.map(() => '?').join(',')
+        await tx.execute(
+          `DELETE FROM note_folders WHERE note_id = ? AND folder_id NOT IN (${placeholders})`,
+          [noteId, ...unique],
+        )
+        for (const fid of unique) {
+          await tx.execute(
+            `INSERT OR IGNORE INTO note_folders (note_id, folder_id, created_at) VALUES (?, ?, ?)`,
+            [noteId, fid, ts],
+          )
+        }
+      }
+    })
   }
 
   /**
@@ -712,7 +840,10 @@ export class NotesRepo {
        SELECT coalesce(sum(NOT ${LINK_SQL} AND NOT ${SKILL_SQL}), 0) AS notes,
               coalesce(sum(${LINK_SQL} AND NOT ${SKILL_SQL}), 0) AS links,
               coalesce(sum(${SKILL_SQL}), 0) AS skills
-         FROM notes n WHERE n.deleted_at IS NULL AND n.folder_id IN (SELECT id FROM sub)`,
+         FROM notes n
+        WHERE n.deleted_at IS NULL
+          AND (n.folder_id IN (SELECT id FROM sub)
+               OR EXISTS (SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id IN (SELECT id FROM sub)))`,
       [folderId],
     )
     return {
@@ -731,16 +862,22 @@ export class NotesRepo {
     const params: SqlValue[] = []
     let folderSql = ''
     if (folderId) {
-      folderSql = ` AND n.folder_id IN (
+      folderSql = ` AND (n.folder_id IN (
         WITH RECURSIVE sub(id) AS (
           SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
             WHERE f.deleted_at IS NULL)
-        SELECT id FROM sub)`
-      params.push(folderId)
+        SELECT id FROM sub)
+        OR EXISTS (SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id IN (
+          WITH RECURSIVE sub(id) AS (
+            SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+              WHERE f.deleted_at IS NULL)
+          SELECT id FROM sub)))`
+      params.push(folderId, folderId)
     }
+    const isSharedExpr = `(n.shared_id IS NOT NULL OR EXISTS (SELECT 1 FROM note_folders nf JOIN shared_folders sf ON sf.folder_id = nf.folder_id WHERE nf.note_id = n.id))`
     const [row] = await this.db.query<{ personal: number; shared: number }>(
-      `SELECT coalesce(sum(n.shared_id IS NULL), 0) AS personal,
-              coalesce(sum(n.shared_id IS NOT NULL), 0) AS shared
+      `SELECT coalesce(sum(NOT ${isSharedExpr}), 0) AS personal,
+              coalesce(sum(${isSharedExpr}), 0) AS shared
          FROM notes n WHERE n.deleted_at IS NULL AND ${kindSql}${folderSql}`,
       params,
     )
@@ -1054,6 +1191,7 @@ export class NotesRepo {
           WHERE folder_id IN (${subtree})`,
         [ts, id],
       )
+      await tx.execute(`DELETE FROM note_folders WHERE folder_id IN (${subtree})`, [id])
       await tx.execute(
         `UPDATE folders SET deleted_at = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
           WHERE id IN (${subtree}) AND deleted_at IS NULL`,

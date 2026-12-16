@@ -7,7 +7,9 @@
 
 mod app_icon;
 mod apple_notes;
+mod autostart;
 mod blobs;
+mod call_pill;
 mod db;
 mod deep_link;
 mod embed_bridge;
@@ -107,9 +109,14 @@ fn db_query(
 }
 
 /// The window starts hidden (tauri.conf.json) and shows once the webview drew its first frame, in
-/// the person's theme: no blank or wrongly lit window while the app starts.
+/// the person's theme: no blank or wrongly lit window while the app starts. When launched via OS
+/// autostart (`--autostart`), the window stays quietly in the tray until opened.
 #[tauri::command]
 fn window_ready(window: tauri::WebviewWindow) {
+    if autostart::started_hidden() {
+        webview::set_low_memory(&window, true);
+        return;
+    }
     if !window.is_visible().unwrap_or(true) {
         webview::set_low_memory(&window, false);
         let _ = window.show();
@@ -122,6 +129,7 @@ const SHOW_ANYWAY: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    autostart::init_from_args();
     tauri::Builder::default()
         // First, so a second launch (the shortcut clicked while the app sits in the tray, or a
         // fixnote:// link) only brings this window back; its link goes to the deep-link plugin.
@@ -135,6 +143,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(shortcuts::plugin())
         .manage(shortcuts::Bound::default())
+        .manage(call_pill::CallPillState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -157,11 +166,20 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing hides the window to the tray: a call being recorded goes on. Quit is in
-            // the tray menu.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                tray::hide(window.app_handle());
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                // Closing hides the window to the tray: a call being recorded goes on. Quit is in
+                // the tray menu.
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    tray::hide(window.app_handle());
+                }
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_) => {
+                    call_pill::sync_visibility(window.app_handle());
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -169,6 +187,13 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             traffic_light_bounds,
             app_icon::set_app_icon,
+            autostart::autostart_get,
+            autostart::autostart_set,
+            call_pill::call_pill_update,
+            call_pill::call_pill_state,
+            call_pill::call_pill_dismiss,
+            call_pill::call_pill_open,
+            call_pill::call_pill_stop,
             window_ready,
             apple_notes::apple_notes_folders,
             apple_notes::apple_notes_read,

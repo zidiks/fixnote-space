@@ -28,6 +28,25 @@ import { trackMacFullscreen, windowControls } from './window'
 
 export { isTauri }
 
+export interface CallPillSnapshot {
+  active: boolean
+  startedAt: number
+  status: string
+  theme: string
+}
+
+/** Bridge used by the lightweight `call-pill` always-on-top window (`?call-pill=1`). */
+export const callPillBridge = {
+  getState: () => invoke<CallPillSnapshot>('call_pill_state'),
+  onState: (cb: (snap: CallPillSnapshot) => void) =>
+    listen<CallPillSnapshot>('call-pill-state', (event) => {
+      if (event.payload) cb(event.payload)
+    }),
+  open: () => invoke<void>('call_pill_open'),
+  stop: () => invoke<void>('call_pill_stop'),
+  dismiss: () => invoke<void>('call_pill_dismiss'),
+}
+
 export interface AppInfo {
   version: string
   os: string
@@ -132,6 +151,15 @@ export function createTauriPlatform(): Platform {
     // Windows and macOS record what the computer plays (system_audio.rs); Linux does not.
     ...(isLinux ? {} : { systemAudio }),
     tray,
+    autostart: {
+      isEnabled: () => invoke<boolean>('autostart_get'),
+      setEnabled: (enabled) => invoke<void>('autostart_set', { enabled }),
+    },
+    callPill: {
+      update: ({ active, startedAt, status, theme }) =>
+        invoke<void>('call_pill_update', { active, startedAt, status, theme }),
+      onStop: (cb) => listen('call-pill-stop', () => cb()),
+    },
     appIcon: (variant) => invoke('set_app_icon', { variant }),
     deepLinks,
     ocr: () => {

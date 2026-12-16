@@ -71,12 +71,14 @@ pub fn chosen(app: &AppHandle, id: &str) {
 
 /// Brings the window back (from the tray, the Dock, minimized, or a second launch).
 pub fn show(app: &AppHandle) {
+    crate::autostart::mark_opened();
     if let Some(window) = app.get_webview_window("main") {
         crate::webview::set_low_memory(&window, false);
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
+    crate::call_pill::sync_visibility(app);
 }
 
 /// Hides the window to the tray and asks WebView2 and SQLite to shed idle memory.
@@ -86,6 +88,7 @@ pub fn hide(app: &AppHandle) {
         crate::webview::set_low_memory(&window, true);
     }
     crate::db::shrink_memory(app);
+    crate::call_pill::sync_visibility(app);
 }
 
 /// Hides the window when it is in front, else brings it back.
