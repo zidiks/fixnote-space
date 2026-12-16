@@ -47,7 +47,7 @@ pub fn link_peek_show(
         return Ok(());
     }
 
-    let mut builder = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(parsed))
+    let builder = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::External(parsed))
         .title("Link Preview")
         .position(screen_x, screen_y)
         .inner_size(w, h)
@@ -59,9 +59,7 @@ pub fn link_peek_show(
         .visible(true);
 
     #[cfg(not(target_os = "linux"))]
-    {
-        builder = builder.shadow(false);
-    }
+    let builder = builder.shadow(false);
 
     let win = builder.build().map_err(|e| e.to_string())?;
     let _ = win.set_ignore_cursor_events(true);
