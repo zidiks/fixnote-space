@@ -5,6 +5,7 @@ import type { LlmBody, LlmResponse, LocalChatMessage } from './protocol'
 const IDLE_VISIBLE_MS = 12 * 60_000
 const IDLE_HIDDEN_MS = 90_000
 const IDLE_BENCHMARK_MS = 60_000
+const BENCHMARK_TIMEOUT_MS = 20_000
 
 /**
  * A language model in a dedicated worker (transformers.js, WebGPU when there is one), the same on
@@ -55,6 +56,7 @@ export function createLocalLlm(): LocalLlm {
       else p.reject(new Error(msg.error))
     }
     worker.onerror = (e) => fail(new Error(e.message || 'The local model stopped'))
+    worker.onmessageerror = () => fail(new Error('The local model worker stopped responding'))
     return worker
   }
 
@@ -103,16 +105,30 @@ export function createLocalLlm(): LocalLlm {
     async benchmark(model) {
       afterBenchmark = true
       idle.begin()
+      const ac = new AbortController()
+      let hardTimer: ReturnType<typeof setTimeout> | undefined
+      const softTimer = setTimeout(() => ac.abort(), BENCHMARK_TIMEOUT_MS)
       try {
-        // A short answer; the speed of the tokens after the first is what a person feels.
-        const { tokens, ms } = await generate(
-          model,
-          [{ role: 'user', content: 'Write three short sentences about notes.' }],
-          { maxTokens: 48, temperature: 0 },
-          () => undefined,
-        )
+        // Short 16-token probe with a hard cap so a slow WASM/WebKit run never hangs installation.
+        const { tokens, ms } = await Promise.race([
+          generate(
+            model,
+            [{ role: 'user', content: 'Write one short sentence about notes.' }],
+            { maxTokens: 16, temperature: 0 },
+            () => undefined,
+            ac.signal,
+          ),
+          new Promise<never>((_, reject) => {
+            hardTimer = setTimeout(
+              () => reject(new Error('Benchmark timed out')),
+              BENCHMARK_TIMEOUT_MS + 4_000,
+            )
+          }),
+        ])
         return tokens && ms ? (tokens / ms) * 1000 : 0
       } finally {
+        clearTimeout(softTimer)
+        if (hardTimer !== undefined) clearTimeout(hardTimer)
         idle.end(afterBenchmark ? IDLE_BENCHMARK_MS : undefined)
       }
     },
@@ -165,9 +181,13 @@ type Stats = { tokens: number; ms: number }
 
 /** What the app can learn of the hardware here (DeviceHardware, core/device-fit). */
 async function hardware(): Promise<DeviceHardware> {
+  type GpuDevice = { destroy?: () => void }
   type Adapter = {
     isFallbackAdapter?: boolean
     info?: { vendor?: string; architecture?: string; description?: string }
+    features?: { has(name: string): boolean }
+    limits?: { maxBufferSize?: number }
+    requestDevice?: () => Promise<GpuDevice>
   }
   const nav = navigator as Navigator & {
     gpu?: { requestAdapter(): Promise<Adapter | null> }
@@ -175,10 +195,19 @@ async function hardware(): Promise<DeviceHardware> {
     userAgentData?: { platform?: string }
   }
   let adapter: Adapter | null = null
+  let usableGpu = false
   try {
     adapter = (await nav.gpu?.requestAdapter()) ?? null
+    if (adapter && !adapter.isFallbackAdapter) {
+      if (typeof adapter.requestDevice === 'function') {
+        const device = await adapter.requestDevice()
+        device.destroy?.()
+      }
+      usableGpu = true
+    }
   } catch {
     adapter = null
+    usableGpu = false
   }
   const info = adapter?.info ?? {}
   const vendor = `${info.vendor ?? ''} ${info.architecture ?? ''} ${info.description ?? ''}`
@@ -186,12 +215,17 @@ async function hardware(): Promise<DeviceHardware> {
     .trim()
   const mac = /mac/i.test(nav.userAgentData?.platform ?? navigator.userAgent)
   return {
-    gpu: Boolean(adapter && !adapter.isFallbackAdapter),
+    gpu: usableGpu,
     // A Mac whose GPU is from Apple is Apple Silicon (Intel Macs report intel or amd).
-    appleSilicon: mac && /apple|metal-3/.test(vendor),
-    discreteGpu: /nvidia|radeon|\barc\b/.test(vendor),
+    appleSilicon: usableGpu && mac && /apple|metal-3/.test(vendor),
+    discreteGpu: usableGpu && /nvidia|radeon|\barc\b/.test(vendor),
     memoryGb: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null,
     cores: navigator.hardwareConcurrency || 4,
+    shaderF16: usableGpu ? Boolean(adapter?.features?.has('shader-f16')) : false,
+    maxBufferBytes:
+      usableGpu && typeof adapter?.limits?.maxBufferSize === 'number'
+        ? adapter.limits.maxBufferSize
+        : null,
   }
 }
 

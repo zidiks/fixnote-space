@@ -629,6 +629,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
 
   const handlePeekEnd = useCallback(() => {
     setPeekOpen(false)
+    void platform.linkPeek?.hide().catch(() => undefined)
     if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
     peekCloseTimer.current = setTimeout(() => {
       setPeekTarget(null)
@@ -639,6 +640,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
   useEffect(
     () => () => {
       if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
+      void platform.linkPeek?.hide().catch(() => undefined)
     },
     [],
   )
@@ -1970,6 +1972,7 @@ function BookmarkRow({
 
     const cleanup = () => {
       clearTimeout(timer)
+      target.removeEventListener('lostpointercapture', onLostCapture)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onEnd)
       window.removeEventListener('pointercancel', onEnd)
@@ -1979,10 +1982,18 @@ function BookmarkRow({
     }
 
     const onMove = (ev: PointerEvent) => {
-      if (peeked) return
+      if (peeked) {
+        // Safety net: if pointerup was missed by the OS, any pointer motion with no button down closes peek.
+        if (ev.buttons === 0) onEnd()
+        return
+      }
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 8) {
         cleanup()
       }
+    }
+
+    const onLostCapture = () => {
+      if (peeked) onEnd()
     }
 
     const onEnd = () => {
@@ -2005,6 +2016,7 @@ function BookmarkRow({
       if (ev.key === 'Escape') onEnd()
     }
 
+    target.addEventListener('lostpointercapture', onLostCapture)
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onEnd)
     window.addEventListener('pointercancel', onEnd)
@@ -2259,6 +2271,7 @@ function LinkPeekOverlay({
   const [imageBroken, setImageBroken] = useState(false)
   const [pageExcerpt, setPageExcerpt] = useState('')
   const [iframeLoaded, setIframeLoaded] = useState(false)
+  const [nativeFailed, setNativeFailed] = useState(false)
   const hasNativePeek = Boolean(platform.linkPeek)
 
   useEffect(() => {
@@ -2272,6 +2285,7 @@ function LinkPeekOverlay({
     setImageBroken(false)
     setPageExcerpt('')
     setIframeLoaded(false)
+    setNativeFailed(false)
     if (url) {
       void loadPreview(url)
         .then((p) => {
@@ -2316,7 +2330,9 @@ function LinkPeekOverlay({
           width: rect.width,
           height: rect.height,
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (!cancelled) setNativeFailed(true)
+        })
     }, 150)
     return () => {
       cancelled = true
@@ -2388,7 +2404,7 @@ function LinkPeekOverlay({
             ) : null}
             <div className="mx-auto flex w-full max-w-[600px] flex-1 flex-col justify-center gap-3 px-8 py-6">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" />
+                {!nativeFailed ? <Loader2 className="size-3.5 animate-spin" /> : null}
                 <span className="truncate font-mono">{url}</span>
               </div>
               <h3 className="text-lg font-semibold leading-6 text-foreground">{title}</h3>

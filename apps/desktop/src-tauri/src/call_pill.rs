@@ -8,9 +8,13 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 const LABEL: &str = "call-pill";
-const WIDTH: f64 = 296.0;
-const HEIGHT: f64 = 52.0;
-const MARGIN: f64 = 20.0;
+// Includes generous transparent shadow padding (24px horizontal, 16px top, 36px bottom)
+// around the 296x44 pill so the CSS drop shadow fades out completely without clipping.
+const WIDTH: f64 = 344.0;
+const HEIGHT: f64 = 96.0;
+const MARGIN: f64 = 16.0;
+const PAD_RIGHT: f64 = 24.0;
+const PAD_TOP: f64 = 16.0;
 
 #[derive(Default)]
 pub struct CallPillState(Mutex<Inner>);
@@ -77,9 +81,9 @@ fn ensure_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         let scale = monitor.scale_factor();
         let pos = monitor.position();
         let size = monitor.size();
-        let x = (pos.x as f64 / scale) + (size.width as f64 / scale) - WIDTH - MARGIN;
-        let y = (pos.y as f64 / scale) + MARGIN + 24.0;
-        builder = builder.position(x.max(MARGIN), y.max(MARGIN));
+        let x = (pos.x as f64 / scale) + (size.width as f64 / scale) - WIDTH - MARGIN + PAD_RIGHT;
+        let y = (pos.y as f64 / scale) + MARGIN + 24.0 - PAD_TOP;
+        builder = builder.position(x.max(0.0), y.max(0.0));
     }
 
     builder.build()
@@ -117,7 +121,7 @@ pub fn sync_visibility(app: &AppHandle) {
 
 /// Updates the active call state from the main webview (`CallBar`).
 #[tauri::command]
-pub fn call_pill_update(
+pub async fn call_pill_update(
     app: AppHandle,
     active: bool,
     started_at: u64,

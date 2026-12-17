@@ -145,6 +145,7 @@ pub fn run() {
         .plugin(shortcuts::plugin())
         .manage(shortcuts::Bound::default())
         .manage(call_pill::CallPillState::default())
+        .manage(link_peek::LinkPeekState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -181,6 +182,9 @@ pub fn run() {
                 tauri::WindowEvent::Resized(_) => {
                     link_peek::hide(window.app_handle());
                     call_pill::sync_visibility(window.app_handle());
+                }
+                tauri::WindowEvent::Moved(_) => {
+                    link_peek::hide(window.app_handle());
                 }
                 tauri::WindowEvent::Focused(focused) => {
                     if !focused {

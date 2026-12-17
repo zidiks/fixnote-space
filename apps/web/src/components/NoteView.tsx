@@ -35,6 +35,7 @@ import {
   Paperclip,
   Pin,
   PinOff,
+  Search,
   Sparkles,
   Trash2,
 } from 'lucide-react'
@@ -66,6 +67,7 @@ import { formatRelative } from '../lib/time'
 import { registerVoiceSink, toggleVoice, useVoice } from '../lib/voice/voice'
 import { ConflictBanner } from './ConflictBanner'
 import { DailyBar } from './DailyBar'
+import { combo } from './editor/combo'
 import { NoteEditor, type NoteEditorHandle, type SaveState } from './editor/NoteEditor'
 import { LiveBar, useSharedLive } from './LiveBar'
 import { NewFolderDialog } from './NewFolderDialog'
@@ -93,6 +95,7 @@ export function NoteView({ id }: { id: string }) {
   const [commentCount, setCommentCount] = useState(0)
   const [privacyRevision, setPrivacyRevision] = useState(0)
   const [bodyScrolled, setBodyScrolled] = useState(false)
+  const [findPortal, setFindPortal] = useState<HTMLDivElement | null>(null)
   const editor = useRef<NoteEditorHandle>(null)
   const voice = useVoice((s) => s.status)
   const aiRequest = useUi((s) => s.aiRequest)
@@ -152,7 +155,7 @@ export function NoteView({ id }: { id: string }) {
   const pinned = n.pinnedAt !== null
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+    <div ref={setFindPortal} className="relative flex h-full min-h-0 flex-col overflow-hidden">
       <div className="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 sm:px-10">
         <header className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 py-1 text-[13px] text-muted-foreground">
           {/* The path shrinks (the title truncates) before the actions wrap to a new line. */}
@@ -258,6 +261,20 @@ export function NoteView({ id }: { id: string }) {
                 </Tooltip>
               </>
             )}
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => editor.current?.openFind(false)}
+                  aria-label={t('find.label')}
+                >
+                  <Search />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('find.hint', { keys: combo('F') })}</TooltipContent>
+            </Tooltip>
 
             <Tooltip>
               <TooltipTrigger asChild>
@@ -484,6 +501,7 @@ export function NoteView({ id }: { id: string }) {
                           ref={editor}
                           note={editorNote}
                           live={shared.live ?? undefined}
+                          findPortal={findPortal}
                           onStateChange={setSaveState}
                           onCommentCount={setCommentCount}
                           onProtected={() => {

@@ -27,7 +27,8 @@ export function ModelPicker() {
   const localOnly = useLlm((s) => s.localOnly)
   const installed = useLlm((s) => s.deviceModels)
   const speed = useLlm((s) => s.deviceSpeed)
-  const hw = useHardware()
+  const hwChecked = useLlm((s) => s.deviceHwChecked)
+  const hw = useHardware(hwChecked).data
   const openSettings = useUi((s) => s.openSettings)
 
   const deviceKey =
@@ -63,7 +64,23 @@ export function ModelPicker() {
         </DropdownMenuItem>
         {platform.localLlm &&
           LOCAL_KEYS.filter((k) => installed.includes(k)).map((key) => {
-            const verdict = hw ? fitVerdict(key, hw, speed[key]) : null
+            const measuredSpeed = speed[key]
+            const verdict =
+              measuredSpeed && measuredSpeed > 0
+                ? fitVerdict(
+                    key,
+                    hw ?? {
+                      gpu: false,
+                      appleSilicon: false,
+                      discreteGpu: false,
+                      memoryGb: null,
+                      cores: 4,
+                    },
+                    measuredSpeed,
+                  )
+                : hwChecked && hw
+                  ? fitVerdict(key, hw)
+                  : null
             return (
               <DropdownMenuItem
                 key={key}

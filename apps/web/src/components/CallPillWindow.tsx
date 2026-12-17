@@ -24,10 +24,12 @@ export function CallPillWindow() {
   const [now, setNow] = useState(Date.now())
 
   useEffect(() => {
-    // Transparent window background so only the rounded pill is visible.
+    // Transparent window background so only the rounded pill and its soft shadow are visible.
     document.documentElement.style.background = 'transparent'
     document.body.style.background = 'transparent'
     document.body.style.overflow = 'hidden'
+    const root = document.getElementById('root')
+    if (root) root.style.background = 'transparent'
   }, [])
 
   useEffect(() => {
@@ -71,13 +73,10 @@ export function CallPillWindow() {
   const isRecording = snap.status === 'recording'
 
   return (
-    <div
-      data-tauri-drag-region
-      className="flex h-screen w-screen items-center justify-center bg-transparent p-1 select-none"
-    >
+    <div className="flex h-screen w-screen items-start justify-center bg-transparent px-6 pt-4 pb-8 select-none">
       <div
         data-tauri-drag-region
-        className="flex h-11 w-full items-center gap-2 rounded-full border border-brand/35 bg-popover/95 px-2 text-popover-foreground shadow-float ring-1 ring-brand/15 backdrop-blur-md"
+        className="flex h-11 w-full items-center gap-2 rounded-full border border-border/90 bg-popover px-2 text-popover-foreground shadow-[0_6px_16px_-2px_rgb(0_0_0/0.16),0_2px_6px_rgb(0_0_0/0.08)] dark:border-white/12 dark:shadow-[0_8px_18px_-2px_rgb(0_0_0/0.5),0_2px_6px_rgb(0_0_0/0.3)]"
       >
         <span
           data-tauri-drag-region

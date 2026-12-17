@@ -19,6 +19,7 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  isApple,
   MenuShortcut,
 } from '@fixnote/ui'
 import { Extension, getMarkRange } from '@tiptap/core'
@@ -88,6 +89,7 @@ import { type AiEditHandle, AiEditLayer, useAiEdit } from './AiEdit'
 
 export interface NoteEditorHandle {
   openAi: AiEditHandle['open']
+  openFind(withReplace?: boolean): void
   toggleComments(): void
   /** Opens the native file picker to attach any file (PDF, Word, Excel, image, etc.). */
   attachFiles(): void
@@ -121,6 +123,7 @@ import { CommentsLayer } from './CommentsPanel'
 import { CollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
 import { CommentsHighlight } from './comments-highlight'
+import { FindHighlight } from './find-highlight'
 import {
   HyperlinkPopover,
   SelectionLinkPopover,
@@ -131,6 +134,7 @@ import { LiveCarets } from './LiveCarets'
 import { LinkCards, retryLinkCards } from './link-cards'
 import { type LinkPaste, LinkPasteMenu, pastedUrl, pasteUrl } from './link-paste'
 import { MentionMenu } from './MentionMenu'
+import { NoteFindBar } from './NoteFindBar'
 import { PrivacyHighlight, PrivacyReview } from './PrivacyReview'
 import type { ScanRange } from './privacy-scan'
 import { ProtectedDisplay, type ProtectedTarget, protectedAt } from './protected-display'
@@ -519,6 +523,7 @@ export function NoteEditor({
   onRepeat,
   onProtected,
   live,
+  findPortal,
   ref,
 }: {
   note: Note
@@ -527,6 +532,8 @@ export function NoteEditor({
    * `note.content`. Fixed for the editor's lifetime (NoteView remounts it to switch).
    */
   live?: LiveEditing
+  /** Optional non-scrolling NoteView container for the floating Find-in-Note bar. */
+  findPortal?: HTMLElement | null
   /** A task of this daily note got a new repeat rule (null: stopped repeating). */
   onRepeat?: (task: string, rule: Recurrence | null) => void
   /** Lets the note header open the AI popover for the whole note. */
@@ -763,6 +770,7 @@ export function NoteEditor({
         onSelectThread: (threadId) => selectCommentRef.current(threadId),
         onHoverThread: (threadId) => hoverCommentRef.current(threadId),
       }),
+      FindHighlight,
       CollapsibleLists.configure({ noteId: note.id }),
       Extension.create({
         name: 'aiShortcut',
@@ -1081,10 +1089,54 @@ export function NoteEditor({
   }, [])
   startLinkRef.current = startLink
 
+  const [findOpen, setFindOpen] = useState(false)
+  const [findReplace, setFindReplace] = useState(false)
+  const [findSeed, setFindSeed] = useState('')
+  const [findFocusTick, setFindFocusTick] = useState(0)
+
+  const openFind = useCallback((withReplace = false) => {
+    const e = editorRef.current
+    if (!e || e.isDestroyed) return
+    const sel = !e.state.selection.empty ? selectedText(e).trim() : ''
+    const singleLine = sel && !sel.includes('\n') && sel.length <= 120 ? sel : ''
+    setFindSeed(singleLine)
+    setFindOpen(true)
+    if (withReplace && !readOnlyRef.current) setFindReplace(true)
+    setFindFocusTick((n) => n + 1)
+  }, [])
+
+  // Mod+F opens Find in the open note (and Mod+H / ⌘⌥F opens Find & Replace when editable).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
+      // Never intercept shortcuts inside open modal dialogs (Settings, Spotlight, etc.).
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      const apple = isApple
+      const mod = apple ? e.metaKey : e.ctrlKey
+      if (!mod || e.shiftKey) return
+      if (!apple && e.metaKey) return
+      const isF = e.code === 'KeyF' || e.key.toLowerCase() === 'f'
+      const isH = e.code === 'KeyH' || e.key.toLowerCase() === 'h'
+      if (isF && !e.altKey && (!apple || !e.ctrlKey)) {
+        e.preventDefault()
+        openFind(false)
+      } else if (
+        !readOnlyRef.current &&
+        ((apple && isF && e.altKey && !e.ctrlKey) || (!apple && isH && !e.altKey))
+      ) {
+        e.preventDefault()
+        openFind(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [openFind])
+
   useImperativeHandle(
     ref,
     () => ({
       openAi: (target, action) => openAi.current(target, action),
+      openFind: (withReplace) => openFind(withReplace),
       toggleComments: () => toggleCommentsRef.current(),
       attachFiles: () => anyFileInput.current?.click(),
       replaceBody: (markdown, skillMeta) => {
@@ -1173,7 +1225,7 @@ export function NoteEditor({
         }
       },
     }),
-    [],
+    [openFind],
   )
 
   // Signing in lets the web app read pages: fill in the link cards that could not load before.
@@ -1494,6 +1546,22 @@ export function NoteEditor({
           />
         ) : null}
       </ContextMenu>
+      {editor ? (
+        <NoteFindBar
+          editor={editor}
+          open={findOpen}
+          showReplace={findReplace}
+          readOnly={readOnly}
+          initialQuery={findSeed}
+          focusTick={findFocusTick}
+          portal={findPortal}
+          onToggleReplace={() => setFindReplace((v) => !v)}
+          onClose={() => {
+            setFindOpen(false)
+            setFindReplace(false)
+          }}
+        />
+      ) : null}
       {editor && live ? <LiveCarets editor={editor} awareness={live.session.awareness} /> : null}
       {imageText ? <ImageTextDialog id={imageText} onClose={() => setImageText(null)} /> : null}
       {viewerTarget ? (

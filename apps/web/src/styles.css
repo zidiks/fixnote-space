@@ -1600,3 +1600,16 @@
 .fixnote-editor a[href^="mention:"]:hover {
   background: color-mix(in oklab, var(--color-brand) 22%, transparent);
 }
+
+/* In-note Find & Replace match highlights (find-highlight.ts). */
+.fixnote-find-match {
+  background: color-mix(in oklab, var(--color-highlight) 85%, transparent);
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.fixnote-find-match.is-active {
+  background: color-mix(in oklab, var(--color-brand) 32%, transparent);
+  outline: 1.5px solid color-mix(in oklab, var(--color-brand) 80%, transparent);
+}

@@ -12,6 +12,10 @@ export interface DeviceHardware {
   memoryGb: number | null
   /** Logical processor cores. */
   cores: number
+  /** Whether the WebGPU adapter supports 16-bit shaders (`shader-f16`). */
+  shaderF16?: boolean
+  /** Largest single WebGPU buffer the adapter allows, in bytes; null if unknown or no GPU. */
+  maxBufferBytes?: number | null
 }
 
 /** How well a model should run here: badge in Settings. */
@@ -36,11 +40,20 @@ export const fitOfSpeed = (tokensPerSecond: number): DeviceFit =>
  * alone they are slow, and the larger one needs a GPU with memory to spare.
  */
 export function guessFit(model: LocalLlmKey, hw: DeviceHardware): DeviceFit {
-  const heavy = LOCAL_LLM_MODELS[model].approxBytes > 1e9
+  const bytes = LOCAL_LLM_MODELS[model].approxBytes
+  const heavy = bytes > 1e9
   const memory = hw.memoryGb
   if (!hw.gpu) {
     if (heavy) return 'slow'
     return hw.cores >= 8 && (memory === null || memory >= 8) ? 'ok' : 'slow'
+  }
+  // If WebGPU reports a tight single-buffer cap smaller than the quantized weights, it falls back to CPU/WASM.
+  if (
+    typeof hw.maxBufferBytes === 'number' &&
+    hw.maxBufferBytes > 0 &&
+    hw.maxBufferBytes < bytes * 0.5
+  ) {
+    return heavy ? 'slow' : 'ok'
   }
   if (!heavy) return memory !== null && memory < 4 ? 'ok' : 'good'
   if (hw.appleSilicon || hw.discreteGpu) return memory !== null && memory < 8 ? 'ok' : 'good'

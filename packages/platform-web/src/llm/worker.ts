@@ -19,9 +19,14 @@ import {
   RETRY_WASM_PROMPT_TOKENS,
   trimTokenIds,
 } from './budget'
+import { installLargeResponsePatch } from './large-response'
 import type { LlmRequest, LlmResponse } from './protocol'
 
 declare const self: DedicatedWorkerGlobalScope
+
+// Allow transformers.js to cache >2 GiB ONNX weight shards (e.g. Qwen3-4B) without Chromium's
+// `Failed to construct 'Response': The ArrayBuffer/ArrayBufferView size exceeds the supported range`.
+installLargeResponsePatch()
 
 env.allowLocalModels = false
 env.useBrowserCache = true
@@ -43,21 +48,31 @@ const stopping = new InterruptableStoppingCriteria()
 async function webGpu(): Promise<'none' | 'f16' | 'f32'> {
   if (forceWasm) return 'none'
   try {
-    type Adapter = { features: { has(name: string): boolean }; isFallbackAdapter?: boolean }
-    const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<Adapter | null> } })
+    type GpuDevice = { destroy?: () => void }
+    type Adapter = {
+      features: { has(name: string): boolean }
+      isFallbackAdapter?: boolean
+      requestDevice?: () => Promise<GpuDevice>
+    }
+    const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<Adapter | null> } })
       .gpu
     const adapter = gpu ? await gpu.requestAdapter() : null
-    if (!adapter || (adapter as { isFallbackAdapter?: boolean }).isFallbackAdapter) return 'none'
+    if (!adapter || adapter.isFallbackAdapter) return 'none'
+    // Verify the driver can actually create a WebGPU device before downloading multi-GB f16 weights.
+    if (typeof adapter.requestDevice === 'function') {
+      const device = await adapter.requestDevice()
+      device.destroy?.()
+    }
     return adapter.features.has('shader-f16') ? 'f16' : 'f32'
   } catch {
     return 'none'
   }
 }
 
-/** Download progress summed over all files of a load, so the bar only moves forward. */
+/** Download progress summed over model files only, capped at 0.99 until the session is actually ready. */
 function progressReporter() {
   const files = new Map<string, { loaded: number; total: number }>()
-  let last = 0
+  let last = -1
   return (p: { status: string; file?: string; loaded?: number; total?: number }) => {
     if (p.status !== 'progress' || !p.file || !p.total) return
     files.set(p.file, { loaded: p.loaded ?? 0, total: p.total })
@@ -67,26 +82,52 @@ function progressReporter() {
       sum += f.loaded
       all += f.total
     }
-    const progress = all ? sum / all : 0
-    if (progress - last < 0.01 && progress < 1) return
+    const raw = all ? sum / all : 0
+    // Reserve 1.0 for when the model session + probe actually finish; never jump early to "measuring".
+    const progress = Math.min(0.99, Math.max(0, raw))
+    if (last >= 0 && progress - last < 0.01 && progress < 0.99) return
     last = progress
     self.postMessage({ kind: 'progress', progress } satisfies LlmResponse)
   }
 }
 
+const PROBE_TIMEOUT_MS = 25_000
+
+async function probeModel(tokenizer: PreTrainedTokenizer, model: PreTrainedModel) {
+  const probe = tokenizer('Hi', { add_special_tokens: false })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      model.generate({ ...probe, max_new_tokens: 1, do_sample: false }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          stopping.interrupt()
+          reject(new Error('Model initialization timed out'))
+        }, PROBE_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+    stopping.reset()
+  }
+}
+
 async function create(id: string, device: Device, f16: boolean): Promise<Loaded> {
+  // Do not attach progressReporter to the tiny tokenizer: otherwise its 100% completion latches
+  // the progress bar to 100% before the multi-GB model weights have even started downloading.
+  const tokenizer = await AutoTokenizer.from_pretrained(id)
   const report = progressReporter()
-  const tokenizer = await AutoTokenizer.from_pretrained(id, { progress_callback: report })
   const model = await AutoModelForCausalLM.from_pretrained(id, {
     device,
     // 16-bit weights only where the GPU computes in 16 bits; elsewhere 4-bit with 32-bit math.
     dtype: device === 'webgpu' && f16 ? 'q4f16' : 'q4',
     progress_callback: report,
   })
+  // Signal weights are downloaded and the runtime is now compiling/probing the session.
+  self.postMessage({ kind: 'progress', progress: 0.99 } satisfies LlmResponse)
   // One token through the model: a GPU that loads it but cannot run it fails here, not mid-answer.
   try {
-    const probe = tokenizer('Hi', { add_special_tokens: false })
-    await model.generate({ ...probe, max_new_tokens: 1, do_sample: false })
+    await probeModel(tokenizer, model)
   } catch (err) {
     await model.dispose().catch(() => {})
     throw err
@@ -113,7 +154,9 @@ function load(id: string): Promise<Loaded> {
       try {
         return await create(id, 'webgpu', gpu === 'f16')
       } catch {
-        // Driver or adapter trouble: the CPU is slower but works everywhere.
+        // Driver or adapter trouble: fall back to CPU/WASM and reset progress for its weights.
+        forceWasm = true
+        self.postMessage({ kind: 'progress', progress: 0 } satisfies LlmResponse)
       }
     }
     return create(id, 'wasm', false)
@@ -243,7 +286,8 @@ async function runGeneration(
         temperature: req.temperature > 0 ? Math.max(req.temperature, 0.5) : 0.01,
         top_p: 0.8,
         top_k: 20,
-        repetition_penalty: 1.1,
+        // Mild penalty keeps Cyrillic morphology natural while still preventing repetition loops.
+        repetition_penalty: req.temperature > 0 ? 1.05 : 1.0,
         streamer,
         stopping_criteria: stopping,
       })

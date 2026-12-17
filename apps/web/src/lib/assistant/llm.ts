@@ -51,6 +51,8 @@ const LOCAL_ONLY_KEY = 'mode.localOnly'
 const DEVICE_MODELS_KEY = 'ai.deviceModels'
 /** Their measured speed on this device (kv, JSON { key: tokens per second }). */
 const DEVICE_SPEED_KEY = 'ai.deviceSpeed'
+/** Whether the person ran the compatibility check for on-device models here. */
+const DEVICE_HW_CHECKED_KEY = 'ai.deviceHwChecked'
 export const API_KEY_SECRET = 'llm-api-key'
 
 const DEFAULTS: ProviderSettings = { kind: 'fixnote', preset: 'openai', baseUrl: '', model: '' }
@@ -75,7 +77,7 @@ const AI_LEVEL_KEY = 'ai.level'
 
 export interface DeviceInstallState {
   key: LocalLlmKey
-  phase: 'downloading' | 'measuring'
+  phase: 'downloading' | 'preparing' | 'measuring'
   progress: number
 }
 
@@ -90,6 +92,8 @@ interface LlmState {
   deviceModels: LocalLlmKey[]
   /** Tokens per second each on-device model made here, measured after its download. */
   deviceSpeed: Partial<Record<LocalLlmKey, number>>
+  /** Whether hardware compatibility has been explicitly checked on this device. */
+  deviceHwChecked: boolean
   /** Active background download/benchmark of an on-device model (persists across modal/tab switches). */
   deviceInstall: DeviceInstallState | null
   /** Error from the last failed on-device model install. */
@@ -106,6 +110,7 @@ export const useLlm = create<LlmState>()(() => ({
   hasKey: false,
   deviceModels: [],
   deviceSpeed: {},
+  deviceHwChecked: false,
   deviceInstall: null,
   deviceInstallError: null,
   loaded: false,
@@ -143,6 +148,7 @@ export async function initLlm(store: Kv) {
   } catch {
     // measured again on the next download
   }
+  const deviceHwChecked = (await store.get(DEVICE_HW_CHECKED_KEY)) === 'on'
   useLlm.setState({
     mode,
     level,
@@ -151,6 +157,7 @@ export async function initLlm(store: Kv) {
     hasKey,
     deviceModels,
     deviceSpeed,
+    deviceHwChecked,
     loaded: true,
   })
   if (localOnly) onLocalOnlyChanged(true)
@@ -348,6 +355,20 @@ async function installedDeviceModels(store: Kv): Promise<LocalLlmKey[]> {
 }
 
 let activeDeviceInstall: Promise<void> | null = null
+let installCancelled = false
+
+export async function markDeviceHwChecked() {
+  useLlm.setState({ deviceHwChecked: true })
+  await kv?.set(DEVICE_HW_CHECKED_KEY, 'on')
+}
+
+/** Cancels an active on-device model download / benchmark and frees the worker. */
+export function cancelDeviceModelInstall() {
+  if (!activeDeviceInstall) return
+  installCancelled = true
+  platform.localLlm?.().unload()
+  useLlm.setState({ deviceInstall: null, deviceInstallError: null })
+}
 
 /**
  * Downloads (the first time) and loads an on-device model; progress lives in `useLlm` so closing
@@ -359,6 +380,7 @@ export function installDeviceModel(
   opts: { select?: boolean } = {},
 ): Promise<void> {
   if (activeDeviceInstall) return activeDeviceInstall
+  installCancelled = false
   const run = (async () => {
     const local = platform.localLlm?.()
     if (!local) throw new Error('On-device models are not available here')
@@ -368,37 +390,51 @@ export function installDeviceModel(
     })
     try {
       await local.load(LOCAL_LLM_MODELS[key].id, (p) => {
+        if (installCancelled) return
         const clamped = Math.max(0, Math.min(1, p))
-        useLlm.setState((s) =>
-          s.deviceInstall?.key === key
-            ? {
-                deviceInstall: {
-                  key,
-                  phase: 'downloading',
-                  progress: Math.max(s.deviceInstall.progress, clamped),
-                },
-              }
-            : s,
-        )
+        useLlm.setState((s) => {
+          if (s.deviceInstall?.key !== key) return s
+          // Explicit 0 means the worker fell back (e.g. WebGPU -> WASM) and is fetching fallback weights.
+          if (clamped === 0) {
+            return { deviceInstall: { key, phase: 'downloading', progress: 0 } }
+          }
+          if (clamped >= 0.99) {
+            return { deviceInstall: { key, phase: 'preparing', progress: 0.99 } }
+          }
+          return {
+            deviceInstall: {
+              key,
+              phase: 'downloading',
+              progress: Math.max(s.deviceInstall.progress, clamped),
+            },
+          }
+        })
         onProgress?.(clamped)
       })
-      useLlm.setState({ deviceInstall: { key, phase: 'measuring', progress: 1 } })
-      // How fast it really is here: the badge in Settings shows this instead of the guess.
-      const speed = await local.benchmark(LOCAL_LLM_MODELS[key].id).catch(() => 0)
-      if (speed > 0) {
-        const deviceSpeed = { ...useLlm.getState().deviceSpeed, [key]: Math.round(speed * 10) / 10 }
-        useLlm.setState({ deviceSpeed })
-        await kv?.set(DEVICE_SPEED_KEY, JSON.stringify(deviceSpeed))
-      }
+      if (installCancelled) return
+      // Persist installation right after weights load so a slow or timed-out benchmark never loses it.
       const deviceModels = [...new Set([...useLlm.getState().deviceModels, key])].sort(
         (a, b) => DEVICE_ORDER.indexOf(a) - DEVICE_ORDER.indexOf(b),
       )
       useLlm.setState({ deviceModels })
       await kv?.set(DEVICE_MODELS_KEY, JSON.stringify(deviceModels))
       if (opts.select) await saveProvider({ kind: 'device', deviceModel: key })
+
+      useLlm.setState({ deviceInstall: { key, phase: 'measuring', progress: 1 } })
+      // How fast it really is here: the badge in Settings shows this instead of the guess.
+      const speed = await local.benchmark(LOCAL_LLM_MODELS[key].id).catch(() => 0)
+      if (!installCancelled && speed > 0) {
+        const deviceSpeed = { ...useLlm.getState().deviceSpeed, [key]: Math.round(speed * 10) / 10 }
+        useLlm.setState({ deviceSpeed })
+        await kv?.set(DEVICE_SPEED_KEY, JSON.stringify(deviceSpeed))
+      }
     } catch (err) {
+      if (installCancelled) return
+      const oom = localOomText(err)
       const message = err instanceof Error ? err.message : String(err)
-      useLlm.setState({ deviceInstallError: i18n.t('deviceModels.failed', { message }) })
+      useLlm.setState({
+        deviceInstallError: oom ?? i18n.t('deviceModels.failed', { message }),
+      })
       throw err
     } finally {
       useLlm.setState({ deviceInstall: null })
