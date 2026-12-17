@@ -161,8 +161,8 @@ export async function runAgent(
     let stepText = ''
     let reasoning = ''
     let calls: ToolCall[] = []
-    // The last round has no tools: the model has to answer with what it has.
-    const withTools = toolsOk && step < MAX_STEPS - 1
+    // The last round has no tools; on-device models also run without tool schemas.
+    const withTools = toolsOk && step < MAX_STEPS - 1 && run.request.url !== 'local://chat'
     try {
       for await (const event of streamTurn({
         ...run.request,

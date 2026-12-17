@@ -8,6 +8,7 @@ import { unavailableText } from '../../lib/assistant/assistant'
 import {
   baseUrlOf,
   llm,
+  localOomText,
   modelOf,
   modelWindow,
   ollamaModels,
@@ -129,7 +130,7 @@ export function ProviderSection() {
         messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
         maxTokens: 5,
         temperature: 0,
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(settings.kind === 'device' ? 90_000 : 30_000),
       })) {
         reply += d
       }
@@ -139,9 +140,12 @@ export function ProviderSection() {
           t('aiProvider.works', { model: reach.route.model }) + (reply ? ` «${reply.trim()}»` : ''),
       })
     } catch (err) {
+      const oom = localOomText(err)
       setTest({
         state: 'fail',
-        text: t('aiProvider.failed', { message: err instanceof Error ? err.message : String(err) }),
+        text:
+          oom ??
+          t('aiProvider.failed', { message: err instanceof Error ? err.message : String(err) }),
       })
     }
   }

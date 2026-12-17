@@ -32,6 +32,19 @@ describe('chat messages for a small on-device model', () => {
       { role: 'assistant', content: 'Hello' },
     ])
   })
+
+  it('drops leading assistant turns so strict alternation templates (Gemma 3) never fail', () => {
+    expect(
+      toLocal([
+        { role: 'system', content: 'Be brief.' },
+        { role: 'assistant', content: 'Old orphan reply' },
+        { role: 'user', content: 'Hello' },
+      ]),
+    ).toEqual([
+      { role: 'system', content: 'Be brief.' },
+      { role: 'user', content: 'Hello' },
+    ])
+  })
 })
 
 class MockLlmWorker {

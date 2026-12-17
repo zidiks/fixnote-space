@@ -41,17 +41,17 @@ export const fitOfSpeed = (tokensPerSecond: number): DeviceFit =>
  */
 export function guessFit(model: LocalLlmKey, hw: DeviceHardware): DeviceFit {
   const bytes = LOCAL_LLM_MODELS[model].approxBytes
-  const heavy = bytes > 1e9
+  const heavy = model !== 'small'
   const memory = hw.memoryGb
   if (!hw.gpu) {
     if (heavy) return 'slow'
     return hw.cores >= 8 && (memory === null || memory >= 8) ? 'ok' : 'slow'
   }
-  // If WebGPU reports a tight single-buffer cap smaller than the quantized weights, it falls back to CPU/WASM.
+  // If WebGPU reports a tight single-buffer cap that cannot hold large weight tensors, warn early.
   if (
     typeof hw.maxBufferBytes === 'number' &&
     hw.maxBufferBytes > 0 &&
-    hw.maxBufferBytes < bytes * 0.5
+    hw.maxBufferBytes < Math.min(bytes * 0.5, 256e6)
   ) {
     return heavy ? 'slow' : 'ok'
   }

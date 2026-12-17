@@ -6,6 +6,9 @@ import type { LocalModels } from '@fixnote/core'
  */
 const CACHES = ['transformers-cache', 'fixnote-ocr']
 
+/** Actual model weight files (ignoring tiny metadata like config.json / tokenizer.json). */
+const WEIGHT_FILE_RE = /\.(onnx|onnx_data(_\d+)?|bin|traineddata(\.gz)?)$/i
+
 const filesOf = async (modelId: string) => {
   if (!('caches' in globalThis)) return null
   const out: { cache: Cache; request: Request }[] = []
@@ -24,7 +27,11 @@ export const localModels: LocalModels = {
     for (const name of CACHES) {
       const cache = await caches.open(name)
       for (const request of await cache.keys()) {
-        if (request.url.includes(needle)) return true
+        if (!request.url.includes(needle)) continue
+        // Only treat a model as installed when at least one real weight file is cached, not just
+        // config.json or tokenizer.json left behind by an aborted download.
+        const path = request.url.split('?')[0] ?? request.url
+        if (WEIGHT_FILE_RE.test(path)) return true
       }
     }
     return false

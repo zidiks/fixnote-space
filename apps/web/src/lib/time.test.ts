@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { dateGroup } from './time'
+import { dateGroup, formatRelativeCompact } from './time'
+
+describe('formatRelativeCompact', () => {
+  const now = 1_700_000_000_000
+  it('formats compact units for ru, en, and es', () => {
+    expect(formatRelativeCompact(now - 20_000, 'ru', now)).toBe('сейчас')
+    expect(formatRelativeCompact(now - 5 * 60_000, 'ru', now)).toBe('5 мин')
+    expect(formatRelativeCompact(now - 18 * 3600_000, 'ru', now)).toBe('18 ч')
+    expect(formatRelativeCompact(now - 14 * 86400_000, 'ru', now)).toBe('2 нед')
+    expect(formatRelativeCompact(now - 18 * 3600_000, 'en', now)).toBe('18h')
+    expect(formatRelativeCompact(now - 14 * 86400_000, 'en', now)).toBe('2w')
+    expect(formatRelativeCompact(now - 18 * 3600_000, 'es', now)).toBe('18 h')
+  })
+})
 
 describe('dateGroup', () => {
   const now = new Date(2026, 8, 25, 10, 0) // 25 Sep 2026, 10:00 local

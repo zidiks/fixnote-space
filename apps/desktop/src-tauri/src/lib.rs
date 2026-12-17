@@ -17,7 +17,6 @@ mod files;
 mod http;
 mod icon_refresh;
 mod keys;
-mod link_peek;
 mod links;
 mod mcp;
 mod shortcuts;
@@ -145,7 +144,6 @@ pub fn run() {
         .plugin(shortcuts::plugin())
         .manage(shortcuts::Bound::default())
         .manage(call_pill::CallPillState::default())
-        .manage(link_peek::LinkPeekState::default())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -176,20 +174,12 @@ pub fn run() {
                 // the tray menu.
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    link_peek::hide(window.app_handle());
                     tray::hide(window.app_handle());
                 }
                 tauri::WindowEvent::Resized(_) => {
-                    link_peek::hide(window.app_handle());
                     call_pill::sync_visibility(window.app_handle());
                 }
-                tauri::WindowEvent::Moved(_) => {
-                    link_peek::hide(window.app_handle());
-                }
-                tauri::WindowEvent::Focused(focused) => {
-                    if !focused {
-                        link_peek::hide(window.app_handle());
-                    }
+                tauri::WindowEvent::Focused(_) => {
                     call_pill::sync_visibility(window.app_handle());
                 }
                 _ => {}
@@ -221,8 +211,6 @@ pub fn run() {
             files::check_project_link,
             files::link_project_folder,
             files::sync_project_skills,
-            link_peek::link_peek_show,
-            link_peek::link_peek_hide,
             links::fetch_page,
             blobs::blob_put,
             blobs::blob_get,

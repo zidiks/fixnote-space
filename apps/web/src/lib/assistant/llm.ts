@@ -1,5 +1,10 @@
 import { ChatError } from '@fixnote/ai'
-import { LOCAL_LLM_MODELS, type LocalLlmKey } from '@fixnote/core'
+import {
+  LOCAL_LLM_MODELS,
+  type LocalLlmKey,
+  type LocalLlmStage,
+  RETIRED_LOCAL_LLM_IDS,
+} from '@fixnote/core'
 import { i18n } from '@fixnote/i18n'
 import { create } from 'zustand'
 import { chatTransport, onLocalOnlyChanged, setLocalOnlyCheck } from '../account/account'
@@ -77,8 +82,12 @@ const AI_LEVEL_KEY = 'ai.level'
 
 export interface DeviceInstallState {
   key: LocalLlmKey
-  phase: 'downloading' | 'preparing' | 'measuring'
+  stage: LocalLlmStage
   progress: number
+  loadedBytes?: number | undefined
+  totalBytes?: number | undefined
+  device?: 'webgpu' | 'wasm' | undefined
+  stageStartedAt: number
 }
 
 interface LlmState {
@@ -142,11 +151,23 @@ export async function initLlm(store: Kv) {
   const localOnly = platform.kind === 'desktop' && (await store.get(LOCAL_ONLY_KEY)) === 'on'
   const hasKey = Boolean(await platform.secrets.get(API_KEY_SECRET).catch(() => null))
   const deviceModels = await installedDeviceModels(store)
-  let deviceSpeed: LlmState['deviceSpeed'] = {}
+  const deviceSpeed: LlmState['deviceSpeed'] = {}
   try {
-    deviceSpeed = JSON.parse((await store.get(DEVICE_SPEED_KEY)) ?? '{}') as LlmState['deviceSpeed']
+    const rawSpeed = JSON.parse(
+      (await store.get(DEVICE_SPEED_KEY)) ?? '{}',
+    ) as LlmState['deviceSpeed']
+    // Drop stale speed measurements for keys whose cached weights are no longer present (e.g. upgraded model repos).
+    for (const k of deviceModels) {
+      if (rawSpeed[k]) deviceSpeed[k] = rawSpeed[k]
+    }
   } catch {
     // measured again on the next download
+  }
+  // Quietly reclaim cache space from retired monolithic repos in the background.
+  if (platform.models) {
+    for (const oldId of RETIRED_LOCAL_LLM_IDS) {
+      void platform.models.remove(oldId).catch(() => undefined)
+    }
   }
   const deviceHwChecked = (await store.get(DEVICE_HW_CHECKED_KEY)) === 'on'
   useLlm.setState({
@@ -362,12 +383,16 @@ export async function markDeviceHwChecked() {
   await kv?.set(DEVICE_HW_CHECKED_KEY, 'on')
 }
 
-/** Cancels an active on-device model download / benchmark and frees the worker. */
+/** Cancels an active on-device model download / benchmark, frees the worker, and cleans partial cache. */
 export function cancelDeviceModelInstall() {
   if (!activeDeviceInstall) return
+  const key = useLlm.getState().deviceInstall?.key
   installCancelled = true
   platform.localLlm?.().unload()
   useLlm.setState({ deviceInstall: null, deviceInstallError: null })
+  if (key && !useLlm.getState().deviceModels.includes(key)) {
+    void platform.models?.remove(LOCAL_LLM_MODELS[key].id).catch(() => undefined)
+  }
 }
 
 /**
@@ -385,32 +410,47 @@ export function installDeviceModel(
     const local = platform.localLlm?.()
     if (!local) throw new Error('On-device models are not available here')
     useLlm.setState({
-      deviceInstall: { key, phase: 'downloading', progress: 0 },
+      deviceInstall: {
+        key,
+        stage: 'connecting',
+        progress: 0,
+        totalBytes: LOCAL_LLM_MODELS[key].approxBytes,
+        stageStartedAt: Date.now(),
+      },
       deviceInstallError: null,
     })
     try {
-      await local.load(LOCAL_LLM_MODELS[key].id, (p) => {
-        if (installCancelled) return
-        const clamped = Math.max(0, Math.min(1, p))
-        useLlm.setState((s) => {
-          if (s.deviceInstall?.key !== key) return s
-          // Explicit 0 means the worker fell back (e.g. WebGPU -> WASM) and is fetching fallback weights.
-          if (clamped === 0) {
-            return { deviceInstall: { key, phase: 'downloading', progress: 0 } }
-          }
-          if (clamped >= 0.99) {
-            return { deviceInstall: { key, phase: 'preparing', progress: 0.99 } }
-          }
-          return {
-            deviceInstall: {
-              key,
-              phase: 'downloading',
-              progress: Math.max(s.deviceInstall.progress, clamped),
-            },
-          }
-        })
-        onProgress?.(clamped)
-      })
+      await local.load(
+        LOCAL_LLM_MODELS[key].id,
+        (p) => {
+          if (installCancelled) return
+          onProgress?.(Math.max(0, Math.min(1, p)))
+        },
+        (status) => {
+          if (installCancelled) return
+          const clamped = Math.max(0, Math.min(1, status.progress))
+          useLlm.setState((s) => {
+            if (s.deviceInstall?.key !== key) return s
+            const stageChanged = s.deviceInstall.stage !== status.stage
+            const reset = status.stage === 'fallback' || status.stage === 'connecting'
+            return {
+              deviceInstall: {
+                key,
+                stage: status.stage,
+                progress: reset
+                  ? clamped
+                  : status.stage === 'downloading'
+                    ? Math.max(s.deviceInstall.progress, clamped)
+                    : clamped,
+                loadedBytes: status.loadedBytes ?? (reset ? 0 : s.deviceInstall.loadedBytes),
+                totalBytes: status.totalBytes ?? s.deviceInstall.totalBytes,
+                device: status.device ?? s.deviceInstall.device,
+                stageStartedAt: stageChanged ? Date.now() : s.deviceInstall.stageStartedAt,
+              },
+            }
+          })
+        },
+      )
       if (installCancelled) return
       // Persist installation right after weights load so a slow or timed-out benchmark never loses it.
       const deviceModels = [...new Set([...useLlm.getState().deviceModels, key])].sort(
@@ -420,7 +460,15 @@ export function installDeviceModel(
       await kv?.set(DEVICE_MODELS_KEY, JSON.stringify(deviceModels))
       if (opts.select) await saveProvider({ kind: 'device', deviceModel: key })
 
-      useLlm.setState({ deviceInstall: { key, phase: 'measuring', progress: 1 } })
+      useLlm.setState((s) => ({
+        deviceInstall: {
+          key,
+          stage: 'measuring',
+          progress: 1,
+          device: s.deviceInstall?.device,
+          stageStartedAt: Date.now(),
+        },
+      }))
       // How fast it really is here: the badge in Settings shows this instead of the guess.
       const speed = await local.benchmark(LOCAL_LLM_MODELS[key].id).catch(() => 0)
       if (!installCancelled && speed > 0) {
@@ -430,6 +478,10 @@ export function installDeviceModel(
       }
     } catch (err) {
       if (installCancelled) return
+      // Reclaim partially downloaded files from failed installs so they don't waste gigabytes.
+      if (!useLlm.getState().deviceModels.includes(key)) {
+        void platform.models?.remove(LOCAL_LLM_MODELS[key].id).catch(() => undefined)
+      }
       const oom = localOomText(err)
       const message = err instanceof Error ? err.message : String(err)
       useLlm.setState({

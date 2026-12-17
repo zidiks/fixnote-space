@@ -629,7 +629,6 @@ export function LinksView({ route }: { route: LinksRoute }) {
 
   const handlePeekEnd = useCallback(() => {
     setPeekOpen(false)
-    void platform.linkPeek?.hide().catch(() => undefined)
     if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
     peekCloseTimer.current = setTimeout(() => {
       setPeekTarget(null)
@@ -640,7 +639,6 @@ export function LinksView({ route }: { route: LinksRoute }) {
   useEffect(
     () => () => {
       if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
-      void platform.linkPeek?.hide().catch(() => undefined)
     },
     [],
   )
@@ -2241,10 +2239,9 @@ function extractSavedPageExcerpt(content: string): string {
 }
 
 /**
- * iOS Photos / Safari style long-press Peek overlay: appears smoothly with backdrop blur while
- * holding a bookmark row, renders the live web page inside the card (via native Tauri
- * `link-peek` WebviewWindow on desktop so even X/GitHub/Notion work without X-Frame-Options
- * blocks, or an `<iframe>` on web), and dismisses immediately on pointer release.
+ * iOS Photos / Safari style long-press Peek overlay: renders purely inside the app DOM with
+ * backdrop blur while holding a bookmark row (OG hero image, title, description, saved page
+ * excerpt, folder badges, and URL) and dismisses immediately on pointer release.
  */
 function LinkPeekOverlay({
   note,
@@ -2265,14 +2262,11 @@ function LinkPeekOverlay({
   const url = note.url ?? ''
   const domain = linkHost(url) || url
 
-  const viewportRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
   const [preview, setPreview] = useState<LinkPreview | null>(null)
+  const [loadingPreview, setLoadingPreview] = useState(false)
   const [imageBroken, setImageBroken] = useState(false)
   const [pageExcerpt, setPageExcerpt] = useState('')
-  const [iframeLoaded, setIframeLoaded] = useState(false)
-  const [nativeFailed, setNativeFailed] = useState(false)
-  const hasNativePeek = Boolean(platform.linkPeek)
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => setMounted(true))
@@ -2284,14 +2278,16 @@ function LinkPeekOverlay({
     setPreview(null)
     setImageBroken(false)
     setPageExcerpt('')
-    setIframeLoaded(false)
-    setNativeFailed(false)
+    setLoadingPreview(Boolean(url))
     if (url) {
       void loadPreview(url)
         .then((p) => {
           if (alive && p) setPreview(p)
         })
         .catch(() => undefined)
+        .finally(() => {
+          if (alive) setLoadingPreview(false)
+        })
     }
     void repo
       .getNote(note.id)
@@ -2304,42 +2300,6 @@ function LinkPeekOverlay({
       alive = false
     }
   }, [note.id, url, loadPreview, repo])
-
-  // On desktop, align the native top-level `link-peek` WebviewWindow to the viewport box
-  // once the card settles into place, and hide it immediately when released.
-  useEffect(() => {
-    const peek = platform.linkPeek
-    if (!peek || !url) return
-    if (!open) {
-      void peek.hide().catch(() => undefined)
-      return
-    }
-    if (!mounted) return
-    let cancelled = false
-    const timer = setTimeout(() => {
-      if (cancelled) return
-      const el = viewportRef.current
-      if (!el) return
-      const rect = el.getBoundingClientRect()
-      if (rect.width < 100 || rect.height < 100) return
-      void peek
-        .show({
-          url,
-          x: rect.left,
-          y: rect.top,
-          width: rect.width,
-          height: rect.height,
-        })
-        .catch(() => {
-          if (!cancelled) setNativeFailed(true)
-        })
-    }, 150)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-      void peek.hide().catch(() => undefined)
-    }
-  }, [open, mounted, url])
 
   const shown = open && mounted
   const title = preview?.title?.trim() || note.title || domain
@@ -2359,82 +2319,63 @@ function LinkPeekOverlay({
     >
       <div
         className={cn(
-          'flex h-[min(640px,calc(100vh-4.5rem))] w-[min(920px,calc(100vw-3.5rem))] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          'flex w-[min(560px,calc(100vw-2.5rem))] max-h-[calc(100vh-4.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
           shown ? 'scale-100 opacity-100' : 'scale-[0.94] opacity-0',
         )}
       >
-        {/* Top browser-like bar */}
+        {/* Top bar */}
         <div className="flex h-11 shrink-0 items-center gap-2.5 border-b border-border/80 bg-card px-4">
           <BookmarkFavicon url={url} className="size-4 shrink-0" />
-          <span className="min-w-0 truncate text-xs font-medium text-foreground">{title}</span>
-          <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+          <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {preview?.site || domain}
           </span>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <span className="hidden items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+          {loadingPreview ? (
+            <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
+          ) : null}
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-sm bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
               <FolderIcon className="size-3" />
               {linkFolderName}
             </span>
             {sidebarFolderNames.length > 0 ? (
-              <span className="hidden items-center gap-1 rounded-sm bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand md:inline-flex">
+              <span className="hidden items-center gap-1 rounded-sm bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand sm:inline-flex">
                 {sidebarFolderNames.length === 1
                   ? sidebarFolderNames[0]
                   : `${sidebarFolderNames[0]} +${sidebarFolderNames.length - 1}`}
               </span>
             ) : null}
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t('links.releaseToClose')}
-            </span>
           </div>
         </div>
 
-        {/* Live page viewport (native Tauri WebviewWindow overlays this rect on desktop; iframe on web) */}
-        <div ref={viewportRef} className="relative min-h-0 flex-1 overflow-hidden bg-background">
-          {/* Instant summary / loading backdrop visible until live webview or iframe paints */}
-          <div className="absolute inset-0 flex flex-col overflow-hidden bg-background">
-            {heroImage ? (
-              <div className="max-h-[260px] w-full shrink-0 overflow-hidden border-b border-border/70 bg-muted">
-                <img
-                  src={heroImage}
-                  alt=""
-                  onError={() => setImageBroken(true)}
-                  className="max-h-[260px] w-full object-cover"
-                />
-              </div>
-            ) : null}
-            <div className="mx-auto flex w-full max-w-[600px] flex-1 flex-col justify-center gap-3 px-8 py-6">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                {!nativeFailed ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                <span className="truncate font-mono">{url}</span>
-              </div>
-              <h3 className="text-lg font-semibold leading-6 text-foreground">{title}</h3>
-              {description ? (
-                <p className="line-clamp-4 text-sm leading-5 text-muted-foreground">
-                  {description}
-                </p>
-              ) : null}
-              {pageExcerpt && pageExcerpt !== description ? (
-                <p className="line-clamp-5 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
-                  {pageExcerpt}
-                </p>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Web fallback: live iframe inside the card */}
-          {!hasNativePeek && url ? (
-            <iframe
-              src={url}
-              title={title}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-              referrerPolicy="no-referrer"
-              onLoad={() => setIframeLoaded(true)}
-              className={cn(
-                'relative z-10 size-full border-0 bg-background transition-opacity duration-200',
-                iframeLoaded ? 'opacity-100' : 'opacity-0',
-              )}
+        {/* Hero preview image when available */}
+        {heroImage ? (
+          <div className="max-h-[260px] w-full shrink-0 overflow-hidden border-b border-border/70 bg-muted">
+            <img
+              src={heroImage}
+              alt=""
+              onError={() => setImageBroken(true)}
+              className="max-h-[260px] w-full object-cover"
             />
+          </div>
+        ) : null}
+
+        {/* Content */}
+        <div className="space-y-2.5 overflow-hidden px-5 py-4">
+          <h3 className="text-base font-semibold leading-6 text-foreground">{title}</h3>
+          {description ? (
+            <p className="line-clamp-4 text-sm leading-5 text-muted-foreground">{description}</p>
           ) : null}
+          {pageExcerpt && pageExcerpt !== description ? (
+            <p className="line-clamp-5 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
+              {pageExcerpt}
+            </p>
+          ) : null}
+        </div>
+
+        {/* Footer URL + release hint */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-muted/30 px-4 py-2.5 text-[11px] text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate font-mono">{url}</span>
+          <span className="shrink-0 font-medium">{t('links.releaseToClose')}</span>
         </div>
       </div>
     </div>,

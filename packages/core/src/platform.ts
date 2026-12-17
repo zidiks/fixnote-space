@@ -220,13 +220,35 @@ export interface SystemAudio {
   stop(): Promise<void>
 }
 
+export type LocalLlmStage =
+  | 'connecting'
+  | 'downloading'
+  | 'compiling'
+  | 'probing'
+  | 'fallback'
+  | 'measuring'
+
+export interface LocalLlmStatus {
+  stage: LocalLlmStage
+  progress: number
+  loadedBytes?: number | undefined
+  totalBytes?: number | undefined
+  device?: 'webgpu' | 'wasm' | undefined
+}
+
 /**
  * A language model running in the app itself (models.ts, LOCAL_LLM_MODELS): downloaded once
  * from Settings, then it works without the internet.
  */
 export interface LocalLlm {
   /** Downloads (the first time) and loads `model`. */
-  load(model: string, onProgress?: ProgressListener): Promise<void>
+  load(
+    model: string,
+    onProgress?: ProgressListener,
+    onStatus?: (status: LocalLlmStatus) => void,
+  ): Promise<void>
+  /** Subscribes to load/compile status events (e.g. cold reloads during chat); returns unsubscribe. */
+  onStatus?(cb: (status: LocalLlmStatus) => void): () => void
   /** Frees the model (after it was removed). */
   unload(): void
   /** Generation speed here, in tokens per second (a short answer of the loaded model). */
@@ -364,11 +386,6 @@ export interface Platform {
   readonly checkProjectLink?: (path: string) => Promise<ProjectLinkStatus>
   /** Desktop only: opens a folder picker and writes the skills snippet into AGENTS.md. */
   readonly linkProjectFolder?: (snippet: string) => Promise<LinkedProjectResult | null>
-  /** Desktop only: native live web-page preview window shown during long-press on a link. */
-  readonly linkPeek?: {
-    show(opts: { url: string; x: number; y: number; width: number; height: number }): Promise<void>
-    hide(): Promise<void>
-  }
   /** Desktop only: syncs active folder skills into `<project>/.agents/skills/<slug>/SKILL.md`. */
   readonly syncProjectSkills?: (
     path: string,

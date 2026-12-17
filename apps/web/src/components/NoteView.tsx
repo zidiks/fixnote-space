@@ -24,12 +24,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   Check,
   ChevronRight,
+  Clock,
   ExternalLink,
   Folder,
   FolderInput,
   FolderPlus,
   Inbox,
   Link2,
+  Loader2,
   MessageSquare,
   Mic,
   Paperclip,
@@ -63,7 +65,7 @@ import {
 } from '../lib/queries'
 import { writeSkillMeta } from '../lib/shared/projector'
 import { useShortcutLabel } from '../lib/shortcuts'
-import { formatRelative } from '../lib/time'
+import { formatRelative, formatRelativeCompact } from '../lib/time'
 import { registerVoiceSink, toggleVoice, useVoice } from '../lib/voice/voice'
 import { ConflictBanner } from './ConflictBanner'
 import { DailyBar } from './DailyBar'
@@ -184,11 +186,30 @@ export function NoteView({ id }: { id: string }) {
 
           {/* Status and actions: one group, which wraps below the path in a narrow window. */}
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            <span className="shrink-0 tabular-nums" aria-live="polite">
-              {saveState === 'saving'
-                ? t('note.saving')
-                : t('note.edited', { time: formatRelative(n.updatedAt, i18n.resolvedLanguage) })}
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground/90 tabular-nums select-none"
+                  aria-live="polite"
+                >
+                  {saveState === 'saving' ? (
+                    <Loader2 className="size-3.5 animate-spin opacity-75" />
+                  ) : (
+                    <Clock className="size-3.5 opacity-70" />
+                  )}
+                  <span>
+                    {saveState === 'saving'
+                      ? t('note.saving')
+                      : formatRelativeCompact(n.updatedAt, i18n.resolvedLanguage)}
+                  </span>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {saveState === 'saving'
+                  ? t('note.saving')
+                  : t('note.edited', { time: formatRelative(n.updatedAt, i18n.resolvedLanguage) })}
+              </TooltipContent>
+            </Tooltip>
 
             {/* Link notes get a direct Open in browser action in the top bar. */}
             {n.url ? (

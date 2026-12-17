@@ -1552,15 +1552,25 @@ const en = {
     failed: 'Another app already uses these keys. Pick others.',
   },
   deviceModels: {
+    cardTitle: 'AI right on this device',
     intro:
       'These models run inside Fixnote, on this device. They are good at fixing and shortening text, Tidy up and short answers from your notes; for long tasks Fixnote AI is better.',
     install: 'Install',
     use: 'Use',
+    active: 'Active',
     remove: 'Remove',
     downloading: 'Downloading… {{percent}}%',
     preparing: 'Loading model into memory…',
-    measuring: 'Checking the speed on this device…',
+    measuring: 'Checking speed…',
+    stage: {
+      connecting: 'Connecting to Hugging Face…',
+      compiling: 'Loading into {{backend}} memory…',
+      compilingHint: 'First-time initialization can take up to a minute.',
+      probing: 'Running startup check ({{backend}})…',
+      fallback: 'GPU unavailable, switching to CPU…',
+    },
     failed: 'Could not install the model: {{message}}',
+    offlineTitle: 'Works offline',
     fallback:
       'With a model installed, AI keeps working without the internet: it answers instead of the chosen one.',
     perSecond: 'words/s',
@@ -1576,8 +1586,8 @@ const en = {
     hwGpu: 'WebGPU · Integrated GPU · {{cores}} cores',
     hwCpuOnly: 'CPU only (no WebGPU) · {{cores}} cores',
     models: {
-      small: { name: 'Light', body: 'Qwen3 0.6B: fast, for writing help' },
-      standard: { name: 'Standard', body: 'Qwen3 1.7B: smarter, needs a good computer' },
+      small: { name: 'Light', body: 'Qwen3 0.6B: fast, runs even without a GPU' },
+      standard: { name: 'Standard', body: 'Gemma 3 1B: better Russian & writing, light on memory' },
       large: { name: 'Smart', body: 'Qwen3 4B: highest quality, needs a strong GPU' },
     },
     pick: 'Model',

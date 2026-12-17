@@ -1,3 +1,5 @@
+import type { LocalLlmStatus } from '@fixnote/core'
+
 /** A message of the chat, as the model's template takes it. */
 export interface LocalChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -5,7 +7,7 @@ export interface LocalChatMessage {
 }
 
 export type LlmRequest =
-  | { id: number; op: 'load'; model: string }
+  | { id: number; op: 'load'; model: string; forceWasm?: boolean | undefined }
   | {
       id: number
       op: 'generate'
@@ -13,23 +15,27 @@ export type LlmRequest =
       messages: LocalChatMessage[]
       maxTokens: number
       temperature: number
+      forceWasm?: boolean | undefined
+      compactPromptCap?: boolean | undefined
     }
-  | { id: number; op: 'stop' }
+  | { id: number; op: 'stop'; targetId?: number | undefined }
 
 /** Request without the id the client assigns. */
 export type LlmBody =
-  | { op: 'load'; model: string }
+  | { op: 'load'; model: string; forceWasm?: boolean | undefined }
   | {
       op: 'generate'
       model: string
       messages: LocalChatMessage[]
       maxTokens: number
       temperature: number
+      forceWasm?: boolean | undefined
+      compactPromptCap?: boolean | undefined
     }
-  | { op: 'stop' }
+  | { op: 'stop'; targetId?: number | undefined }
 
 export type LlmResponse =
-  | { kind: 'progress'; progress: number }
+  | { kind: 'progress'; progress: number; status?: LocalLlmStatus }
   | { kind: 'text'; id: number; text: string }
   | {
       kind: 'result'
@@ -40,4 +46,13 @@ export type LlmResponse =
       tokens?: number
       ms?: number
     }
-  | { kind: 'result'; id: number; ok: false; error: string }
+  | {
+      kind: 'result'
+      id: number
+      ok: false
+      error: string
+      device?: 'webgpu' | 'wasm'
+      oom?: boolean
+      /** True when the failure happened inside ONNX Runtime (poisoning transformers.js chains). */
+      poisoned?: boolean
+    }

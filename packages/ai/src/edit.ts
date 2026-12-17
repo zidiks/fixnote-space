@@ -22,6 +22,10 @@ export interface EditInput {
   /** A little of the surrounding text, so the edit fits in. Never changed. */
   before?: string
   after?: string
+  /** Compact native-language prompt for small on-device models (0.6B–4B). */
+  compact?: boolean
+  /** Interface language code (`en`, `ru`, `es`) used for compact prompts. */
+  language?: string
 }
 
 /** Marker the dev backend uses to recognize an edit request; keep it in the prompt. */
@@ -51,7 +55,59 @@ const TASKS: Record<Exclude<EditAction, 'custom' | 'translate'>, string> = {
     'This is a raw dump (dictated or pasted). Turn it into a tidy note: a short "# " title on the first line, then the content as short paragraphs, lists and checklists for anything that sounds like a task. Keep every thought; remove filler words like "um" or "ну вот".',
 }
 
+const COMPACT_EDIT_SYSTEM = {
+  ru: 'Ты редактируешь текст заметки. Верни только готовый исправленный текст без пояснений, приветствий и обёрток кода. Сохраняй язык, смысл, факты и Markdown-разметку.',
+  es: 'Editas el texto de una nota. Devuelve solo el texto corregido, sin explicaciones ni bloques de código. Mantén el idioma, el sentido, los hechos y el formato Markdown.',
+  en: 'You edit note text. Return only the edited text with no preface, explanations, or code fences. Keep the language, meaning, facts, and Markdown formatting.',
+} as const
+
+const COMPACT_TASKS: Record<
+  keyof typeof COMPACT_EDIT_SYSTEM,
+  Record<Exclude<EditAction, 'custom' | 'translate'>, string>
+> = {
+  ru: {
+    rewrite: 'Перепиши текст ясно и естественно, сохранив смысл и примерный объём.',
+    shorten: 'Сократи текст: оставь главное, убери воду и повторы.',
+    reformat: 'Структурируй текст для удобного чтения (абзацы, списки или чек-лист).',
+    fix: 'Исправь только орфографию, грамматику и пунктуацию. Ничего не переписывай.',
+    structure: 'Оформи этот черновик как аккуратную заметку с заголовком # и списками задач.',
+  },
+  es: {
+    rewrite: 'Reescribe el texto con claridad y naturalidad manteniendo el sentido.',
+    shorten: 'Acorta el texto conservando los puntos clave y quitando relleno.',
+    reformat: 'Reorganiza el texto en párrafos cortos, listas o checklist.',
+    fix: 'Corrige solo ortografía, gramática y puntuación.',
+    structure: 'Convierte este borrador en una nota ordenada con título # y listas.',
+  },
+  en: {
+    rewrite: 'Rewrite clearly and naturally with the same meaning and similar length.',
+    shorten: 'Make it shorter: keep key points, remove filler.',
+    reformat: 'Reformat for easy scanning using short paragraphs, lists, or checklists.',
+    fix: 'Fix spelling, grammar, and punctuation only.',
+    structure: 'Turn this raw draft into a clean note with a # title and lists.',
+  },
+}
+
 export function buildEditMessages(input: EditInput): ChatMessage[] {
+  if (input.compact) {
+    const lang = (
+      input.language && input.language in COMPACT_EDIT_SYSTEM ? input.language : 'en'
+    ) as keyof typeof COMPACT_EDIT_SYSTEM
+    const task =
+      input.action === 'custom'
+        ? input.instruction?.trim() || COMPACT_TASKS[lang].rewrite
+        : input.action === 'translate'
+          ? lang === 'ru'
+            ? `Переведи текст на язык: ${input.instruction?.trim() || 'English'}.`
+            : lang === 'es'
+              ? `Traduce el texto a: ${input.instruction?.trim() || 'English'}.`
+              : `Translate the text into ${input.instruction?.trim() || 'English'}.`
+          : COMPACT_TASKS[lang][input.action]
+    return [
+      { role: 'system', content: COMPACT_EDIT_SYSTEM[lang] },
+      { role: 'user', content: `${task}\n\n${input.text}` },
+    ]
+  }
   const task =
     input.action === 'custom'
       ? `Do what the user asks with the fragment: ${input.instruction?.trim() || 'improve it'}`

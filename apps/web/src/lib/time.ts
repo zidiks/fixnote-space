@@ -40,6 +40,44 @@ export function formatRelative(ts: number, lang: string | undefined, now = Date.
   return rtf.format(0, 'second')
 }
 
+const COMPACT_UNITS: Record<
+  'en' | 'ru' | 'es',
+  {
+    now: string
+    minute: string
+    hour: string
+    day: string
+    week: string
+    month: string
+    year: string
+  }
+> = {
+  en: { now: 'now', minute: 'm', hour: 'h', day: 'd', week: 'w', month: 'mo', year: 'y' },
+  ru: { now: 'сейчас', minute: 'мин', hour: 'ч', day: 'д', week: 'нед', month: 'мес', year: 'г' },
+  es: { now: 'ahora', minute: 'min', hour: 'h', day: 'd', week: 'sem', month: 'mes', year: 'a' },
+}
+
+/** Ultra-compact relative timestamp for tight headers: `18h` / `18 ч` / `2 нед` / `now`. */
+export function formatRelativeCompact(
+  ts: number,
+  lang: string | undefined,
+  now = Date.now(),
+): string {
+  const base = lang?.toLowerCase().slice(0, 2)
+  const dict =
+    base === 'ru' ? COMPACT_UNITS.ru : base === 'es' ? COMPACT_UNITS.es : COMPACT_UNITS.en
+  const spaced = base === 'ru' || base === 'es'
+  const abs = Math.abs(Math.round((ts - now) / 1000))
+  for (const [unit, seconds] of UNITS) {
+    if (abs >= seconds) {
+      const value = Math.round(abs / seconds)
+      const suffix = dict[unit as keyof typeof dict]
+      return spaced ? `${value} ${suffix}` : `${value}${suffix}`
+    }
+  }
+  return dict.now
+}
+
 /** Short date for cards: time today, day and month this year, full date otherwise. */
 export function formatCardDate(ts: number, lang: string | undefined, now = new Date()): string {
   const d = new Date(ts)

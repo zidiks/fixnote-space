@@ -16,6 +16,12 @@ describe('localModels.has', () => {
               {
                 url: 'https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/model.onnx',
               },
+              {
+                url: 'https://huggingface.co/onnx-community/partial-only/resolve/main/config.json',
+              },
+              {
+                url: 'https://huggingface.co/onnx-community/partial-only/resolve/main/tokenizer.json',
+              },
             ] as Request[],
         ),
         match,
@@ -42,6 +48,7 @@ describe('localModels.has', () => {
     expect(match).not.toHaveBeenCalled()
 
     expect(await localModels.has?.('tessdata')).toBe(true)
+    expect(await localModels.has?.('onnx-community/partial-only')).toBe(false)
     expect(await localModels.has?.('missing/model')).toBe(false)
     expect(match).not.toHaveBeenCalled()
   })

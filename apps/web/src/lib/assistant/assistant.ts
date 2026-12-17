@@ -41,6 +41,7 @@ import {
 import { i18n } from '@fixnote/i18n'
 import { create } from 'zustand'
 import { aiRefusalText } from '../plan'
+import { platform } from '../platform'
 import {
   actionCollector,
   type ConfirmAnswer,
@@ -386,7 +387,7 @@ async function measureContext() {
   const { settings, level } = useLlm.getState()
   const onDevice = isUsingDeviceModel()
   const tokens =
-    SYSTEM_TOKENS +
+    (onDevice ? 250 : SYSTEM_TOKENS) +
     (onDevice ? 0 : TOOLS_TOKENS) +
     estimateTokens(useAssistant.getState().memoryText) +
     (mem.summary ? estimateTokens(mem.summary) : 0) +
@@ -504,9 +505,27 @@ export async function ask(
       d.onNotesChanged()
     },
   })
+  let offLocalStatus: (() => void) | undefined
   try {
     const limits = contextLimits()
     const onDevice = route.url === 'local://chat'
+    if (onDevice) {
+      offLocalStatus = platform.localLlm?.().onStatus?.((st) => {
+        if (text) return
+        const backend = st.device === 'webgpu' ? 'GPU' : st.device === 'wasm' ? 'CPU' : 'GPU'
+        if (st.stage === 'downloading') {
+          set({
+            activity: i18n.t('deviceModels.downloading', {
+              percent: Math.round(st.progress * 100),
+            }),
+          })
+        } else if (st.stage === 'compiling' || st.stage === 'probing') {
+          set({ activity: i18n.t('deviceModels.stage.compiling', { backend }) })
+        } else if (st.stage === 'fallback') {
+          set({ activity: i18n.t('deviceModels.stage.fallback') })
+        }
+      })
+    }
     // "Think harder" (Settings → AI) is for Fixnote AI; other models are what the person chose.
     const { settings, level } = useLlm.getState()
     const hard = settings.kind === 'fixnote' && level === 'hard' && !onDevice
@@ -586,7 +605,7 @@ export async function ask(
           return `Remembered: "${fact.trim()}". It comes with every chat from now on.`
         },
         onText: (t) => {
-          if (!text) set({ status: 'answering' })
+          if (!text) set({ status: 'answering', activity: null })
           text = t
           patchMessage(answer.id, { content: t })
         },
@@ -629,6 +648,7 @@ export async function ask(
     })
     if (!aborted) doneTimer = setTimeout(() => set({ status: 'idle' }), 4000)
   } finally {
+    offLocalStatus?.()
     if (controller === ctrl) controller = null
     set({ activity: null })
     if (done.items.length) {

@@ -15,13 +15,20 @@ export const SEARCH_MODEL: ModelInfo = { id: 'Xenova/multilingual-e5-small', app
 /**
  * Language models that run in the app itself (Settings → AI → On this device), lightest first:
  * for writing help, Tidy up and answers from notes without the internet, or for people who want
- * nothing to leave the device. Qwen3 (Apache-2.0), 4-bit ONNX; on WebGPU when there is one.
+ * nothing to leave the device. Larger tiers use external-data sharded ONNX repos so 32-bit
+ * onnxruntime-web WASM never OOMs parsing a monolithic multi-GB protobuf.
  */
 export const LOCAL_LLM_MODELS = {
   small: { id: 'onnx-community/Qwen3-0.6B-ONNX', approxBytes: 570e6 },
-  standard: { id: 'onnx-community/Qwen3-1.7B-ONNX', approxBytes: 1.3e9 },
-  large: { id: 'onnx-community/Qwen3-4B-ONNX', approxBytes: 2.5e9 },
+  standard: { id: 'onnx-community/gemma-3-1b-it-ONNX-GQA', approxBytes: 763e6 },
+  large: { id: 'onnx-community/Qwen3-4B-Instruct-2507-ONNX', approxBytes: 2.89e9 },
 } as const satisfies Record<string, ModelInfo>
+
+/** Previously shipped monolithic/legacy repos cleaned up automatically from browser cache. */
+export const RETIRED_LOCAL_LLM_IDS = [
+  'onnx-community/Qwen3-1.7B-ONNX',
+  'onnx-community/Qwen3-4B-ONNX',
+] as const
 
 export type LocalLlmKey = keyof typeof LOCAL_LLM_MODELS
 

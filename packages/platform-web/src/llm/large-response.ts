@@ -13,8 +13,8 @@
  */
 
 const CHUNK_BYTES = 32 * 1024 * 1024
-/** Stream any BufferSource above 512 MiB so we never approach Blink's 2 GiB INT32_MAX cap. */
-export const LARGE_RESPONSE_THRESHOLD = 512 * 1024 * 1024
+/** Stream BufferSource bodies >= 1.5 GB so we never hit Blink's 2 GiB INT32_MAX cap, while keeping normal shards fast. */
+export const LARGE_RESPONSE_THRESHOLD = 1_500_000_000
 
 const PATCHED = Symbol('fixnote.largeResponsePatched')
 

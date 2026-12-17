@@ -1568,15 +1568,25 @@ const es: LocaleResource = {
     failed: 'Otra app ya usa estas teclas. Elige otras.',
   },
   deviceModels: {
+    cardTitle: 'IA directamente en este dispositivo',
     intro:
       'Estos modelos funcionan dentro de Fixnote, en este dispositivo. Sirven para corregir y acortar textos, Poner orden y respuestas cortas a partir de tus notas; para tareas largas, Fixnote AI es mejor.',
     install: 'Instalar',
     use: 'Usar',
+    active: 'Activa',
     remove: 'Eliminar',
     downloading: 'Descargando… {{percent}}%',
     preparing: 'Cargando modelo en memoria…',
-    measuring: 'Comprobando la velocidad en este dispositivo…',
+    measuring: 'Midiendo velocidad…',
+    stage: {
+      connecting: 'Conectando con Hugging Face…',
+      compiling: 'Cargando en memoria ({{backend}})…',
+      compilingHint: 'La primera inicialización puede tardar hasta un minuto.',
+      probing: 'Comprobando arranque ({{backend}})…',
+      fallback: 'GPU no disponible, cambiando a CPU…',
+    },
     failed: 'No se pudo instalar el modelo: {{message}}',
+    offlineTitle: 'Funciona sin internet',
     fallback:
       'Con un modelo instalado, la IA sigue funcionando sin internet: responde en lugar del elegido.',
     perSecond: 'palabras/s',
@@ -1593,8 +1603,11 @@ const es: LocaleResource = {
     hwGpu: 'WebGPU · GPU integrada · {{cores}} núcleos',
     hwCpuOnly: 'Solo CPU (sin WebGPU) · {{cores}} núcleos',
     models: {
-      small: { name: 'Ligero', body: 'Qwen3 0.6B: rápido, para ayudar a escribir' },
-      standard: { name: 'Estándar', body: 'Qwen3 1.7B: más listo, necesita un buen ordenador' },
+      small: { name: 'Ligero', body: 'Qwen3 0.6B: rápido, funciona incluso sin GPU' },
+      standard: {
+        name: 'Estándar',
+        body: 'Gemma 3 1B: mejor redacción e idiomas, ligero en memoria',
+      },
       large: { name: 'Avanzado', body: 'Qwen3 4B: mayor calidad, necesita una buena GPU' },
     },
     pick: 'Modelo',

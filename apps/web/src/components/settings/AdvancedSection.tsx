@@ -252,7 +252,7 @@ function ModelsSection() {
       </div>
 
       {platform.localLlm ? (
-        <div className="space-y-2">
+        <div className="space-y-3 pt-2">
           <h4 className="text-sm font-medium">{t('models.language')}</h4>
           <DeviceModels />
         </div>
