@@ -380,6 +380,14 @@ export interface Platform {
   readonly updater?: AppUpdater
   /** Opens a link in the system browser (desktop) or a new tab (web). */
   openExternal(url: string): Promise<void>
+  /**
+   * Desktop only: native live web-page preview (`link-peek`) aligned to CSS pixel bounds inside
+   * the main window while holding a saved link.
+   */
+  readonly linkPeek?: {
+    show(url: string, rect: { x: number; y: number; width: number; height: number }): Promise<void>
+    hide(): Promise<void>
+  }
   /** Lets the user save a file. Desktop: native "Save as" dialog. Web: a download. */
   saveFile(name: string, data: Uint8Array, mime: string): Promise<'saved' | 'cancelled'>
   /** Desktop only: checks whether a linked project path exists on disk and has the skills snippet. */

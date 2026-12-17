@@ -172,6 +172,10 @@ export function createTauriPlatform(): Platform {
     // Pages are read by the app itself: no server learns which links a note contains.
     fetchPage: (url) => invoke<FetchedPage>('fetch_page', { url }),
     openExternal: (url) => openUrl(url),
+    linkPeek: {
+      show: (url, rect) => invoke<void>('link_peek_show', { url, ...rect }),
+      hide: () => invoke<void>('link_peek_hide'),
+    },
     updater: tauriUpdater(),
     mcp: {
       info: () => invoke('mcp_info'),

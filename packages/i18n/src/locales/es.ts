@@ -1569,8 +1569,7 @@ const es: LocaleResource = {
   },
   deviceModels: {
     cardTitle: 'IA directamente en este dispositivo',
-    intro:
-      'Estos modelos funcionan dentro de Fixnote, en este dispositivo. Sirven para corregir y acortar textos, Poner orden y respuestas cortas a partir de tus notas; para tareas largas, Fixnote AI es mejor.',
+    intro: 'Funcionan en local y sin internet, para editar texto y respuestas cortas.',
     install: 'Instalar',
     use: 'Usar',
     active: 'Activa',
@@ -1586,9 +1585,6 @@ const es: LocaleResource = {
       fallback: 'GPU no disponible, cambiando a CPU…',
     },
     failed: 'No se pudo instalar el modelo: {{message}}',
-    offlineTitle: 'Funciona sin internet',
-    fallback:
-      'Con un modelo instalado, la IA sigue funcionando sin internet: responde en lugar del elegido.',
     perSecond: 'palabras/s',
     measured: 'Medido en este dispositivo',
     guessed: 'Estimado según el hardware (la velocidad real se mide al instalar)',
@@ -1603,17 +1599,23 @@ const es: LocaleResource = {
     hwGpu: 'WebGPU · GPU integrada · {{cores}} núcleos',
     hwCpuOnly: 'Solo CPU (sin WebGPU) · {{cores}} núcleos',
     models: {
-      small: { name: 'Ligero', body: 'Qwen3 0.6B: rápido, funciona incluso sin GPU' },
-      standard: {
-        name: 'Estándar',
-        body: 'Gemma 3 1B: mejor redacción e idiomas, ligero en memoria',
+      small: {
+        name: 'Qwen3 0.6B',
+        body: 'Modelo compacto de Alibaba. Rápido, funciona también en CPU.',
       },
-      large: { name: 'Avanzado', body: 'Qwen3 4B: mayor calidad, necesita una buena GPU' },
+      standard: {
+        name: 'Gemma 3 1B',
+        body: 'Modelo ligero de Google. Equilibrio entre velocidad, calidad y memoria.',
+      },
+      large: {
+        name: 'Qwen3 4B',
+        body: 'Modelo de Alibaba para tareas complejas. Requiere WebGPU y más memoria.',
+      },
     },
     pick: 'Modelo',
     installMore: 'Instalar un modelo en este dispositivo…',
     outOfMemory:
-      'No hay suficiente memoria en este dispositivo para este modelo local. Prueba el modelo Ligero (Qwen3 0.6B), una nota más corta o Fixnote AI.',
+      'No hay suficiente memoria en este dispositivo para este modelo. Prueba Qwen3 0.6B, una nota más corta o Fixnote AI.',
   },
   models: {
     language: 'Modelos de lenguaje',

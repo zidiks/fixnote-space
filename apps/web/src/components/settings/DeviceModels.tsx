@@ -8,8 +8,10 @@ import {
 import { useTranslation } from '@fixnote/i18n'
 import { Button, cn, Logo } from '@fixnote/ui'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, Check, Cpu, RefreshCw, Sparkles, Trash2, WifiOff, Zap } from 'lucide-react'
+import { AlertCircle, Check, Cpu, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import gemma from '../../assets/gemma.svg'
+import qwen from '../../assets/qwen.svg'
 import {
   cancelDeviceModelInstall,
   type DeviceInstallState,
@@ -34,10 +36,10 @@ const FIT_DOT: Record<DeviceFit, string> = {
   slow: 'bg-destructive',
 }
 
-const MODEL_ICON: Record<LocalLlmKey, typeof Zap> = {
-  small: Zap,
-  standard: Sparkles,
-  large: Cpu,
+const MODEL_LOGO: Record<LocalLlmKey, string> = {
+  small: qwen,
+  standard: gemma,
+  large: qwen,
 }
 
 /** Quiet inline fit indicator: a small status dot plus muted text (used here and in ModelPicker). */
@@ -69,25 +71,24 @@ export function FitBadge({
 }
 
 function ModelMark({
-  modelKey,
+  logo,
   active,
   className,
 }: {
-  modelKey: LocalLlmKey
+  logo: string
   active?: boolean
   className?: string
 }) {
-  const Icon = MODEL_ICON[modelKey]
   return (
     <span
       aria-hidden
       className={cn(
         'flex size-11 shrink-0 items-center justify-center rounded-xl border bg-card shadow-xs transition-colors',
-        active ? 'border-brand/45 text-brand' : 'text-foreground/75',
+        active && 'border-brand/50',
         className,
       )}
     >
-      <Icon className="size-5 stroke-[1.75]" />
+      <img alt="" src={logo} className="size-6" />
     </span>
   )
 }
@@ -111,11 +112,10 @@ function LocalModelsIllustration() {
           strokeLinejoin="round"
           opacity=".48"
         >
-          <path d="M47 36Q72 36 83 63m-8-4 8 4 2-9M177 36Q152 36 141 63m8-4-8 4-2-9M112 40v12m-5-5 5 5 5-5" />
+          <path d="M68 35Q90 35 97 62m-7-5 7 5 3-8M156 35Q134 35 127 62m7-5-7 5-3-8" />
         </svg>
-        <ModelMark modelKey="small" className="absolute top-4 left-0 size-10 -rotate-6" />
-        <ModelMark modelKey="standard" className="absolute top-0 left-[94px] size-9 rounded-lg" />
-        <ModelMark modelKey="large" className="absolute top-4 right-0 size-10 rotate-6" />
+        <ModelMark logo={qwen} className="absolute top-3 left-5 size-10 -rotate-6" />
+        <ModelMark logo={gemma} className="absolute top-3 right-5 size-10 rotate-6" />
         <span className="absolute bottom-5 left-[87px] flex size-[50px] items-center justify-center rounded-2xl bg-brand text-brand-foreground shadow-sm">
           <Logo variant="mark" height={28} />
         </span>
@@ -296,7 +296,7 @@ export function DeviceModels() {
 
           return (
             <div key={key} className="flex flex-wrap items-center gap-3">
-              <ModelMark modelKey={key} active={active} />
+              <ModelMark logo={MODEL_LOGO[key]} active={active} />
               <div className="min-w-0 flex-1 basis-[200px] space-y-0.5">
                 <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
                   <span>{t(`deviceModels.models.${key}.name`)}</span>
@@ -401,15 +401,6 @@ export function DeviceModels() {
           <span>{error}</span>
         </div>
       )}
-
-      {/* Calm offline footer card matching the bottom row in McpSection. */}
-      <div className="flex items-start gap-3 rounded-xl border px-4 py-3">
-        <WifiOff className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <div className="space-y-0.5">
-          <p className="text-sm font-medium">{t('deviceModels.offlineTitle')}</p>
-          <p className="text-xs text-muted-foreground">{t('deviceModels.fallback')}</p>
-        </div>
-      </div>
     </div>
   )
 }

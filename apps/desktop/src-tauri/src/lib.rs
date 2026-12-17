@@ -17,6 +17,7 @@ mod files;
 mod http;
 mod icon_refresh;
 mod keys;
+mod link_peek;
 mod links;
 mod mcp;
 mod shortcuts;
@@ -174,12 +175,20 @@ pub fn run() {
                 // the tray menu.
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
+                    link_peek::hide(window.app_handle());
                     tray::hide(window.app_handle());
                 }
                 tauri::WindowEvent::Resized(_) => {
+                    link_peek::hide(window.app_handle());
                     call_pill::sync_visibility(window.app_handle());
                 }
-                tauri::WindowEvent::Focused(_) => {
+                tauri::WindowEvent::Moved(_) => {
+                    link_peek::hide(window.app_handle());
+                }
+                tauri::WindowEvent::Focused(focused) => {
+                    if !focused {
+                        link_peek::hide(window.app_handle());
+                    }
                     call_pill::sync_visibility(window.app_handle());
                 }
                 _ => {}
@@ -211,6 +220,8 @@ pub fn run() {
             files::check_project_link,
             files::link_project_folder,
             files::sync_project_skills,
+            link_peek::link_peek_show,
+            link_peek::link_peek_hide,
             links::fetch_page,
             blobs::blob_put,
             blobs::blob_get,
@@ -243,6 +254,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => tray::show(app),
             tauri::RunEvent::Exit => {
+                link_peek::hide(app);
                 if let Some(bridge) = app.try_state::<embed_bridge::EmbedBridgeState>() {
                     bridge.cleanup();
                 }

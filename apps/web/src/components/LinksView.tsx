@@ -628,6 +628,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
   )
 
   const handlePeekEnd = useCallback(() => {
+    void platform.linkPeek?.hide()
     setPeekOpen(false)
     if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
     peekCloseTimer.current = setTimeout(() => {
@@ -639,6 +640,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
   useEffect(
     () => () => {
       if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
+      void platform.linkPeek?.hide()
     },
     [],
   )
@@ -2239,9 +2241,11 @@ function extractSavedPageExcerpt(content: string): string {
 }
 
 /**
- * iOS Photos / Safari style long-press Peek overlay: renders purely inside the app DOM with
- * backdrop blur while holding a bookmark row (OG hero image, title, description, saved page
- * excerpt, folder badges, and URL) and dismisses immediately on pointer release.
+ * iOS Photos / Safari style long-press Peek overlay.
+ *
+ * On desktop, positions a parented native `WebviewWindow` over the viewport area so any site
+ * renders live (bypassing `X-Frame-Options` / `frame-ancestors`) and destroys it immediately on
+ * pointer release. On the web, falls back to an in-app OG preview + saved page excerpt card.
  */
 function LinkPeekOverlay({
   note,
@@ -2261,6 +2265,8 @@ function LinkPeekOverlay({
   const loadPreview = useLoadPreview()
   const url = note.url ?? ''
   const domain = linkHost(url) || url
+  const hasNativePeek = Boolean(platform.linkPeek)
+  const viewportRef = useRef<HTMLDivElement>(null)
 
   const [mounted, setMounted] = useState(false)
   const [preview, setPreview] = useState<LinkPreview | null>(null)
@@ -2273,7 +2279,34 @@ function LinkPeekOverlay({
     return () => cancelAnimationFrame(raf)
   }, [])
 
+  // Desktop: align the parented native WebView2 / WKWebView to the viewport box.
   useEffect(() => {
+    if (!hasNativePeek || !url) return
+    if (!open) {
+      void platform.linkPeek?.hide()
+      return
+    }
+    const raf = requestAnimationFrame(() => {
+      const rect = viewportRef.current?.getBoundingClientRect()
+      if (!rect || rect.width < 40 || rect.height < 40) return
+      void platform.linkPeek
+        ?.show(url, {
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+        })
+        .catch(() => undefined)
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      void platform.linkPeek?.hide()
+    }
+  }, [hasNativePeek, open, url])
+
+  // Web fallback: fetch OG metadata + saved page excerpt when there is no native live webview.
+  useEffect(() => {
+    if (hasNativePeek) return
     let alive = true
     setPreview(null)
     setImageBroken(false)
@@ -2299,7 +2332,7 @@ function LinkPeekOverlay({
     return () => {
       alive = false
     }
-  }, [note.id, url, loadPreview, repo])
+  }, [hasNativePeek, note.id, url, loadPreview, repo])
 
   const shown = open && mounted
   const title = preview?.title?.trim() || note.title || domain
@@ -2310,7 +2343,7 @@ function LinkPeekOverlay({
     <div
       aria-hidden={!open}
       className={cn(
-        'pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6 transition-[opacity,backdrop-filter] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6 transition-[opacity,backdrop-filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
         shown
           ? 'bg-background/45 opacity-100 backdrop-blur-[6px]'
           : 'bg-background/0 opacity-0 backdrop-blur-none',
@@ -2319,8 +2352,11 @@ function LinkPeekOverlay({
     >
       <div
         className={cn(
-          'flex w-[min(560px,calc(100vw-2.5rem))] max-h-[calc(100vh-4.5rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
-          shown ? 'scale-100 opacity-100' : 'scale-[0.94] opacity-0',
+          'flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          hasNativePeek
+            ? 'h-[min(640px,calc(100vh-4.5rem))] w-[min(920px,calc(100vw-3rem))]'
+            : 'max-h-[calc(100vh-4.5rem)] w-[min(560px,calc(100vw-2.5rem))]',
+          shown ? 'opacity-100' : 'opacity-0',
         )}
       >
         {/* Top bar */}
@@ -2329,7 +2365,7 @@ function LinkPeekOverlay({
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {preview?.site || domain}
           </span>
-          {loadingPreview ? (
+          {!hasNativePeek && loadingPreview ? (
             <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
           ) : null}
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -2347,30 +2383,47 @@ function LinkPeekOverlay({
           </div>
         </div>
 
-        {/* Hero preview image when available */}
-        {heroImage ? (
-          <div className="max-h-[260px] w-full shrink-0 overflow-hidden border-b border-border/70 bg-muted">
-            <img
-              src={heroImage}
-              alt=""
-              onError={() => setImageBroken(true)}
-              className="max-h-[260px] w-full object-cover"
-            />
+        {hasNativePeek ? (
+          /* Desktop live WebView2 / WKWebView mounts right over this viewport box */
+          <div
+            ref={viewportRef}
+            className="relative flex flex-1 items-center justify-center bg-background"
+          >
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              <span>{domain}</span>
+            </div>
           </div>
-        ) : null}
+        ) : (
+          <>
+            {/* Hero preview image when available (web fallback) */}
+            {heroImage ? (
+              <div className="max-h-[260px] w-full shrink-0 overflow-hidden border-b border-border/70 bg-muted">
+                <img
+                  src={heroImage}
+                  alt=""
+                  onError={() => setImageBroken(true)}
+                  className="max-h-[260px] w-full object-cover"
+                />
+              </div>
+            ) : null}
 
-        {/* Content */}
-        <div className="space-y-2.5 overflow-hidden px-5 py-4">
-          <h3 className="text-base font-semibold leading-6 text-foreground">{title}</h3>
-          {description ? (
-            <p className="line-clamp-4 text-sm leading-5 text-muted-foreground">{description}</p>
-          ) : null}
-          {pageExcerpt && pageExcerpt !== description ? (
-            <p className="line-clamp-5 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
-              {pageExcerpt}
-            </p>
-          ) : null}
-        </div>
+            {/* Content (web fallback) */}
+            <div className="space-y-2.5 overflow-hidden px-5 py-4">
+              <h3 className="text-base font-semibold leading-6 text-foreground">{title}</h3>
+              {description ? (
+                <p className="line-clamp-4 text-sm leading-5 text-muted-foreground">
+                  {description}
+                </p>
+              ) : null}
+              {pageExcerpt && pageExcerpt !== description ? (
+                <p className="line-clamp-5 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
+                  {pageExcerpt}
+                </p>
+              ) : null}
+            </div>
+          </>
+        )}
 
         {/* Footer URL + release hint */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-muted/30 px-4 py-2.5 text-[11px] text-muted-foreground">

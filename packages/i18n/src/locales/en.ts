@@ -1553,8 +1553,7 @@ const en = {
   },
   deviceModels: {
     cardTitle: 'AI right on this device',
-    intro:
-      'These models run inside Fixnote, on this device. They are good at fixing and shortening text, Tidy up and short answers from your notes; for long tasks Fixnote AI is better.',
+    intro: 'Run locally and offline — for text edits and short answers.',
     install: 'Install',
     use: 'Use',
     active: 'Active',
@@ -1570,9 +1569,6 @@ const en = {
       fallback: 'GPU unavailable, switching to CPU…',
     },
     failed: 'Could not install the model: {{message}}',
-    offlineTitle: 'Works offline',
-    fallback:
-      'With a model installed, AI keeps working without the internet: it answers instead of the chosen one.',
     perSecond: 'words/s',
     measured: 'Measured on this device',
     guessed: 'Estimated from this device’s hardware (real speed is measured after install)',
@@ -1586,14 +1582,20 @@ const en = {
     hwGpu: 'WebGPU · Integrated GPU · {{cores}} cores',
     hwCpuOnly: 'CPU only (no WebGPU) · {{cores}} cores',
     models: {
-      small: { name: 'Light', body: 'Qwen3 0.6B: fast, runs even without a GPU' },
-      standard: { name: 'Standard', body: 'Gemma 3 1B: better Russian & writing, light on memory' },
-      large: { name: 'Smart', body: 'Qwen3 4B: highest quality, needs a strong GPU' },
+      small: { name: 'Qwen3 0.6B', body: 'Compact model by Alibaba. Fast, runs on CPU too.' },
+      standard: {
+        name: 'Gemma 3 1B',
+        body: 'Lightweight model by Google. Balanced speed, quality, and memory.',
+      },
+      large: {
+        name: 'Qwen3 4B',
+        body: 'Larger Alibaba model for complex tasks. Requires WebGPU and more memory.',
+      },
     },
     pick: 'Model',
     installMore: 'Install a model on this device…',
     outOfMemory:
-      'Not enough memory on this device for this local model. Try the Light model (Qwen3 0.6B), a shorter note, or Fixnote AI.',
+      'Not enough memory on this device for this model. Try Qwen3 0.6B, a shorter note, or Fixnote AI.',
   },
   models: {
     language: 'Language models',
