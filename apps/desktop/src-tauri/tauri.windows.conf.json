@@ -12,7 +12,7 @@
         "decorations": false,
         "shadow": true,
         "dragDropEnabled": false,
-        "additionalBrowserArgs": "--disable-features=WebRtcAllowInputVolumeAdjustment"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,WebRtcAllowInputVolumeAdjustment"
       }
     ]
   }

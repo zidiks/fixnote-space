@@ -77,6 +77,11 @@ fn ensure_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
         builder = builder.transparent(true).shadow(false);
     }
 
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.additional_browser_args(crate::webview::BROWSER_ARGS);
+    }
+
     if let Ok(Some(monitor)) = app.primary_monitor() {
         let scale = monitor.scale_factor();
         let pos = monitor.position();

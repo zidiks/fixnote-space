@@ -267,11 +267,49 @@ fn set_media_hidden(win: &WebviewWindow, hidden: bool) {
     ));
 }
 
-/// Reveals both the inner `wry` webview (required on Windows when the window was created with
-/// `.visible(false)`, because `wry` creates its WebView2 child HWND hidden and with
-/// `ICoreWebView2Controller::SetIsVisible(false)`) and the outer `tao` window, in strict UI-thread
-/// FIFO order without stealing focus.
-fn reveal_peek_window(win: &WebviewWindow) {
+/// Reveals the peek window without stealing focus from `main`.
+///
+/// On macOS, `tao`'s `win.show()` calls `makeKeyAndOrderFront:`, which steals key focus from
+/// `main`, triggering `WindowEvent::Focused(false)` -> `link_peek::dispose()`. Using AppKit
+/// `addChildWindow:ordered:NSWindowAbove` + `orderFront:nil` keeps `main` as the key window.
+#[cfg(target_os = "macos")]
+fn reveal_peek_window(app: &AppHandle, win: &WebviewWindow) {
+    use objc2::{msg_send, runtime::AnyObject};
+
+    set_media_hidden(win, false);
+    let webview: &Webview = win.as_ref();
+    let _ = webview.show();
+    let app_handle = app.clone();
+    let peek = win.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Ok(peek_ptr) = peek.ns_window() else {
+            return;
+        };
+        let peek_ns = peek_ptr.cast::<AnyObject>();
+        // SAFETY: runs on the AppKit main thread while `peek` and `main` own their NSWindows.
+        unsafe {
+            let _: () = msg_send![peek_ns, setIgnoresMouseEvents: true];
+            // NSWindowCollectionBehaviorFullScreenAuxiliary (1 << 8) allows the peek child window
+            // to appear above `main` even when Fixnote is in a macOS Fullscreen Space.
+            let behavior: usize = msg_send![peek_ns, collectionBehavior];
+            let _: () = msg_send![peek_ns, setCollectionBehavior: behavior | (1usize << 8)];
+            if let Some(main) = app_handle.get_webview_window("main") {
+                if let Ok(main_ptr) = main.ns_window() {
+                    let main_ns = main_ptr.cast::<AnyObject>();
+                    let _: () = msg_send![main_ns, addChildWindow: peek_ns, ordered: 1isize];
+                }
+            }
+            let nil = std::ptr::null_mut::<AnyObject>();
+            let _: () = msg_send![peek_ns, orderFront: nil];
+        }
+    });
+}
+
+/// Reveals both the inner `wry` webview (required on Windows when created with `.visible(false)`,
+/// because `wry` creates its WebView2 child HWND hidden and with `SetIsVisible(false)`) and the
+/// outer `tao` window in strict UI-thread FIFO order without stealing focus.
+#[cfg(not(target_os = "macos"))]
+fn reveal_peek_window(_app: &AppHandle, win: &WebviewWindow) {
     configure_input_passthrough(win);
     set_media_hidden(win, false);
     let webview: &Webview = win.as_ref();
@@ -281,8 +319,37 @@ fn reveal_peek_window(win: &WebviewWindow) {
     configure_input_passthrough(win);
 }
 
+/// Detaches and orders out the peek window on macOS while keeping its `WKWebView` warm until
+/// `dispose()`.
+#[cfg(target_os = "macos")]
+fn hide_peek_window(app: &AppHandle, win: &WebviewWindow) {
+    use objc2::{msg_send, runtime::AnyObject};
+
+    set_media_hidden(win, true);
+    let app_handle = app.clone();
+    let peek = win.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Ok(peek_ptr) = peek.ns_window() else {
+            return;
+        };
+        let peek_ns = peek_ptr.cast::<AnyObject>();
+        // SAFETY: runs on the AppKit main thread while `peek` and `main` own their NSWindows.
+        unsafe {
+            if let Some(main) = app_handle.get_webview_window("main") {
+                if let Ok(main_ptr) = main.ns_window() {
+                    let main_ns = main_ptr.cast::<AnyObject>();
+                    let _: () = msg_send![main_ns, removeChildWindow: peek_ns];
+                }
+            }
+            let nil = std::ptr::null_mut::<AnyObject>();
+            let _: () = msg_send![peek_ns, orderOut: nil];
+        }
+    });
+}
+
 /// Hides and mutes the peek window on Tao's UI thread in strict FIFO order.
-fn hide_peek_window(win: &WebviewWindow) {
+#[cfg(not(target_os = "macos"))]
+fn hide_peek_window(_app: &AppHandle, win: &WebviewWindow) {
     set_media_hidden(win, true);
     let _ = win.hide();
 }
@@ -321,10 +388,8 @@ fn create_peek_window(
 ) -> Result<WebviewWindow, String> {
     let app_for_load = app.clone();
     let label_for_load = label.to_string();
-    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(parsed))
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(parsed))
         .title("Link Preview")
-        .parent(main)
-        .map_err(|e| e.to_string())?
         .position(rect.screen_x, rect.screen_y)
         .inner_size(rect.w, rect.h)
         .resizable(false)
@@ -352,8 +417,29 @@ fn create_peek_window(
             }
         });
 
+    // On macOS, `tao`'s `.parent(main)` calls `[main addChildWindow:win ordered:Above]` even when
+    // `.visible(false)`, which forces a hidden preloaded window onto screen immediately. Attach to
+    // `main` only when visible (or on reveal via `reveal_peek_window`).
+    #[cfg(target_os = "macos")]
+    if visible {
+        builder = builder.parent(main).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.parent(main).map_err(|e| e.to_string())?;
+    }
+
     #[cfg(not(target_os = "linux"))]
-    let builder = builder.shadow(false);
+    {
+        builder = builder.shadow(false);
+    }
+
+    // Must match `main`'s WebView2 environment options byte-for-byte on Windows, otherwise
+    // `CreateCoreWebView2EnvironmentWithOptions` fails with `0x8007139F (ERROR_INVALID_STATE)`.
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.additional_browser_args(crate::webview::BROWSER_ARGS);
+    }
 
     let win = builder.build().map_err(|e| e.to_string())?;
     let _ = win.set_position(Position::Physical(PhysicalPosition::new(
@@ -517,10 +603,10 @@ pub async fn link_peek_show(
                 let _ = win.navigate(parsed);
             }
             if SHOW_EPOCH.load(Ordering::SeqCst) != show_epoch {
-                hide_peek_window(&win);
+                hide_peek_window(&app, &win);
                 return Ok(false);
             }
-            reveal_peek_window(&win);
+            reveal_peek_window(&app, &win);
             return Ok(same_url && was_loaded);
         }
     }
@@ -549,7 +635,7 @@ pub async fn link_peek_show(
 
     // If the user released the mouse while WebView2 was still initializing, hide immediately.
     if SHOW_EPOCH.load(Ordering::SeqCst) != show_epoch {
-        hide_peek_window(&win);
+        hide_peek_window(&app, &win);
         if let Ok(mut st) = state().lock() {
             st.visible = false;
         }
@@ -599,7 +685,7 @@ pub fn link_peek_hide(app: AppHandle) {
     };
     if let Some(label) = label {
         if let Some(win) = app.get_webview_window(&label) {
-            hide_peek_window(&win);
+            hide_peek_window(&app, &win);
             arm_idle_watchdog(app);
             return;
         }

@@ -1,5 +1,14 @@
 //! Makes the webview behave like an app window rather than a browser tab.
 
+/// Shared WebView2 browser arguments used by EVERY desktop window on Windows (`main`, `link-peek`,
+/// `call-pill`). Microsoft WebView2 rejects creating a second controller in the same user data
+/// folder with `0x8007139F (ERROR_INVALID_STATE)` if `additional_browser_args` differs between
+/// windows. Preserves wry's defaults while preventing WebRTC from dragging down the Windows mic
+/// volume slider.
+#[cfg(any(windows, test))]
+pub const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,WebRtcAllowInputVolumeAdjustment";
+
 /// WebView2 handles browser shortcuts (Ctrl+P print, Ctrl+F find, F5 reload, Ctrl+± zoom, F12)
 /// before the page can cancel them. Editing keys (copy, paste, undo, select all) are not affected.
 /// Dev tools stay reachable in debug builds through Shift+right-click → Inspect.
@@ -144,5 +153,15 @@ mod tests {
             is_app_origin("http://localhost:5173/"),
             cfg!(debug_assertions)
         );
+    }
+
+    #[test]
+    fn windows_config_shares_exact_browser_args() {
+        let raw = include_str!("../tauri.windows.conf.json");
+        let parsed: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let configured = parsed["app"]["windows"][0]["additionalBrowserArgs"]
+            .as_str()
+            .unwrap();
+        assert_eq!(configured, super::BROWSER_ARGS);
     }
 }

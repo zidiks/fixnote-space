@@ -659,12 +659,18 @@ export function LinksView({ route }: { route: LinksRoute }) {
   const hoveredUrlRef = useRef<string | null>(null)
   const preloadedUrlRef = useRef<string | null>(null)
 
-  // Listen for native peek load completion so the loading shimmer hides smoothly.
+  // Listen for native peek load completion and keep preloaded state synced when the main window blurs/resizes.
   useEffect(() => {
     const api = platform.linkPeek
     if (!api) return
     let unlisten: (() => void) | undefined
     let active = true
+    const resetPreload = () => {
+      preloadedUrlRef.current = null
+      setPeekReadyUrl(null)
+    }
+    window.addEventListener('blur', resetPreload)
+    window.addEventListener('resize', resetPreload)
     void api
       .onReady((readyUrl) => {
         if (active) setPeekReadyUrl(readyUrl)
@@ -676,6 +682,8 @@ export function LinksView({ route }: { route: LinksRoute }) {
       .catch(() => undefined)
     return () => {
       active = false
+      window.removeEventListener('blur', resetPreload)
+      window.removeEventListener('resize', resetPreload)
       unlisten?.()
     }
   }, [])
@@ -706,7 +714,10 @@ export function LinksView({ route }: { route: LinksRoute }) {
           .then((alreadyReady) => {
             if (alreadyReady) setPeekReadyUrl(url)
           })
-          .catch(() => undefined)
+          .catch((err) => {
+            preloadedUrlRef.current = null
+            console.warn('[link-peek] preload failed:', err)
+          })
       } else {
         // Web fallback: warm OG metadata + hero image cache on hover.
         void loadPreview(url)
@@ -2551,7 +2562,9 @@ function LinkPeekOverlay({
         .then((loaded) => {
           if (alive && loaded) onReadyUrl(url)
         })
-        .catch(() => undefined)
+        .catch((err) => {
+          console.warn('[link-peek] show failed:', err)
+        })
     })
     return () => {
       alive = false
