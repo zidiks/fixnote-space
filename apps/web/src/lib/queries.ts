@@ -20,6 +20,7 @@ import { useUi } from '../app/store'
 import { requestSync, sharedContext } from './account/account'
 import {
   findSimilar,
+  findSimilarLinks,
   invalidateIndexerNote,
   notifyNotesChanged,
   useAssistant,
@@ -36,6 +37,7 @@ export const keys = {
   note: (id: string) => ['notes', 'one', id] as const,
   search: (q: string, filter?: NoteFilter) => ['notes', 'search', q, filter ?? null] as const,
   similar: (q: string) => ['notes', 'similar', q] as const,
+  similarLinks: (q: string) => ['notes', 'similar-links', q] as const,
   navigation: ['navigation'] as const,
 }
 
@@ -220,6 +222,23 @@ export function useSimilar(q: string) {
     queryKey: keys.similar(query),
     queryFn: () => findSimilar(query),
     enabled: ready && query.length >= 3,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Meaning-based matches among saved links, resolving full summaries for the Links view. */
+export function useSimilarLinks(q: string) {
+  const repo = useRepo()
+  const query = q.trim()
+  const ready = useAssistant((s) => s.semantic === 'ready')
+  return useQuery({
+    queryKey: keys.similarLinks(query),
+    queryFn: async () => {
+      const hits = await findSimilarLinks(query, 20)
+      if (!hits.length) return []
+      return repo.getNoteSummaries(hits.map((h) => h.noteId))
+    },
+    enabled: ready && query.length >= 2,
     placeholderData: keepPreviousData,
   })
 }

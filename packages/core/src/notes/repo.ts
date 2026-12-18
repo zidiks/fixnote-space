@@ -313,6 +313,20 @@ export class NotesRepo {
     return row ? { ...toSummary(row), content: row.content } : null
   }
 
+  /** Batch-loads live note summaries in the order of `ids` (skipping missing/deleted rows). */
+  async getNoteSummaries(ids: readonly string[]): Promise<NoteSummary[]> {
+    const unique = [...new Set(ids.filter(Boolean))]
+    if (!unique.length) return []
+    const rows = await this.db.query<NoteRow>(
+      `SELECT ${SUMMARY_COLUMNS}, substr(n.content, 1, ${PREVIEW_CHARS}) AS body
+         FROM notes n
+        WHERE n.deleted_at IS NULL AND n.id IN (${unique.map(() => '?').join(',')})`,
+      unique,
+    )
+    const byId = new Map(rows.map((r) => [r.id, toSummary(r)]))
+    return unique.map((id) => byId.get(id)).filter((n): n is NoteSummary => Boolean(n))
+  }
+
   private async getNoteOrThrow(id: string): Promise<Note> {
     const note = await this.getNote(id)
     if (!note) throw new Error(`Note ${id} not found`)

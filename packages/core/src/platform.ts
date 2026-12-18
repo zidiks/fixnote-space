@@ -382,11 +382,22 @@ export interface Platform {
   openExternal(url: string): Promise<void>
   /**
    * Desktop only: native live web-page preview (`link-peek`) aligned to CSS pixel bounds inside
-   * the main window while holding a saved link.
+   * the main window while holding a saved link, with hover preloading, wheel/trackpad scrolling,
+   * and explicit resource disposal.
    */
   readonly linkPeek?: {
-    show(url: string, rect: { x: number; y: number; width: number; height: number }): Promise<void>
+    preload(
+      url: string,
+      rect: { x: number; y: number; width: number; height: number },
+    ): Promise<boolean>
+    show(
+      url: string,
+      rect: { x: number; y: number; width: number; height: number },
+    ): Promise<boolean>
+    scroll(dx: number, dy: number, smooth: boolean): Promise<void>
     hide(): Promise<void>
+    dispose(): Promise<void>
+    onReady(cb: (url: string) => void): Promise<() => void>
   }
   /** Lets the user save a file. Desktop: native "Save as" dialog. Web: a download. */
   saveFile(name: string, data: Uint8Array, mime: string): Promise<'saved' | 'cancelled'>

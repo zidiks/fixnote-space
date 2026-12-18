@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-/// Enough of a page to find its <head>; the rest is never read.
+/// Enough of a page to find its <head>; the rest is never read for inline link cards.
 const MAX_BYTES: usize = 512 * 1024;
+/// Cap when also capturing readable <body> text for saved bookmarks (`include_body: true`).
+const BODY_MAX_BYTES: usize = 256 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const TIMEOUT: Duration = Duration::from_secs(8);
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; Fixnote/1.0; +https://fixnote.space)";
@@ -126,7 +128,8 @@ fn validate_url(url: &reqwest::Url) -> Result<(String, u16, bool), String> {
 }
 
 #[tauri::command]
-pub async fn fetch_page(url: String) -> Result<FetchedPage, String> {
+pub async fn fetch_page(url: String, include_body: Option<bool>) -> Result<FetchedPage, String> {
+    let want_body = include_body.unwrap_or(false);
     let mut current = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
     let mut res = None;
 
@@ -204,14 +207,18 @@ pub async fn fetch_page(url: String) -> Result<FetchedPage, String> {
             html: None,
         });
     }
+    let limit = if want_body { BODY_MAX_BYTES } else { MAX_BYTES };
     let mut body = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
         body.extend_from_slice(&chunk);
-        if body.len() >= MAX_BYTES || contains_head_end(&body) {
+        if body.len() >= limit
+            || (!want_body && contains_head_end(&body))
+            || (want_body && contains_body_end(&body))
+        {
             break;
         }
     }
-    body.truncate(MAX_BYTES);
+    body.truncate(limit);
     Ok(FetchedPage {
         url: final_url,
         content_type,
@@ -221,6 +228,10 @@ pub async fn fetch_page(url: String) -> Result<FetchedPage, String> {
 
 fn contains_head_end(body: &[u8]) -> bool {
     body.windows(7).any(|w| w.eq_ignore_ascii_case(b"</head>"))
+}
+
+fn contains_body_end(body: &[u8]) -> bool {
+    body.windows(7).any(|w| w.eq_ignore_ascii_case(b"</body>"))
 }
 
 #[cfg(test)]

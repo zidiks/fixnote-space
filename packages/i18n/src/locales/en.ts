@@ -705,6 +705,8 @@ const en = {
     applyLink: 'Apply',
     multiSelectHint: 'You can pick multiple folders.',
     releaseToClose: 'Release to close',
+    peekHint: 'Scroll to browse · Release to close',
+    semanticMatch: 'Matched by meaning',
   },
   folderFilter: {
     all: 'All',

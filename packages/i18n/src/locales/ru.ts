@@ -706,6 +706,8 @@ const ru: LocaleResource = {
     applyLink: 'Применить',
     multiSelectHint: 'Можно выбрать несколько папок.',
     releaseToClose: 'Отпустите, чтобы закрыть',
+    peekHint: 'Скролл колёсиком или тачпадом · Отпустите, чтобы закрыть',
+    semanticMatch: 'Найдено по смыслу',
   },
   folderFilter: {
     all: 'Все',

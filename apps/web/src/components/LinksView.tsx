@@ -3,12 +3,14 @@ import {
   type Folder,
   findLinkNote,
   folderTree,
+  hasLinkPageText,
   type LinkFolder,
   type LinkPreview,
   linkDescriptionOf,
   linkHost,
   linkMarkdown,
   type NoteSummary,
+  normalizeUrl,
   standaloneUrl,
   updateLinkMarkdown,
 } from '@fixnote/core'
@@ -33,7 +35,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@fixnote/ui'
-import { ArrowLeft, ArrowRight, FileText, FolderPlus, Loader2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, FileText, FolderPlus, Loader2, Sparkles } from 'lucide-react'
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -47,10 +49,11 @@ import {
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { type Route, useUi } from '../app/store'
+import { warmSemantic } from '../lib/assistant/assistant'
 import { useLlm } from '../lib/assistant/llm'
 import { useDb } from '../lib/db'
 import { errorMessage } from '../lib/errors'
-import { linkFetcher, useLoadPreview } from '../lib/links'
+import { enrichLinkNoteInBackground, linkFetcher, useLoadPreview } from '../lib/links'
 import { useNoteList } from '../lib/note-list'
 import { platform } from '../lib/platform'
 import {
@@ -61,6 +64,7 @@ import {
   useLinkFolderMutations,
   usePersonalLinkFolders,
   useSearch,
+  useSimilarLinks,
 } from '../lib/queries'
 import {
   ArrowUpRightIcon,
@@ -428,11 +432,15 @@ export function LinksView({ route }: { route: LinksRoute }) {
   const folderItems = list.pending ? settledItemsRef.current : list.pickable
 
   // Search across ALL links regardless of active personal folder tab (Figma `Links · 04 — Search`).
+  // Combines exact FTS5 + substring matches first, then on-device semantic meaning matches.
   const allLinksFilter = useMemo(() => ({ links: true as const }), [])
   const searchQuery = useSearch(query, allLinksFilter, 100)
+  const similarLinksQuery = useSimilarLinks(query)
   const allList = useNoteList(allLinksFilter, false)
-  const searchResults = useMemo(() => {
-    if (!query) return [] as NoteSummary[]
+  const { searchResults, semanticOnlyIds } = useMemo(() => {
+    if (!query) {
+      return { searchResults: [] as NoteSummary[], semanticOnlyIds: new Set<string>() }
+    }
     const qLower = query.toLocaleLowerCase()
     const byId = new Map<string, NoteSummary>()
     for (const hit of searchQuery.data ?? []) byId.set(hit.note.id, hit.note)
@@ -455,8 +463,22 @@ export function LinksView({ route }: { route: LinksRoute }) {
         byId.set(item.id, item)
       }
     }
-    return [...byId.values()]
-  }, [query, searchQuery.data, allList.pickable, linkFolderById, sidebarFolderById, t])
+    const semanticOnly = new Set<string>()
+    for (const item of similarLinksQuery.data ?? []) {
+      if (byId.has(item.id)) continue
+      byId.set(item.id, item)
+      semanticOnly.add(item.id)
+    }
+    return { searchResults: [...byId.values()], semanticOnlyIds: semanticOnly }
+  }, [
+    query,
+    searchQuery.data,
+    similarLinksQuery.data,
+    allList.pickable,
+    linkFolderById,
+    sidebarFolderById,
+    t,
+  ])
 
   const displayedNotes = query ? searchResults : folderItems
   const totalLinksCount = counts?.links ?? allList.pickable.length
@@ -505,9 +527,10 @@ export function LinksView({ route }: { route: LinksRoute }) {
             return
           }
           const preview = await links.get(url, linkFetcher()).catch(() => null)
+          const cleaned = cleanUrl(url)
           const md = linkMarkdown(
             {
-              url: cleanUrl(url),
+              url: cleaned,
               title: preview?.title?.trim() || linkHost(url) || url,
               description: preview?.description?.trim() || undefined,
             },
@@ -516,6 +539,15 @@ export function LinksView({ route }: { route: LinksRoute }) {
           const created = await repo.createNote({ content: md, folderId: null })
           if (activeFolderId) await repo.setNoteLinkFolder(created.id, activeFolderId)
           await invalidate()
+          // Pull full page description + readable page info under the hood for semantic & FTS search.
+          enrichLinkNoteInBackground({
+            noteId: created.id,
+            url: cleaned,
+            repo,
+            links,
+            invalidate,
+            pageTextLabel: t('links.pageText'),
+          })
           highlightRecent(created.id)
           const folderLabel = activeFolder?.name ?? t('links.personalTab')
           toast(t('links.linkAddedTo', { folder: folderLabel }), {
@@ -557,6 +589,7 @@ export function LinksView({ route }: { route: LinksRoute }) {
 
   const openSearch = () => {
     setSearchOpen(true)
+    warmSemantic()
     setTimeout(() => searchInputRef.current?.focus(), 60)
   }
 
@@ -568,7 +601,11 @@ export function LinksView({ route }: { route: LinksRoute }) {
   const showModuleEmpty =
     !query && !activeFolderId && !list.pending && totalLinksCount === 0 && linkFolders.length === 0
   const showFolderEmpty = !query && !list.pending && displayedNotes.length === 0 && !showModuleEmpty
-  const showSearchEmpty = Boolean(query) && !searchQuery.isPending && displayedNotes.length === 0
+  const showSearchEmpty =
+    Boolean(query) &&
+    !searchQuery.isPending &&
+    !similarLinksQuery.isFetching &&
+    displayedNotes.length === 0
 
   // Domain grouping in folder view (matching Figma `1594:155275`: lead link + "N more v" pill).
   const [expandedDomains, setExpandedDomains] = useState<Set<string>>(() => new Set())
@@ -606,14 +643,134 @@ export function LinksView({ route }: { route: LinksRoute }) {
     return groups
   }, [displayedNotes, query])
 
-  // iOS-style long-press preview ("Peek") state.
+  // iOS-style long-press preview ("Peek") state with hover preloading and automatic disposal.
+  const loadPreview = useLoadPreview()
   const [peekTarget, setPeekTarget] = useState<{
     note: NoteSummary
     linkFolderName: string
     sidebarFolderNames: string[]
   } | null>(null)
   const [peekOpen, setPeekOpen] = useState(false)
+  const [peekReadyUrl, setPeekReadyUrl] = useState<string | null>(null)
+  const peekOpenRef = useRef(false)
   const peekCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hoverPreloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const disposeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hoveredUrlRef = useRef<string | null>(null)
+  const preloadedUrlRef = useRef<string | null>(null)
+
+  // Listen for native peek load completion so the loading shimmer hides smoothly.
+  useEffect(() => {
+    const api = platform.linkPeek
+    if (!api) return
+    let unlisten: (() => void) | undefined
+    let active = true
+    void api
+      .onReady((readyUrl) => {
+        if (active) setPeekReadyUrl(readyUrl)
+      })
+      .then((fn) => {
+        if (active) unlisten = fn
+        else fn()
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [])
+
+  const scheduleDispose = useCallback(() => {
+    if (disposeTimer.current) clearTimeout(disposeTimer.current)
+    disposeTimer.current = setTimeout(() => {
+      disposeTimer.current = null
+      if (!peekOpenRef.current && !hoveredUrlRef.current) {
+        preloadedUrlRef.current = null
+        setPeekReadyUrl(null)
+        void platform.linkPeek?.dispose().catch(() => undefined)
+      }
+    }, 1500)
+  }, [])
+
+  const triggerPreload = useCallback(
+    (url: string) => {
+      if (!url || !/^https?:\/\//i.test(url)) return
+      if (useLlm.getState().localOnly) return
+      if (platform.linkPeek) {
+        if (preloadedUrlRef.current === url) return
+        preloadedUrlRef.current = url
+        setPeekReadyUrl((cur) => (cur === url ? cur : null))
+        const rect = estimatePeekViewportRect()
+        void platform.linkPeek
+          .preload(url, rect)
+          .then((alreadyReady) => {
+            if (alreadyReady) setPeekReadyUrl(url)
+          })
+          .catch(() => undefined)
+      } else {
+        // Web fallback: warm OG metadata + hero image cache on hover.
+        void loadPreview(url)
+          .then((p) => {
+            if (p?.image) {
+              const img = new Image()
+              img.referrerPolicy = 'no-referrer'
+              img.src = p.image
+            }
+          })
+          .catch(() => undefined)
+      }
+    },
+    [loadPreview],
+  )
+
+  const handleHoverStart = useCallback(
+    (url: string) => {
+      if (!url) return
+      hoveredUrlRef.current = url
+      if (disposeTimer.current) {
+        clearTimeout(disposeTimer.current)
+        disposeTimer.current = null
+      }
+      if (hoverPreloadTimer.current) clearTimeout(hoverPreloadTimer.current)
+      hoverPreloadTimer.current = setTimeout(() => {
+        hoverPreloadTimer.current = null
+        if (hoveredUrlRef.current === url && !peekOpenRef.current) {
+          triggerPreload(url)
+        }
+      }, 140)
+    },
+    [triggerPreload],
+  )
+
+  const handleHoverEnd = useCallback(
+    (url: string) => {
+      if (hoverPreloadTimer.current) {
+        clearTimeout(hoverPreloadTimer.current)
+        hoverPreloadTimer.current = null
+      }
+      if (hoveredUrlRef.current === url) hoveredUrlRef.current = null
+      if (!peekOpenRef.current && !hoveredUrlRef.current) {
+        scheduleDispose()
+      }
+    },
+    [scheduleDispose],
+  )
+
+  const handlePressPreload = useCallback(
+    (url: string) => {
+      if (!url) return
+      if (disposeTimer.current) {
+        clearTimeout(disposeTimer.current)
+        disposeTimer.current = null
+      }
+      if (hoverPreloadTimer.current) {
+        clearTimeout(hoverPreloadTimer.current)
+        hoverPreloadTimer.current = null
+      }
+      triggerPreload(url)
+    },
+    [triggerPreload],
+  )
 
   const handlePeekStart = useCallback(
     (payload: { note: NoteSummary; linkFolderName: string; sidebarFolderNames: string[] }) => {
@@ -621,6 +778,11 @@ export function LinksView({ route }: { route: LinksRoute }) {
         clearTimeout(peekCloseTimer.current)
         peekCloseTimer.current = null
       }
+      if (disposeTimer.current) {
+        clearTimeout(disposeTimer.current)
+        disposeTimer.current = null
+      }
+      peekOpenRef.current = true
       setPeekTarget(payload)
       setPeekOpen(true)
     },
@@ -628,19 +790,25 @@ export function LinksView({ route }: { route: LinksRoute }) {
   )
 
   const handlePeekEnd = useCallback(() => {
-    void platform.linkPeek?.hide()
+    peekOpenRef.current = false
+    void platform.linkPeek?.hide().catch(() => undefined)
     setPeekOpen(false)
     if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
     peekCloseTimer.current = setTimeout(() => {
       setPeekTarget(null)
       peekCloseTimer.current = null
-    }, 180)
-  }, [])
+    }, 160)
+    if (!hoveredUrlRef.current) {
+      scheduleDispose()
+    }
+  }, [scheduleDispose])
 
   useEffect(
     () => () => {
       if (peekCloseTimer.current) clearTimeout(peekCloseTimer.current)
-      void platform.linkPeek?.hide()
+      if (hoverPreloadTimer.current) clearTimeout(hoverPreloadTimer.current)
+      if (disposeTimer.current) clearTimeout(disposeTimer.current)
+      void platform.linkPeek?.dispose().catch(() => undefined)
     },
     [],
   )
@@ -1096,6 +1264,9 @@ export function LinksView({ route }: { route: LinksRoute }) {
                             handlePeekStart({ note, linkFolderName, sidebarFolderNames })
                           }
                           onPeekEnd={handlePeekEnd}
+                          onHoverStart={handleHoverStart}
+                          onHoverEnd={handleHoverEnd}
+                          onPressPreload={handlePressPreload}
                         />
                       )
                     }
@@ -1137,10 +1308,14 @@ export function LinksView({ route }: { route: LinksRoute }) {
                             assign.mutateAsync({ noteId, linkFolderId: lfId })
                           }
                           highlighted={note.id === recentId}
+                          semanticMatch={semanticOnlyIds.has(note.id)}
                           onPeekStart={() =>
                             handlePeekStart({ note, linkFolderName, sidebarFolderNames })
                           }
                           onPeekEnd={handlePeekEnd}
+                          onHoverStart={handleHoverStart}
+                          onHoverEnd={handleHoverEnd}
+                          onPressPreload={handlePressPreload}
                         />
                       </li>
                     )
@@ -1154,6 +1329,8 @@ export function LinksView({ route }: { route: LinksRoute }) {
                 sidebarFolderNames={peekTarget.sidebarFolderNames}
                 open={peekOpen}
                 reading={reading}
+                readyUrl={peekReadyUrl}
+                onReadyUrl={setPeekReadyUrl}
               />
             ) : null}
           </>
@@ -1644,6 +1821,7 @@ function AddLinkPopover({
   const [linkFolderId, setLinkFolderId] = useState<string | null>(defaultLinkFolderId)
   const [sidebarFolderIds, setSidebarFolderIds] = useState<string[]>([])
   const [descInput, setDescInput] = useState('')
+  const [descTouched, setDescTouched] = useState(false)
   const [fetchState, setFetchState] = useState<
     { kind: 'idle' } | { kind: 'fetching' } | { kind: 'done'; url: string; title: string }
   >({ kind: 'idle' })
@@ -1658,6 +1836,7 @@ function AddLinkPopover({
     setLinkFolderId(defaultLinkFolderId)
     setSidebarFolderIds([])
     setDescInput('')
+    setDescTouched(false)
     setFetchState({ kind: 'idle' })
     requestAnimationFrame(() => urlRef.current?.focus())
   }, [open, defaultLinkFolderId])
@@ -1682,6 +1861,9 @@ function AddLinkPopover({
           if (!titleTouched && preview?.title?.trim()) {
             setTitleInput(preview.title.trim())
           }
+          if (!descTouched && preview?.description?.trim()) {
+            setDescInput(preview.description.trim())
+          }
         })
         .catch(() => {
           if (!cancelled) setFetchState({ kind: 'idle' })
@@ -1691,7 +1873,7 @@ function AddLinkPopover({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [open, urlInput, links, titleTouched])
+  }, [open, urlInput, links, titleTouched, descTouched])
 
   const submit = async () => {
     const valid = coerceUrl(urlInput)
@@ -1712,9 +1894,10 @@ function AddLinkPopover({
         toast(t('links.already', { path: existingFolder ?? t('links.personalTab') }))
         return
       }
+      const cleaned = cleanUrl(valid)
       const md = linkMarkdown(
         {
-          url: cleanUrl(valid),
+          url: cleaned,
           title: titleInput.trim() || linkHost(valid) || valid,
           description: descInput.trim() || undefined,
         },
@@ -1727,6 +1910,15 @@ function AddLinkPopover({
       if (sidebarFolderIds.length > 0) await repo.setNoteFolders(created.id, sidebarFolderIds)
       if (linkFolderId) await repo.setNoteLinkFolder(created.id, linkFolderId)
       await invalidate()
+      // Always pull full page description + readable page info under the hood for search & embeddings.
+      enrichLinkNoteInBackground({
+        noteId: created.id,
+        url: cleaned,
+        repo,
+        links,
+        invalidate,
+        pageTextLabel: t('links.pageText'),
+      })
       onOpenChange(false)
       onAdded(created.id, linkFolderId)
       const folderLabel = linkFolderId
@@ -1865,7 +2057,10 @@ function AddLinkPopover({
               <input
                 id="add-link-desc"
                 value={descInput}
-                onChange={(e) => setDescInput(e.target.value)}
+                onChange={(e) => {
+                  setDescTouched(true)
+                  setDescInput(e.target.value)
+                }}
                 placeholder={t('links.descriptionPlaceholder')}
                 className={FIELD_CLASS}
               />
@@ -1905,12 +2100,16 @@ function BookmarkRow({
   onCreateLinkFolder,
   onAssignLinkFolder,
   highlighted,
+  semanticMatch = false,
   groupCount = 0,
   groupExpanded = false,
   onToggleGroup,
   nested = false,
   onPeekStart,
   onPeekEnd,
+  onHoverStart,
+  onHoverEnd,
+  onPressPreload,
 }: {
   note: NoteSummary
   query: string
@@ -1921,12 +2120,16 @@ function BookmarkRow({
   onCreateLinkFolder: (name: string) => Promise<LinkFolder>
   onAssignLinkFolder: (noteId: string, linkFolderId: string | null) => Promise<void>
   highlighted: boolean
+  semanticMatch?: boolean
   groupCount?: number
   groupExpanded?: boolean
   onToggleGroup?: () => void
   nested?: boolean
   onPeekStart: () => void
   onPeekEnd: () => void
+  onHoverStart: (url: string) => void
+  onHoverEnd: (url: string) => void
+  onPressPreload: (url: string) => void
 }) {
   const { t } = useTranslation()
   const navigate = useUi((s) => s.navigate)
@@ -1952,6 +2155,8 @@ function BookmarkRow({
   const handleRowPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || settingsOpen) return
     peekCleanupRef.current?.()
+    // Give the page an immediate 260ms head start even if the user didn't hover first.
+    if (url) onPressPreload(url)
     const target = e.currentTarget
     const pointerId = e.pointerId
     const startX = e.clientX
@@ -2061,6 +2266,12 @@ function BookmarkRow({
             <PopoverTrigger asChild>
               <button
                 type="button"
+                onPointerEnter={() => {
+                  if (url && !settingsOpen) onHoverStart(url)
+                }}
+                onPointerLeave={() => {
+                  if (url) onHoverEnd(url)
+                }}
                 onPointerDown={handleRowPointerDown}
                 onClick={(e) => {
                   if (suppressClickRef.current) {
@@ -2107,8 +2318,22 @@ function BookmarkRow({
               </button>
             </PopoverTrigger>
 
-            {/* Right controls: optional folder chip in search, "N more v" domain group pill, hover Copy */}
+            {/* Right controls: optional semantic badge & folder chip in search, "N more v" domain group pill, hover Copy */}
             <div className="flex shrink-0 items-center gap-1.5 self-center">
+              {semanticMatch ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      role="img"
+                      aria-label={t('links.semanticMatch')}
+                      className="inline-flex size-6 items-center justify-center rounded-xs text-muted-foreground"
+                    >
+                      <Sparkles className="size-3.5" aria-hidden="true" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{t('links.semanticMatch')}</TooltipContent>
+                </Tooltip>
+              ) : null}
               {query ? (
                 <span
                   title={
@@ -2224,6 +2449,25 @@ function BookmarkRow({
 }
 
 /**
+ * Estimates the exact CSS viewport rectangle that `LinkPeekOverlay` will occupy on desktop so
+ * hover-preloaded pages lay out at the exact final dimensions before reveal (zero reflow jump).
+ */
+function estimatePeekViewportRect(): { x: number; y: number; width: number; height: number } {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 820
+  const cardW = Math.min(920, Math.max(280, vw - 48))
+  const cardH = Math.min(640, Math.max(260, vh - 72))
+  const headerH = 44
+  const footerH = 38
+  return {
+    x: Math.round((vw - cardW) / 2 + 1),
+    y: Math.round((vh - cardH) / 2 + headerH + 1),
+    width: Math.max(240, Math.round(cardW - 2)),
+    height: Math.max(180, Math.round(cardH - headerH - footerH - 2)),
+  }
+}
+
+/**
  * Extracts readable page text stored inside a link note's `<details>` block (or body text)
  * so the iOS-style long-press Peek card can preview articles and posts immediately.
  */
@@ -2237,15 +2481,16 @@ function extractSavedPageExcerpt(content: string): string {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 420)
+    .slice(0, 1200)
 }
 
 /**
  * iOS Photos / Safari style long-press Peek overlay.
  *
- * On desktop, positions a parented native `WebviewWindow` over the viewport area so any site
- * renders live (bypassing `X-Frame-Options` / `frame-ancestors`) and destroys it immediately on
- * pointer release. On the web, falls back to an in-app OG preview + saved page excerpt card.
+ * On desktop, reveals a preloaded parented native `WebviewWindow` aligned to the viewport box so
+ * any site renders live (bypassing `X-Frame-Options` / `frame-ancestors`), forwards wheel &
+ * trackpad scrolling while holding LMB, and hides immediately on release. On the web, falls back
+ * to a scrollable OG preview + saved page excerpt card.
  */
 function LinkPeekOverlay({
   note,
@@ -2253,12 +2498,16 @@ function LinkPeekOverlay({
   sidebarFolderNames,
   open,
   reading,
+  readyUrl,
+  onReadyUrl,
 }: {
   note: NoteSummary
   linkFolderName: string
   sidebarFolderNames: string[]
   open: boolean
   reading: boolean
+  readyUrl: string | null
+  onReadyUrl: (url: string) => void
 }) {
   const { t } = useTranslation()
   const { repo } = useDb()
@@ -2267,25 +2516,28 @@ function LinkPeekOverlay({
   const domain = linkHost(url) || url
   const hasNativePeek = Boolean(platform.linkPeek)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const webScrollRef = useRef<HTMLDivElement>(null)
 
   const [mounted, setMounted] = useState(false)
   const [preview, setPreview] = useState<LinkPreview | null>(null)
   const [loadingPreview, setLoadingPreview] = useState(false)
   const [imageBroken, setImageBroken] = useState(false)
   const [pageExcerpt, setPageExcerpt] = useState('')
+  const pageReady = Boolean(url && readyUrl === url)
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => setMounted(true))
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  // Desktop: align the parented native WebView2 / WKWebView to the viewport box.
+  // Desktop: align and immediately reveal the preloaded (or fresh) parented WebView2 / WKWebView.
   useEffect(() => {
     if (!hasNativePeek || !url) return
     if (!open) {
-      void platform.linkPeek?.hide()
+      void platform.linkPeek?.hide().catch(() => undefined)
       return
     }
+    let alive = true
     const raf = requestAnimationFrame(() => {
       const rect = viewportRef.current?.getBoundingClientRect()
       if (!rect || rect.width < 40 || rect.height < 40) return
@@ -2296,13 +2548,87 @@ function LinkPeekOverlay({
           width: rect.width,
           height: rect.height,
         })
+        .then((loaded) => {
+          if (alive && loaded) onReadyUrl(url)
+        })
         .catch(() => undefined)
     })
     return () => {
+      alive = false
       cancelAnimationFrame(raf)
-      void platform.linkPeek?.hide()
+      void platform.linkPeek?.hide().catch(() => undefined)
     }
-  }, [hasNativePeek, open, url])
+  }, [hasNativePeek, open, url, onReadyUrl])
+
+  // Forward wheel, trackpad, and keyboard scrolling into the preview while LMB is still held.
+  useEffect(() => {
+    if (!open) return
+    let rafId = 0
+    let accX = 0
+    let accY = 0
+    let useSmooth = false
+
+    const flush = () => {
+      rafId = 0
+      const dx = accX
+      const dy = accY
+      const smooth = useSmooth
+      accX = 0
+      accY = 0
+      useSmooth = false
+      if (dx === 0 && dy === 0) return
+      if (hasNativePeek) {
+        void platform.linkPeek?.scroll(dx, dy, smooth).catch(() => undefined)
+      } else {
+        webScrollRef.current?.scrollBy({
+          left: dx,
+          top: dy,
+          behavior: smooth ? 'smooth' : 'auto',
+        })
+      }
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const linePx = 36
+      const pagePx = (viewportRef.current?.clientHeight ?? window.innerHeight * 0.6) * 0.85
+      const scale = e.deltaMode === 1 ? linePx : e.deltaMode === 2 ? pagePx : 1
+      const dx = e.deltaX * scale
+      const dy = e.deltaY * scale
+      // Discrete mouse wheel notches use smooth interpolation; trackpad gestures stay 1:1 immediate.
+      const discrete =
+        e.deltaMode !== 0 ||
+        (Math.abs(e.deltaY) >= 60 && Number.isInteger(e.deltaY) && e.deltaX === 0)
+      accX += dx
+      accY += dy
+      if (discrete) useSmooth = true
+      if (!rafId) rafId = requestAnimationFrame(flush)
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const pagePx = (viewportRef.current?.clientHeight ?? window.innerHeight * 0.6) * 0.8
+      let dy = 0
+      if (e.key === 'ArrowDown') dy = 120
+      else if (e.key === 'ArrowUp') dy = -120
+      else if (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) dy = pagePx
+      else if (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) dy = -pagePx
+      if (!dy) return
+      e.preventDefault()
+      e.stopPropagation()
+      accY += dy
+      useSmooth = true
+      if (!rafId) rafId = requestAnimationFrame(flush)
+    }
+
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    window.addEventListener('keydown', onKeyDown, { capture: true })
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      window.removeEventListener('wheel', onWheel, { capture: true })
+      window.removeEventListener('keydown', onKeyDown, { capture: true })
+    }
+  }, [open, hasNativePeek])
 
   // Web fallback: fetch OG metadata + saved page excerpt when there is no native live webview.
   useEffect(() => {
@@ -2343,7 +2669,7 @@ function LinkPeekOverlay({
     <div
       aria-hidden={!open}
       className={cn(
-        'pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6 transition-[opacity,backdrop-filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6 transition-[opacity,background-color,backdrop-filter] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
         shown
           ? 'bg-background/45 opacity-100 backdrop-blur-[6px]'
           : 'bg-background/0 opacity-0 backdrop-blur-none',
@@ -2352,20 +2678,20 @@ function LinkPeekOverlay({
     >
       <div
         className={cn(
-          'flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          'flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl',
           hasNativePeek
-            ? 'h-[min(640px,calc(100vh-4.5rem))] w-[min(920px,calc(100vw-3rem))]'
-            : 'max-h-[calc(100vh-4.5rem)] w-[min(560px,calc(100vw-2.5rem))]',
-          shown ? 'opacity-100' : 'opacity-0',
+            ? 'h-[min(640px,calc(100vh-4.5rem))] w-[min(920px,calc(100vw-3rem))] transition-opacity duration-120 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            : 'max-h-[calc(100vh-4.5rem)] w-[min(560px,calc(100vw-2.5rem))] transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
+          shown ? 'opacity-100 scale-100' : hasNativePeek ? 'opacity-0' : 'opacity-0 scale-[0.97]',
         )}
       >
         {/* Top bar */}
-        <div className="flex h-11 shrink-0 items-center gap-2.5 border-b border-border/80 bg-card px-4">
+        <div className="relative flex h-11 shrink-0 items-center gap-2.5 border-b border-border/80 bg-card px-4">
           <BookmarkFavicon url={url} className="size-4 shrink-0" />
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {preview?.site || domain}
           </span>
-          {!hasNativePeek && loadingPreview ? (
+          {(hasNativePeek && !pageReady) || (!hasNativePeek && loadingPreview) ? (
             <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
           ) : null}
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -2381,6 +2707,17 @@ function LinkPeekOverlay({
               </span>
             ) : null}
           </div>
+          {hasNativePeek ? (
+            <div
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden transition-opacity duration-200',
+                pageReady ? 'opacity-0' : 'opacity-100',
+              )}
+            >
+              <div className="h-full w-1/2 animate-pulse rounded-full bg-brand/60" />
+            </div>
+          ) : null}
         </div>
 
         {hasNativePeek ? (
@@ -2395,7 +2732,7 @@ function LinkPeekOverlay({
             </div>
           </div>
         ) : (
-          <>
+          <div ref={webScrollRef} className="min-h-0 flex-1 overflow-y-auto">
             {/* Hero preview image when available (web fallback) */}
             {heroImage ? (
               <div className="max-h-[260px] w-full shrink-0 overflow-hidden border-b border-border/70 bg-muted">
@@ -2409,26 +2746,24 @@ function LinkPeekOverlay({
             ) : null}
 
             {/* Content (web fallback) */}
-            <div className="space-y-2.5 overflow-hidden px-5 py-4">
+            <div className="space-y-2.5 px-5 py-4">
               <h3 className="text-base font-semibold leading-6 text-foreground">{title}</h3>
               {description ? (
-                <p className="line-clamp-4 text-sm leading-5 text-muted-foreground">
-                  {description}
-                </p>
+                <p className="text-sm leading-5 text-muted-foreground">{description}</p>
               ) : null}
               {pageExcerpt && pageExcerpt !== description ? (
-                <p className="line-clamp-5 rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
+                <p className="rounded-lg bg-muted/50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground">
                   {pageExcerpt}
                 </p>
               ) : null}
             </div>
-          </>
+          </div>
         )}
 
-        {/* Footer URL + release hint */}
+        {/* Footer URL + scroll & release hint */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-muted/30 px-4 py-2.5 text-[11px] text-muted-foreground">
           <span className="min-w-0 flex-1 truncate font-mono">{url}</span>
-          <span className="shrink-0 font-medium">{t('links.releaseToClose')}</span>
+          <span className="shrink-0 font-medium">{t('links.peekHint')}</span>
         </div>
       </div>
     </div>,
@@ -2456,7 +2791,7 @@ function BookmarkSettingsPopover({
   onAssignLinkFolder: (noteId: string, linkFolderId: string | null) => Promise<void>
 }) {
   const { t } = useTranslation()
-  const { repo } = useDb()
+  const { repo, links } = useDb()
   const invalidate = useInvalidateNotes()
   const deleteWithUndo = useDeleteWithUndo()
 
@@ -2470,6 +2805,9 @@ function BookmarkSettingsPopover({
   const [sidebarFolderIds, setSidebarFolderIds] = useState<string[]>(initialSidebarIds)
   const [description, setDescription] = useState(note.excerpt)
   const loadedContentRef = useRef<string | null>(null)
+  const initialUrlRef = useRef(note.url ?? '')
+  const initialTitleRef = useRef(note.title)
+  const initialDescriptionRef = useRef(note.excerpt)
   const dirtyRef = useRef(false)
 
   useEffect(() => {
@@ -2479,12 +2817,17 @@ function BookmarkSettingsPopover({
     setLinkFolderId(note.linkFolderId ?? null)
     setSidebarFolderIds(initialSidebarIds)
     setDescription(note.excerpt)
+    initialUrlRef.current = note.url ?? ''
+    initialTitleRef.current = note.title
+    initialDescriptionRef.current = note.excerpt
     dirtyRef.current = false
     let cancelled = false
     void repo.getNote(note.id).then((full) => {
       if (cancelled || !full) return
       loadedContentRef.current = full.content
-      setDescription(linkDescriptionOf(full.content))
+      const desc = linkDescriptionOf(full.content)
+      initialDescriptionRef.current = desc
+      setDescription(desc)
     })
     return () => {
       cancelled = true
@@ -2518,18 +2861,42 @@ function BookmarkSettingsPopover({
           await onAssignLinkFolder(note.id, targetLinkFolder)
         }
 
+        let enrichArgs:
+          | {
+              url: string
+              urlChanged: boolean
+              previousTitle: string
+              previousDescription: string
+            }
+          | undefined
+
         if (!note.readOnly) {
           const valid = coerceUrl(url)
           if (valid) {
             const full = await repo.getNote(note.id)
             const base = full?.content ?? loadedContentRef.current ?? ''
+            const prevUrl = initialUrlRef.current
+            const urlChanged = Boolean(prevUrl && normalizeUrl(valid) !== normalizeUrl(prevUrl))
             const nextMd = updateLinkMarkdown(base, {
               title: title.trim() || linkHost(valid) || valid,
               url: valid,
               description,
+              dropDetails: urlChanged,
             })
             if (nextMd !== base) {
               await repo.updateContent(note.id, nextMd, { base })
+              loadedContentRef.current = nextMd
+            }
+            if (urlChanged || !hasLinkPageText(nextMd)) {
+              enrichArgs = {
+                url: cleanUrl(valid),
+                urlChanged,
+                previousTitle: initialTitleRef.current,
+                previousDescription: initialDescriptionRef.current,
+              }
+            }
+            if (urlChanged) {
+              initialUrlRef.current = valid
             }
           }
           const sameFolders =
@@ -2540,6 +2907,19 @@ function BookmarkSettingsPopover({
           }
         }
         await invalidate()
+        if (enrichArgs) {
+          enrichLinkNoteInBackground({
+            noteId: note.id,
+            url: enrichArgs.url,
+            repo,
+            links,
+            invalidate,
+            pageTextLabel: t('links.pageText'),
+            urlChanged: enrichArgs.urlChanged,
+            previousTitle: enrichArgs.previousTitle,
+            previousDescription: enrichArgs.previousDescription,
+          })
+        }
       } catch (err) {
         toast.error(errorMessage(err))
       }
@@ -2555,8 +2935,10 @@ function BookmarkSettingsPopover({
       linkFolderId,
       sidebarFolderIds,
       repo,
+      links,
       onAssignLinkFolder,
       invalidate,
+      t,
     ],
   )
 

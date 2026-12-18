@@ -8,6 +8,7 @@ import { createMemoryDriver } from '../testing/memory-driver'
 import {
   cleanUrl,
   findLinkNote,
+  hasLinkPageText,
   linkDescriptionOf,
   linkMarkdown,
   linkUrlOf,
@@ -90,9 +91,12 @@ describe('link notes', () => {
     expect(await findLinkNote(db, 'https://example.com/other')).toBeNull()
   })
 
-  it('extracts clean description and preserves page text on update', () => {
+  it('extracts clean description and preserves, drops, or replaces page text on update', async () => {
     expect(linkDescriptionOf(md)).toBe('Quoted line What it is about')
     expect(linkDescriptionOf('# Figma\n\nhttps://figma.com\n')).toBe('')
+    expect(hasLinkPageText(md)).toBe(true)
+    expect(hasLinkPageText('# Figma\n\nhttps://figma.com\n')).toBe(false)
+
     const updated = updateLinkMarkdown(md, {
       title: 'Renamed post',
       url: 'https://example.com/post?utm_source=x',
@@ -102,6 +106,30 @@ describe('link notes', () => {
     expect(updated).toContain('https://example.com/post')
     expect(updated).toContain('Updated description')
     expect(updated).toContain('<details>\n<summary>Page text</summary>')
+
+    const dropped = updateLinkMarkdown(md, {
+      title: 'New target',
+      url: 'https://other.example',
+      description: '',
+      dropDetails: true,
+    })
+    expect(hasLinkPageText(dropped)).toBe(false)
+
+    const replaced = updateLinkMarkdown(dropped, {
+      title: 'New target',
+      url: 'https://other.example',
+      description: 'Fresh desc',
+      pageText: 'Fresh page body text',
+      pageTextLabel: 'Текст страницы',
+    })
+    expect(hasLinkPageText(replaced)).toBe(true)
+    expect(replaced).toContain('<summary>Текст страницы</summary>')
+    expect(replaced).toContain('Fresh page body text')
+
+    const a = await repo.createNote({ content: '# A\n\nhttps://a.example\n' })
+    const b = await repo.createNote({ content: '# B\n\nhttps://b.example\n' })
+    const summaries = await repo.getNoteSummaries([b.id, 'missing', a.id])
+    expect(summaries.map((s) => s.id)).toEqual([b.id, a.id])
   })
 
   it('reorders folders and deletes folder links without affecting regular notes', async () => {

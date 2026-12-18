@@ -3,6 +3,7 @@ import { prepareDatabase } from '../db/migrate'
 import type { SqlDriver } from '../platform'
 import { createMemoryDriver } from '../testing/memory-driver'
 import {
+  extractPageInfo,
   type FetchedPage,
   LinkPreviews,
   previewFromPage,
@@ -70,6 +71,46 @@ describe('previewFromPage', () => {
       kind: 'none',
       site: 'e.com',
     })
+  })
+})
+
+describe('extractPageInfo', () => {
+  it('extracts meta, JSON-LD, keywords, and clean main body text while stripping noise', () => {
+    const html = `<html><head>
+      <title>Linear</title>
+      <meta name="keywords" content="issues, roadmaps, sprints">
+      <script type="application/ld+json">{"@type":"SoftwareApplication","description":"Purpose-built tool for planning and building products."}</script>
+    </head><body>
+      <nav><a href="/">Home</a><a href="/login">Sign in</a></nav>
+      <main>
+        <h1>Plan and build products</h1>
+        <p>Linear streamlines software projects, sprints, tasks, and bug tracking for teams.</p>
+        <script>console.log("ignore me")</script>
+        <style>.x { color: red; }</style>
+      </main>
+      <footer>Privacy policy</footer>
+    </body></html>`
+    const info = extractPageInfo('https://linear.app', page(html, 'https://linear.app'))
+    expect(info.preview.title).toBe('Linear')
+    expect(info.preview.description).toBe('Purpose-built tool for planning and building products.')
+    expect(info.pageText).toContain('Keywords: issues, roadmaps, sprints')
+    expect(info.pageText).toContain('Plan and build products')
+    expect(info.pageText).toContain('streamlines software projects')
+    expect(info.pageText).not.toContain('ignore me')
+    expect(info.pageText).not.toContain('Privacy policy')
+    expect((info.pageText ?? '').length).toBeLessThanOrEqual(2000)
+  })
+
+  it('falls back to the first substantive body line when meta description is missing', () => {
+    const html = `<html><head><title>Docs</title></head><body><article>
+      <h1>Getting Started</h1>
+      <p>Install the CLI and configure your workspace in under two minutes.</p>
+    </article></body></html>`
+    const info = extractPageInfo('https://docs.example', page(html, 'https://docs.example'))
+    expect(info.preview.description).toBe(
+      'Install the CLI and configure your workspace in under two minutes.',
+    )
+    expect(info.pageText).toContain('Getting Started')
   })
 })
 

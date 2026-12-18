@@ -178,13 +178,28 @@ export function linkDescriptionOf(markdown: string): string {
   return rest.length > 240 ? `${rest.slice(0, 239).trimEnd()}…` : rest
 }
 
+/** Whether a link note already carries a folded `<details>…</details>` page text block. */
+export function hasLinkPageText(markdown: string): boolean {
+  return /<details\b[^>]*>[\s\S]*?<\/details>/i.test(markdown)
+}
+
 /**
- * Rewrites a link note's title, URL, and description while preserving any trailing
- * `<details>…</details>` saved page text block.
+ * Rewrites a link note's title, URL, and description while preserving, replacing, or dropping its
+ * trailing `<details>…</details>` saved page text block.
  */
 export function updateLinkMarkdown(
   existing: string,
-  patch: { title: string; url: string; description: string },
+  patch: {
+    title: string
+    url: string
+    description: string
+    /** Replacement page text to fold into `<details>`; omitted preserves existing `<details>` unless `dropDetails` is true. */
+    pageText?: string | undefined
+    /** Label for `<summary>` when writing a new `pageText` block. */
+    pageTextLabel?: string | undefined
+    /** Drop existing `<details>` (e.g. when the URL changed before new page text arrives). */
+    dropDetails?: boolean | undefined
+  },
 ): string {
   const detailsMatch = existing.match(/<details\b[^>]*>[\s\S]*?<\/details>/i)
   const url = cleanUrl(patch.url)
@@ -192,7 +207,20 @@ export function updateLinkMarkdown(
   const parts = [`# ${escapeInline(title)}`, url]
   const desc = oneLine(patch.description, 600)
   if (desc && desc !== title) parts.push(escapeInline(desc))
-  if (detailsMatch?.[0]) parts.push(detailsMatch[0].trim())
+  const incomingText = patch.pageText?.trim()
+  if (incomingText) {
+    const body = textBlock(
+      incomingText.length > LINK_TEXT_MAX
+        ? `${incomingText.slice(0, LINK_TEXT_MAX)}…`
+        : incomingText,
+    )
+    if (body) {
+      const label = patch.pageTextLabel?.trim() || 'Page text'
+      parts.push(`<details>\n<summary>${label}</summary>\n\n${body}\n\n</details>`)
+    }
+  } else if (!patch.dropDetails && detailsMatch?.[0]) {
+    parts.push(detailsMatch[0].trim())
+  }
   return `${parts.join('\n\n')}\n`
 }
 

@@ -707,6 +707,8 @@ const es: LocaleResource = {
     applyLink: 'Aplicar',
     multiSelectHint: 'Puedes elegir varias carpetas.',
     releaseToClose: 'Suelta para cerrar',
+    peekHint: 'Desplaza para navegar · Suelta para cerrar',
+    semanticMatch: 'Coincidencia por significado',
   },
   folderFilter: {
     all: 'Todo',

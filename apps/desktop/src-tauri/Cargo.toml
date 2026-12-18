@@ -47,7 +47,7 @@ webview2-com = "0.38"
 windows-core = "0.61"
 # Whether the app runs from its MSIX package (the Microsoft Store build, see src/store.rs)
 # and HKCU\...\Run registry autostart (see src/autostart.rs).
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # Call notes: records what the computer plays (WASAPI loopback, see src/system_audio.rs).
 cpal = "0.18"
 

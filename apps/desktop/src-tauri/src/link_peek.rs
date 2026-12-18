@@ -1,54 +1,198 @@
-//! Native live web-page preview (`link-peek`) shown while holding down on a saved link.
+//! Native live web-page preview (`link-peek`) with hover preloading, live scrolling during
+//! long-press, and automatic memory cleanup.
 //!
-//! Uses a parented (`owner` on Windows, child window on macOS, transient on Linux) `WebviewWindow`
-//! instead of `always_on_top`, so the preview stays bound to the Fixnote window and can never float
-//! over other apps. Each open gets a unique label and monotonic generation counter; closing
-//! destroys the window outright (`destroy()`) rather than hiding an `about:blank` shell, so neither
-//! a white rectangle nor a click-blocking phantom can survive.
+//! Architecture:
+//! - Uses at most ONE parented (`owner` on Windows, child window on macOS, transient on Linux)
+//!   `WebviewWindow` so the preview stays bound to Fixnote and never floats over other apps.
+//! - Hovering a link calls `link_peek_preload`, warming the single hidden, muted webview in the
+//!   background so long-pressing opens the rendered page instantaneously without cold WebView2 /
+//!   WKWebView startup latency.
+//! - While holding LMB, wheel/trackpad events on the main window forward through `link_peek_scroll`
+//!   into the live peek webview (supporting both root document scroll and SPA inner scroll views).
+//! - Releasing LMB immediately hides & mutes the preview (`link_peek_hide`). Once hover ends (or
+//!   when the main window blurs/resizes/moves/closes, or after a 15 s idle watchdog),
+//!   `link_peek_dispose` destroys the webview completely so no memory or phantom window lingers.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
+use tauri::webview::PageLoadEvent;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, Position, Size, Url, WebviewUrl,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Position, Size, Url, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder,
 };
 
 const LABEL_PREFIX: &str = "link-peek";
-static GENERATION: AtomicU64 = AtomicU64::new(0);
+const IDLE_DISPOSE: Duration = Duration::from_secs(15);
 
-fn destroy_all(app: &AppHandle) {
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+static WATCHDOG_TOKEN: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+struct PeekState {
+    label: Option<String>,
+    url: Option<String>,
+    visible: bool,
+    loaded: bool,
+    last_activity: Option<Instant>,
+}
+
+fn state() -> &'static Mutex<PeekState> {
+    static STATE: OnceLock<Mutex<PeekState>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(PeekState::default()))
+}
+
+/// Injected into every peek webview:
+/// 1. Keeps media silent/paused while hidden during hover preload and on hide.
+/// 2. Provides smooth wheel + instant trackpad scrolling (`window.__fnPeekScroll`) that also finds
+///    scrollable inner containers in SPAs where `document.scrollingElement` doesn't scroll.
+const INIT_SCRIPT: &str = r#"
+(function () {
+  if (window.__fnPeekInit) return;
+  window.__fnPeekInit = true;
+  window.__fnPeekHidden = true;
+
+  function silenceMedia() {
+    try {
+      var list = document.querySelectorAll('video, audio');
+      for (var i = 0; i < list.length; i++) {
+        list[i].muted = true;
+        if (!list[i].paused) list[i].pause();
+      }
+    } catch (_) {}
+  }
+
+  document.addEventListener('play', function (e) {
+    if (!window.__fnPeekHidden) return;
+    var el = e.target;
+    if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO')) {
+      try { el.muted = true; el.pause(); } catch (_) {}
+    }
+  }, true);
+
+  window.__fnPeekSetHidden = function (hidden) {
+    window.__fnPeekHidden = !!hidden;
+    if (hidden) silenceMedia();
+  };
+
+  var animId = 0;
+  var pendingX = 0;
+  var pendingY = 0;
+  var activeTarget = null;
+
+  function canScroll(el, dx, dy) {
+    if (!el) return false;
+    var st = getComputedStyle(el);
+    if (dy !== 0 && el.scrollHeight > el.clientHeight + 2) {
+      if (st.overflowY === 'auto' || st.overflowY === 'scroll' || st.overflowY === 'overlay') {
+        return true;
+      }
+    }
+    if (dx !== 0 && el.scrollWidth > el.clientWidth + 2) {
+      if (st.overflowX === 'auto' || st.overflowX === 'scroll' || st.overflowX === 'overlay') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function resolveScrollTarget(dx, dy) {
+    var root = document.scrollingElement || document.documentElement || document.body;
+    if (root) {
+      var rootCanY = dy !== 0 && root.scrollHeight > root.clientHeight + 2;
+      var rootCanX = dx !== 0 && root.scrollWidth > root.clientWidth + 2;
+      if (rootCanY || rootCanX) return null;
+    }
+    var cx = Math.floor(window.innerWidth / 2);
+    var cy = Math.floor(window.innerHeight / 2);
+    var node = document.elementFromPoint(cx, cy);
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (canScroll(node, dx, dy)) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function applyScroll(target, dx, dy) {
+    if (target) target.scrollBy(dx, dy);
+    else window.scrollBy(dx, dy);
+  }
+
+  function stepSmooth() {
+    animId = 0;
+    if (Math.abs(pendingX) < 0.5 && Math.abs(pendingY) < 0.5) {
+      if (pendingX !== 0 || pendingY !== 0) {
+        applyScroll(activeTarget, pendingX, pendingY);
+      }
+      pendingX = 0;
+      pendingY = 0;
+      return;
+    }
+    var sx = pendingX * 0.34;
+    var sy = pendingY * 0.34;
+    pendingX -= sx;
+    pendingY -= sy;
+    applyScroll(activeTarget, sx, sy);
+    animId = requestAnimationFrame(stepSmooth);
+  }
+
+  window.__fnPeekScroll = function (dx, dy, smooth) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    var target = resolveScrollTarget(dx, dy);
+    if (!smooth) {
+      if (animId) { cancelAnimationFrame(animId); animId = 0; }
+      pendingX = 0;
+      pendingY = 0;
+      applyScroll(target, dx, dy);
+      return;
+    }
+    activeTarget = target;
+    pendingX += dx;
+    pendingY += dy;
+    if (!animId) animId = requestAnimationFrame(stepSmooth);
+  };
+})();
+"#;
+
+fn parse_http_url(url: &str) -> Result<Url, String> {
+    let parsed = Url::parse(url).map_err(|e| format!("invalid url: {e}"))?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("only http/https URLs can be previewed".into());
+    }
+    Ok(parsed)
+}
+
+fn destroy_all_windows(app: &AppHandle) {
     for (label, win) in app.webview_windows() {
         if label.starts_with(LABEL_PREFIX) {
+            if let Ok(blank) = Url::parse("about:blank") {
+                let _ = win.navigate(blank);
+            }
             let _ = win.destroy();
         }
     }
 }
 
-/// Shows a fresh native live-page preview aligned to the viewport rect inside the main window
-/// (`x`, `y`, `width`, `height` in CSS / logical pixels relative to the main webview).
-///
-/// Must be `async` so WebView2 creation on Windows runs off the command dispatcher thread
-/// (synchronous creation deadlocks WebView2).
-#[tauri::command]
-pub async fn link_peek_show(
-    app: AppHandle,
-    url: String,
+#[derive(Copy, Clone)]
+struct PeekRect {
+    screen_x: f64,
+    screen_y: f64,
+    w: f64,
+    h: f64,
+    phys_x: i32,
+    phys_y: i32,
+    phys_w: u32,
+    phys_h: u32,
+}
+
+fn calc_rect(
+    main: &WebviewWindow,
     x: f64,
     y: f64,
     width: f64,
     height: f64,
-) -> Result<(), String> {
-    let parsed = Url::parse(&url).map_err(|e| format!("invalid url: {e}"))?;
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return Err("only http/https URLs can be previewed".into());
-    }
-
-    let my_gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    destroy_all(&app);
-
-    let main = app
-        .get_webview_window("main")
-        .ok_or_else(|| "main window not found".to_string())?;
+) -> Result<PeekRect, String> {
     let scale = main.scale_factor().unwrap_or(1.0);
     let inner = main.inner_position().map_err(|e| e.to_string())?;
     let w = width.max(240.0);
@@ -59,65 +203,442 @@ pub async fn link_peek_show(
     let phys_y = inner.y + (y * scale).round() as i32;
     let phys_w = (w * scale).round().max(240.0) as u32;
     let phys_h = (h * scale).round().max(180.0) as u32;
+    Ok(PeekRect {
+        screen_x,
+        screen_y,
+        w,
+        h,
+        phys_x,
+        phys_y,
+        phys_w,
+        phys_h,
+    })
+}
 
-    if GENERATION.load(Ordering::SeqCst) != my_gen {
-        return Ok(());
-    }
-
-    let label = format!("{LABEL_PREFIX}-{my_gen}");
-    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed))
-        .title("Link Preview")
-        .parent(&main)
-        .map_err(|e| e.to_string())?
-        .position(screen_x, screen_y)
-        .inner_size(w, h)
-        .resizable(false)
-        .decorations(false)
-        .skip_taskbar(true)
-        .focused(false)
-        .focusable(false)
-        .visible(true);
-
-    #[cfg(not(target_os = "linux"))]
-    let builder = builder.shadow(false);
-
-    let win = builder.build().map_err(|e| e.to_string())?;
-
-    // If the user released the mouse while WebView2 was still initializing, destroy immediately.
-    if GENERATION.load(Ordering::SeqCst) != my_gen {
-        let _ = win.destroy();
-        return Ok(());
-    }
-
-    // Align in exact physical pixels so multi-monitor mixed-DPI setups match the overlay frame.
-    let _ = win.set_position(Position::Physical(PhysicalPosition::new(phys_x, phys_y)));
-    let _ = win.set_size(Size::Physical(PhysicalSize::new(phys_w, phys_h)));
-
+#[cfg(target_os = "windows")]
+fn configure_input_passthrough(win: &WebviewWindow) {
     // On Windows, `set_ignore_cursor_events(true)` sets WS_EX_LAYERED without
     // SetLayeredWindowAttributes, which blanks WebView2 rendering. Disabling the HWND instead
     // keeps WebView2 painting normally while preventing focus theft and mouse capture so
-    // `pointerup` always reaches the main window.
-    #[cfg(target_os = "windows")]
+    // `pointerup` and `wheel` always reach the main window.
     if let Ok(hwnd) = win.hwnd() {
         use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
         unsafe {
             let _ = EnableWindow(hwnd, false);
         }
     }
-
-    #[cfg(not(target_os = "windows"))]
-    let _ = win.set_ignore_cursor_events(true);
-
-    Ok(())
 }
 
-/// Immediately cancels any in-flight preview and destroys any live preview window.
-pub fn hide(app: &AppHandle) {
+#[cfg(not(target_os = "windows"))]
+fn configure_input_passthrough(win: &WebviewWindow) {
+    let _ = win.set_ignore_cursor_events(true);
+}
+
+#[cfg(target_os = "windows")]
+fn set_webview_muted(win: &WebviewWindow, muted: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows_core::Interface;
+
+    let _ = win.with_webview(move |webview| unsafe {
+        if let Ok(core) = webview.controller().CoreWebView2() {
+            if let Ok(core8) = core.cast::<ICoreWebView2_8>() {
+                let _ = core8.SetIsMuted(muted);
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_webview_muted(_win: &WebviewWindow, _muted: bool) {}
+
+fn set_media_hidden(win: &WebviewWindow, hidden: bool) {
+    set_webview_muted(win, hidden);
+    let flag = if hidden { "true" } else { "false" };
+    let _ = win.eval(format!(
+        "window.__fnPeekSetHidden && window.__fnPeekSetHidden({flag});"
+    ));
+}
+
+#[cfg(target_os = "windows")]
+fn show_without_focus(win: &WebviewWindow) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        SW_SHOWNOACTIVATE,
+    };
+
+    configure_input_passthrough(win);
+    if let Ok(hwnd) = win.hwnd() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+        }
+    } else {
+        let _ = win.show();
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn show_without_focus(win: &WebviewWindow) {
+    configure_input_passthrough(win);
+    let _ = win.show();
+    configure_input_passthrough(win);
+}
+
+#[cfg(target_os = "windows")]
+fn hide_window(win: &WebviewWindow) {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+
+    set_media_hidden(win, true);
+    if let Ok(hwnd) = win.hwnd() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    } else {
+        let _ = win.hide();
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn hide_window(win: &WebviewWindow) {
+    set_media_hidden(win, true);
+    let _ = win.hide();
+}
+
+/// Schedules a safety watchdog so a hidden preloaded webview never sits in memory indefinitely
+/// if the frontend did not explicitly call `link_peek_dispose`.
+fn arm_idle_watchdog(app: AppHandle) {
+    let token = WATCHDOG_TOKEN.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(IDLE_DISPOSE);
+        if WATCHDOG_TOKEN.load(Ordering::SeqCst) != token {
+            return;
+        }
+        let should_dispose = state()
+            .lock()
+            .map(|s| {
+                s.label.is_some()
+                    && !s.visible
+                    && s.last_activity
+                        .is_some_and(|t| t.elapsed() >= IDLE_DISPOSE - Duration::from_millis(200))
+            })
+            .unwrap_or(false);
+        if should_dispose {
+            dispose(&app);
+        }
+    });
+}
+
+fn create_hidden_peek_window(
+    app: &AppHandle,
+    main: &WebviewWindow,
+    label: &str,
+    parsed: Url,
+    rect: PeekRect,
+) -> Result<WebviewWindow, String> {
+    let app_for_load = app.clone();
+    let label_for_load = label.to_string();
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(parsed))
+        .title("Link Preview")
+        .parent(main)
+        .map_err(|e| e.to_string())?
+        .position(rect.screen_x, rect.screen_y)
+        .inner_size(rect.w, rect.h)
+        .resizable(false)
+        .decorations(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .initialization_script(INIT_SCRIPT)
+        .on_page_load(move |_win, payload| {
+            if matches!(payload.event(), PageLoadEvent::Finished) {
+                let loaded_url = {
+                    let Ok(mut st) = state().lock() else {
+                        return;
+                    };
+                    if st.label.as_deref() != Some(label_for_load.as_str()) {
+                        return;
+                    }
+                    st.loaded = true;
+                    st.url.clone()
+                };
+                if let Some(u) = loaded_url {
+                    let _ = app_for_load.emit("link-peek-ready", u);
+                }
+            }
+        });
+
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.shadow(false);
+
+    let win = builder.build().map_err(|e| e.to_string())?;
+    let _ = win.set_position(Position::Physical(PhysicalPosition::new(
+        rect.phys_x,
+        rect.phys_y,
+    )));
+    let _ = win.set_size(Size::Physical(PhysicalSize::new(rect.phys_w, rect.phys_h)));
+    configure_input_passthrough(&win);
+    set_media_hidden(&win, true);
+    let _ = win.hide();
+    Ok(win)
+}
+
+/// Preloads a URL into the single hidden, muted parented peek webview on link hover.
+/// Returns `true` if the URL was already loaded and ready to reveal instantaneously.
+#[tauri::command]
+pub async fn link_peek_preload(
+    app: AppHandle,
+    url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<bool, String> {
+    let parsed = parse_http_url(&url)?;
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main window not found".to_string())?;
+    let rect = calc_rect(&main, x, y, width, height)?;
+
+    // Check whether a warm peek window already exists.
+    let existing = {
+        let Ok(mut st) = state().lock() else {
+            return Ok(false);
+        };
+        if st.visible {
+            return Ok(st.loaded && st.url.as_deref() == Some(url.as_str()));
+        }
+        st.last_activity = Some(Instant::now());
+        if st.url.as_deref() == Some(url.as_str()) {
+            if let Some(label) = st.label.as_deref() {
+                if app.get_webview_window(label).is_some() {
+                    let loaded = st.loaded;
+                    drop(st);
+                    arm_idle_watchdog(app.clone());
+                    return Ok(loaded);
+                }
+            }
+        }
+        st.label.clone()
+    };
+
+    if let Some(label) = existing {
+        if let Some(win) = app.get_webview_window(&label) {
+            {
+                let Ok(mut st) = state().lock() else {
+                    return Ok(false);
+                };
+                if st.visible {
+                    return Ok(st.loaded);
+                }
+                st.url = Some(url);
+                st.loaded = false;
+                st.last_activity = Some(Instant::now());
+            }
+            let _ = win.set_position(Position::Physical(PhysicalPosition::new(
+                rect.phys_x,
+                rect.phys_y,
+            )));
+            let _ = win.set_size(Size::Physical(PhysicalSize::new(rect.phys_w, rect.phys_h)));
+            set_media_hidden(&win, true);
+            let _ = win.navigate(parsed);
+            arm_idle_watchdog(app);
+            return Ok(false);
+        }
+    }
+
+    let my_gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    destroy_all_windows(&app);
+    let label = format!("{LABEL_PREFIX}-{my_gen}");
+
+    if GENERATION.load(Ordering::SeqCst) != my_gen {
+        return Ok(false);
+    }
+
+    {
+        let Ok(mut st) = state().lock() else {
+            return Ok(false);
+        };
+        st.label = Some(label.clone());
+        st.url = Some(url);
+        st.visible = false;
+        st.loaded = false;
+        st.last_activity = Some(Instant::now());
+    }
+
+    let win = create_hidden_peek_window(&app, &main, &label, parsed, rect)?;
+
+    if GENERATION.load(Ordering::SeqCst) != my_gen {
+        let _ = win.destroy();
+        return Ok(false);
+    }
+
+    arm_idle_watchdog(app);
+    Ok(false)
+}
+
+/// Reveals the live-page preview aligned to the viewport rect inside the main window
+/// (`x`, `y`, `width`, `height` in CSS / logical pixels relative to the main webview).
+/// Reuses the hover-preloaded webview instantaneously when available. Returns `true` if already
+/// loaded.
+#[tauri::command]
+pub async fn link_peek_show(
+    app: AppHandle,
+    url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<bool, String> {
+    let parsed = parse_http_url(&url)?;
+    let main = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main window not found".to_string())?;
+    let rect = calc_rect(&main, x, y, width, height)?;
+
+    // Fast path: reuse existing warm peek window (already preloaded on hover or from previous peek).
+    let reuse = {
+        let Ok(st) = state().lock() else {
+            return Ok(false);
+        };
+        st.label
+            .clone()
+            .map(|label| (label, st.url.as_deref() == Some(url.as_str()), st.loaded))
+    };
+
+    if let Some((label, same_url, was_loaded)) = reuse {
+        if let Some(win) = app.get_webview_window(&label) {
+            let my_gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+            {
+                let Ok(mut st) = state().lock() else {
+                    return Ok(false);
+                };
+                st.url = Some(url);
+                st.visible = true;
+                st.loaded = same_url && was_loaded;
+                st.last_activity = Some(Instant::now());
+            }
+            let _ = win.set_position(Position::Physical(PhysicalPosition::new(
+                rect.phys_x,
+                rect.phys_y,
+            )));
+            let _ = win.set_size(Size::Physical(PhysicalSize::new(rect.phys_w, rect.phys_h)));
+            if !same_url {
+                let _ = win.navigate(parsed);
+            }
+            if GENERATION.load(Ordering::SeqCst) != my_gen {
+                hide_window(&win);
+                return Ok(false);
+            }
+            set_media_hidden(&win, false);
+            show_without_focus(&win);
+            return Ok(same_url && was_loaded);
+        }
+    }
+
+    // Cold path: create a fresh parented webview, align in exact physical pixels, then reveal.
+    let my_gen = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    destroy_all_windows(&app);
+    let label = format!("{LABEL_PREFIX}-{my_gen}");
+
+    if GENERATION.load(Ordering::SeqCst) != my_gen {
+        return Ok(false);
+    }
+
+    {
+        let Ok(mut st) = state().lock() else {
+            return Ok(false);
+        };
+        st.label = Some(label.clone());
+        st.url = Some(url);
+        st.visible = true;
+        st.loaded = false;
+        st.last_activity = Some(Instant::now());
+    }
+
+    let win = create_hidden_peek_window(&app, &main, &label, parsed, rect)?;
+
+    // If the user released the mouse while WebView2 was still initializing, destroy immediately.
+    if GENERATION.load(Ordering::SeqCst) != my_gen {
+        let _ = win.destroy();
+        return Ok(false);
+    }
+
+    set_media_hidden(&win, false);
+    show_without_focus(&win);
+    Ok(false)
+}
+
+/// Forwards mouse wheel / trackpad scrolling into the visible peek webview while holding LMB.
+#[tauri::command]
+pub fn link_peek_scroll(app: AppHandle, dx: f64, dy: f64, smooth: bool) {
+    if !dx.is_finite() || !dy.is_finite() {
+        return;
+    }
+    let label = state()
+        .lock()
+        .ok()
+        .and_then(|s| if s.visible { s.label.clone() } else { None });
+    let Some(label) = label else {
+        return;
+    };
+    let Some(win) = app.get_webview_window(&label) else {
+        return;
+    };
+    let dx = dx.clamp(-2400.0, 2400.0);
+    let dy = dy.clamp(-2400.0, 2400.0);
+    let smooth_js = if smooth { "true" } else { "false" };
+    let _ = win.eval(format!(
+        "window.__fnPeekScroll && window.__fnPeekScroll({dx:.2}, {dy:.2}, {smooth_js});"
+    ));
+}
+
+/// Hides & mutes the preview immediately on pointer release, keeping the warm webview briefly
+/// for re-peek while hovering; the frontend (on hover leave) or the 15 s watchdog disposes it.
+#[tauri::command]
+pub fn link_peek_hide(app: AppHandle) {
     GENERATION.fetch_add(1, Ordering::SeqCst);
-    destroy_all(app);
+    let label = {
+        let Ok(mut st) = state().lock() else {
+            return;
+        };
+        st.visible = false;
+        st.last_activity = Some(Instant::now());
+        st.label.clone()
+    };
+    if let Some(label) = label {
+        if let Some(win) = app.get_webview_window(&label) {
+            hide_window(&win);
+            arm_idle_watchdog(app);
+            return;
+        }
+    }
+    dispose(&app);
+}
+
+/// Cancels any in-flight preview and destroys all peek webviews outright, reclaiming all RAM.
+pub fn dispose(app: &AppHandle) {
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    WATCHDOG_TOKEN.fetch_add(1, Ordering::SeqCst);
+    if let Ok(mut st) = state().lock() {
+        st.label = None;
+        st.url = None;
+        st.visible = false;
+        st.loaded = false;
+        st.last_activity = None;
+    }
+    destroy_all_windows(app);
 }
 
 #[tauri::command]
-pub fn link_peek_hide(app: AppHandle) {
-    hide(&app);
+pub fn link_peek_dispose(app: AppHandle) {
+    dispose(&app);
 }

@@ -26,12 +26,14 @@ import {
   type ChatTrace,
   type Embedder,
   Indexer,
+  LINK_SQL,
   type NotesRepo,
   NoteTools,
   OPEN_GATE,
   readMemory,
   retrieve,
   type SimilarNote,
+  SKILL_SQL,
   type SqlDriver,
   sameScope,
   similarNotes,
@@ -268,6 +270,23 @@ export async function findSimilar(query: string, limit = 8): Promise<SimilarNote
     return []
   try {
     return await similarNotes(deps.db, ix, query.trim(), { limit })
+  } catch {
+    return []
+  }
+}
+
+/** Saved links close in meaning to `query`; empty until the semantic index is on. */
+export async function findSimilarLinks(query: string, limit = 20): Promise<SimilarNote[]> {
+  const ix = indexer
+  if (!deps || !ix || useAssistant.getState().semantic !== 'ready' || query.trim().length < 2)
+    return []
+  try {
+    const rows = await deps.db.query<{ id: string }>(
+      `SELECT n.id FROM notes n WHERE n.deleted_at IS NULL AND ${LINK_SQL} AND NOT ${SKILL_SQL}`,
+    )
+    if (!rows.length) return []
+    const allowed = new Set(rows.map((r) => r.id))
+    return await similarNotes(deps.db, ix, query.trim(), { limit, allowed })
   } catch {
     return []
   }

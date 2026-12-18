@@ -21,7 +21,14 @@ export interface FetchedPage {
   html?: string
 }
 
-export type PageFetcher = (url: string) => Promise<FetchedPage>
+export type PageFetcher = (url: string, opts?: { includeBody?: boolean }) => Promise<FetchedPage>
+
+/** Richer page metadata + concise readable text extracted for bookmark indexing and search. */
+export interface ExtractedPageInfo {
+  preview: LinkPreview
+  /** Concise readable info (description, keywords, headings, opening text) kept under ~2000 chars so semantic indexing embeds it in full. */
+  pageText?: string
+}
 
 const ENTITIES: Record<string, string> = {
   amp: '&',
@@ -133,6 +140,166 @@ export function previewFromPage(requested: string, page: FetchedPage): LinkPrevi
     ...(image ? { image } : {}),
     ...(site ? { site } : {}),
   }
+}
+
+/** Extracts optional name/description/keywords from JSON-LD blocks inside HTML. */
+function jsonLdInfo(html: string): { title?: string; description?: string; keywords?: string } {
+  let title: string | undefined
+  let description: string | undefined
+  let keywords: string | undefined
+  const scripts = html.matchAll(
+    /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
+  )
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item)
+      return
+    }
+    const rec = node as Record<string, unknown>
+    if (!title && typeof rec.headline === 'string') title = clean(rec.headline, 200)
+    if (!title && typeof rec.name === 'string') title = clean(rec.name, 200)
+    if (!description && typeof rec.description === 'string')
+      description = clean(rec.description, 300)
+    if (!description && typeof rec.abstract === 'string') description = clean(rec.abstract, 300)
+    if (!keywords) {
+      if (typeof rec.keywords === 'string') keywords = clean(rec.keywords, 240)
+      else if (Array.isArray(rec.keywords)) {
+        const joined = rec.keywords.filter((k): k is string => typeof k === 'string').join(', ')
+        keywords = clean(joined, 240)
+      }
+    }
+    if (Array.isArray(rec['@graph'])) visit(rec['@graph'])
+  }
+  for (const m of scripts) {
+    try {
+      visit(JSON.parse((m[1] ?? '').trim()))
+    } catch {
+      // Ignore malformed JSON-LD blocks.
+    }
+  }
+  return {
+    ...(title ? { title } : {}),
+    ...(description ? { description } : {}),
+    ...(keywords ? { keywords } : {}),
+  }
+}
+
+const BOILERPLATE_LINE =
+  /^(skip to( main)? content|menu|navigation|search|sign in|log in|sign up|register|cookie(s| policy| settings)?|accept( all)?|privacy policy|terms of service|home|close|toggle navigation)$/i
+
+/** Extracts clean readable text from HTML `<body>` (preferring `<article>` / `<main>`). */
+function extractBodySnippet(html: string, maxChars = 1700): string {
+  const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)(?:<\/body>|$)/i)
+  const bodyHtml = bodyMatch?.[1] ?? ''
+  if (!bodyHtml) return ''
+
+  const stripNoise = (src: string) =>
+    src
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(
+        /<(script|style|noscript|template|svg|iframe|canvas|nav|footer|aside|form|button|select|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi,
+        '\n',
+      )
+      .replace(/<(br|hr)\b[^>]*\/?>/gi, '\n')
+      .replace(/<\/(h[1-6]|p|li|div|section|article|main|blockquote|tr|dt|dd|figcaption)>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+
+  const toLines = (src: string) => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const raw of decodeEntities(stripNoise(src)).split(/\r?\n/)) {
+      const line = raw.replace(/\s+/g, ' ').trim()
+      if (line.length < 4 || BOILERPLATE_LINE.test(line)) continue
+      const key = line.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(line)
+    }
+    return out
+  }
+
+  const preferred =
+    bodyHtml.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] ??
+    bodyHtml.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1]
+  let lines = preferred ? toLines(preferred) : []
+  if (lines.join('\n').length < 140) {
+    lines = toLines(bodyHtml)
+  }
+
+  let acc = ''
+  for (const line of lines) {
+    const next = acc ? `${acc}\n${line}` : line
+    if (next.length > maxChars) {
+      if (!acc) acc = `${line.slice(0, maxChars - 1).trimEnd()}…`
+      break
+    }
+    acc = next
+  }
+  return acc
+}
+
+/**
+ * Extracts link card metadata plus a concise, search-ready page summary (`pageText`) combining
+ * meta description, JSON-LD, keywords, and readable body text. Kept under ~2000 chars so
+ * `collapseLargeDetails` leaves it intact for both FTS5 and semantic embeddings.
+ */
+export function extractPageInfo(requested: string, page: FetchedPage): ExtractedPageInfo {
+  const base = previewFromPage(requested, page)
+  const html = page.html ?? ''
+  if (!html || !page.contentType.toLowerCase().includes('html')) {
+    return { preview: base }
+  }
+  const meta = metaTags(html)
+  const getMeta = (...names: string[]) => {
+    for (const name of names) {
+      const hit = meta.find((m) => (m.property ?? m.name)?.toLowerCase() === name)
+      if (hit?.content) return hit.content
+    }
+    return undefined
+  }
+  const ld = jsonLdInfo(html)
+  const keywords = clean(getMeta('keywords'), 240) ?? ld.keywords
+  const bodySnippet = extractBodySnippet(html, 1650)
+
+  const title = base.title ?? ld.title
+  let description = base.description ?? ld.description
+  if (!description && bodySnippet) {
+    // Use the first substantive line/sentence from the page body as fallback description.
+    const candidate = bodySnippet
+      .split('\n')
+      .find((line) => line.length >= 28 && line.toLowerCase() !== (title ?? '').toLowerCase())
+    if (candidate) description = clean(candidate, 260)
+  }
+
+  const preview: LinkPreview =
+    !title && !description && !base.image
+      ? base
+      : {
+          ...base,
+          kind: base.kind === 'none' ? 'page' : base.kind,
+          ...(title ? { title } : {}),
+          ...(description ? { description } : {}),
+        }
+
+  const parts: string[] = []
+  if (description) parts.push(description)
+  if (keywords) parts.push(`Keywords: ${keywords}`)
+  if (bodySnippet) {
+    const descLower = description?.toLowerCase() ?? ''
+    const filteredBody = descLower
+      ? bodySnippet
+          .split('\n')
+          .filter((l) => l.toLowerCase() !== descLower)
+          .join('\n')
+      : bodySnippet
+    if (filteredBody) parts.push(filteredBody)
+  }
+  const combined = parts.join('\n\n').trim()
+  const pageText =
+    combined.length > 2000 ? `${combined.slice(0, 1999).trimEnd()}…` : combined || undefined
+
+  return { preview, ...(pageText ? { pageText } : {}) }
 }
 
 /** A URL alone on its line, which the note shows as a card. */

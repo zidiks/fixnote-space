@@ -170,11 +170,22 @@ export function createTauriPlatform(): Platform {
     secrets: osSecretStore,
     httpFetch: tauriFetch,
     // Pages are read by the app itself: no server learns which links a note contains.
-    fetchPage: (url) => invoke<FetchedPage>('fetch_page', { url }),
+    fetchPage: (url, opts) =>
+      invoke<FetchedPage>('fetch_page', {
+        url,
+        ...(opts?.includeBody ? { includeBody: true } : {}),
+      }),
     openExternal: (url) => openUrl(url),
     linkPeek: {
-      show: (url, rect) => invoke<void>('link_peek_show', { url, ...rect }),
+      preload: (url, rect) => invoke<boolean>('link_peek_preload', { url, ...rect }),
+      show: (url, rect) => invoke<boolean>('link_peek_show', { url, ...rect }),
+      scroll: (dx, dy, smooth) => invoke<void>('link_peek_scroll', { dx, dy, smooth }),
       hide: () => invoke<void>('link_peek_hide'),
+      dispose: () => invoke<void>('link_peek_dispose'),
+      onReady: (cb) =>
+        listen<string>('link-peek-ready', (event) => {
+          if (typeof event.payload === 'string') cb(event.payload)
+        }),
     },
     updater: tauriUpdater(),
     mcp: {

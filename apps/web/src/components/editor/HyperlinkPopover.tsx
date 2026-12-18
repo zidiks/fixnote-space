@@ -15,7 +15,7 @@ import { toast } from 'sonner'
 import { useUi } from '../../app/store'
 import { useDb } from '../../lib/db'
 import { errorMessage } from '../../lib/errors'
-import { linkFetcher } from '../../lib/links'
+import { enrichLinkNoteInBackground, linkFetcher } from '../../lib/links'
 import {
   useInvalidateNotes,
   useLinkFolderMutations,
@@ -389,9 +389,10 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
         folderLabel = created.name
       }
 
+      const cleaned = cleanUrl(hovered.href)
       const md = linkMarkdown(
         {
-          url: cleanUrl(hovered.href),
+          url: cleaned,
           title: resolvedTitle,
         },
         { pageText: t('links.pageText') },
@@ -399,6 +400,14 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
       const createdNote = await repo.createNote({ content: md, folderId: null })
       if (targetLinkFolderId) await repo.setNoteLinkFolder(createdNote.id, targetLinkFolderId)
       await invalidate()
+      enrichLinkNoteInBackground({
+        noteId: createdNote.id,
+        url: cleaned,
+        repo,
+        links,
+        invalidate,
+        pageTextLabel: t('links.pageText'),
+      })
       closeNow()
       toast(t('links.linkSavedTitle'), {
         description: t('links.addedToFolder', { folder: folderLabel }),

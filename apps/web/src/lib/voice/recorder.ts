@@ -1,5 +1,6 @@
 import { useUi } from '../../app/store'
 import { RATE, Resampler, Segmenter } from './segments'
+import type { VadOptions } from './vad'
 
 /** Longest voice note we keep going; prevents accidental overnight recording without cutting off long notes. */
 export const MAX_RECORDING_MS = 60 * 60_000
@@ -74,27 +75,43 @@ function isRetryable(err: unknown): boolean {
 
 /**
  * Tries one device (or the OS default when `deviceId` is omitted):
- * 1. Echo/noise cancellation + mono (best quality when supported);
- * 2. Raw capture with all browser audio processing explicitly disabled (`echoCancellation: false`,
- *    `noiseSuppression: false`, `autoGainControl: false`), because Chromium/WebView2 on Windows
- *    still turns WebRTC APM / system AEC on for `{ audio: true }` and fails with `NotReadableError`
- *    on many USB webcam mics;
- * 3. Plain `{ audio: true }` / `{ audio: { deviceId } }` as a final fallback.
+ * - When `raw` is true (Call Summary): ALWAYS requests unprocessed capture (`echoCancellation: false`,
+ *   `noiseSuppression: false`, `autoGainControl: false`). During an active Google Meet / Zoom / Teams
+ *   call, requesting browser AEC/NS/AGC activates macOS `VoiceProcessingIO` (which ducks speaker volume
+ *   and fights the call app's own built-in mic beamforming/AEC, making the user quiet or unheard without
+ *   headphones) and on Windows triggers WASAPI Communications ducking, WebRTC AGC mic-slider fighting,
+ *   and laptop Realtek/Intel SST mic-array APO conflicts.
+ * - Otherwise (dictation):
+ *   1. Echo/noise cancellation + mono (best quality when supported);
+ *   2. Raw capture with all browser audio processing explicitly disabled, because Chromium/WebView2 on
+ *      Windows still turns WebRTC APM / system AEC on for `{ audio: true }` and fails with
+ *      `NotReadableError` on many USB webcam mics;
+ *   3. Plain `{ audio: true }` / `{ audio: { deviceId } }` as a final fallback.
  */
-async function tryOpenDevice(deviceId?: string): Promise<MediaStream> {
+async function tryOpenDevice(
+  deviceId?: string,
+  opts: { raw?: boolean } = {},
+): Promise<MediaStream> {
   const id = deviceId ? { deviceId: { exact: deviceId } } : {}
-  const attempts: MediaStreamConstraints[] = [
-    { audio: { ...id, echoCancellation: true, noiseSuppression: true, channelCount: 1 } },
-    {
-      audio: {
-        ...id,
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
+  const rawConstraints: MediaStreamConstraints = {
+    audio: {
+      ...id,
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
     },
-    { audio: deviceId ? { deviceId: { exact: deviceId } } : true },
-  ]
+  }
+  const attempts: MediaStreamConstraints[] = opts.raw
+    ? [
+        rawConstraints,
+        { audio: { ...id, echoCancellation: false } },
+        { audio: deviceId ? { deviceId: { exact: deviceId } } : true },
+      ]
+    : [
+        { audio: { ...id, echoCancellation: true, noiseSuppression: true, channelCount: 1 } },
+        rawConstraints,
+        { audio: deviceId ? { deviceId: { exact: deviceId } } : true },
+      ]
   let lastError: unknown
   for (const constraints of attempts) {
     try {
@@ -115,20 +132,21 @@ async function tryOpenDevice(deviceId?: string): Promise<MediaStream> {
  */
 export async function openMicrophone(
   deviceId?: string | null,
-  opts: { fallback?: boolean } = {},
+  opts: { fallback?: boolean; raw?: boolean } = {},
 ): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new MicrophoneError('missing', 'MediaDevices API is unavailable')
   }
   const preferred = deviceId === undefined ? useUi.getState().microphoneId : deviceId
   const fallback = opts.fallback !== false
+  const openOpts = opts.raw ? { raw: true } : undefined
   const tried = new Set<string>()
   let lastError: unknown
 
   if (preferred && !PSEUDO_DEVICES.has(preferred)) {
     tried.add(preferred)
     try {
-      return await tryOpenDevice(preferred)
+      return await tryOpenDevice(preferred, openOpts)
     } catch (err) {
       if (isDenied(err) || !fallback) throw toMicrophoneError(err)
       lastError = err
@@ -136,7 +154,7 @@ export async function openMicrophone(
   }
 
   try {
-    return await tryOpenDevice(undefined)
+    return await tryOpenDevice(undefined, openOpts)
   } catch (err) {
     if (isDenied(err) || !fallback || !isRetryable(err)) {
       throw toMicrophoneError(err)
@@ -151,7 +169,7 @@ export async function openMicrophone(
     if (tried.has(d.deviceId)) continue
     tried.add(d.deviceId)
     try {
-      return await tryOpenDevice(d.deviceId)
+      return await tryOpenDevice(d.deviceId, openOpts)
     } catch (err) {
       if (isDenied(err)) throw toMicrophoneError(err)
       lastError = err
@@ -164,20 +182,27 @@ export async function openMicrophone(
 /**
  * Audio at 16 kHz, so the browser resamples the microphone with its own proper filter. Firefox
  * cannot connect a stream to a context of another rate: then the device's rate, and `Resampler`.
+ * When `nativeRate` is true (Call Summary), keeps the OS hardware sample rate and resamples in JS
+ * via `Resampler` so CoreAudio/WASAPI never renegotiate the active call's hardware rate.
  */
-function openAudio(stream: MediaStream): {
+function openAudio(
+  stream: MediaStream,
+  opts: { nativeRate?: boolean } = {},
+): {
   audio: AudioContext
   source: MediaStreamAudioSourceNode
 } {
-  try {
-    const audio = new AudioContext({ sampleRate: RATE })
+  if (!opts.nativeRate) {
     try {
-      return { audio, source: audio.createMediaStreamSource(stream) }
+      const audio = new AudioContext({ sampleRate: RATE })
+      try {
+        return { audio, source: audio.createMediaStreamSource(stream) }
+      } catch {
+        void audio.close()
+      }
     } catch {
-      void audio.close()
+      // A rate the browser does not offer.
     }
-  } catch {
-    // A rate the browser does not offer.
   }
   const audio = new AudioContext()
   return { audio, source: audio.createMediaStreamSource(stream) }
@@ -213,13 +238,16 @@ export class Recorder {
       onEnded?: () => void
       deviceId?: string | null
       fallback?: boolean
+      /** Passive raw capture without OS/browser AEC, NS, or AGC (used during active calls). */
+      raw?: boolean
+      vad?: Partial<VadOptions>
     } = {},
   ): Promise<void> {
     this.ended = false
-    this.stream = await openMicrophone(
-      opts.deviceId,
-      opts.fallback !== undefined ? { fallback: opts.fallback } : undefined,
-    )
+    this.stream = await openMicrophone(opts.deviceId, {
+      ...(opts.fallback !== undefined ? { fallback: opts.fallback } : {}),
+      ...(opts.raw ? { raw: true } : {}),
+    })
     this.chunks = []
     if (opts.onEnded) {
       const notifyEnded = () => {
@@ -240,7 +268,7 @@ export class Recorder {
       this.recorder.start(1000)
     }
 
-    const { audio, source } = openAudio(this.stream)
+    const { audio, source } = openAudio(this.stream, { nativeRate: opts.raw })
     this.audio = audio
     this.source = source
     // WKWebView / Safari may create AudioContext suspended or interrupt it when audio devices change.
@@ -255,7 +283,10 @@ export class Recorder {
     this.analyser = analyser
     source.connect(analyser)
     if (onPiece) {
-      const segmenter = new Segmenter({ dropSilent: opts.dropSilent ?? false })
+      const segmenter = new Segmenter({
+        dropSilent: opts.dropSilent ?? false,
+        ...(opts.vad ? { vad: opts.vad } : {}),
+      })
       this.segmenter = segmenter
       this.onPiece = onPiece
       // About 64-85 ms a block either way, so pauses are timed as before.

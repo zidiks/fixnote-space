@@ -23,7 +23,7 @@ import { useUi } from '../app/store'
 import { semanticSearch } from './assistant/assistant'
 import { llm, useLlm } from './assistant/llm'
 import { kvStore } from './kv'
-import { linkFetcher } from './links'
+import { fetchLinkPageInfo, linkFetcher } from './links'
 import { isFree } from './plan'
 
 /**
@@ -110,14 +110,22 @@ export async function saveLink(
     }
   }
 
-  let { title, description, site } = link
-  if (!title || !description) {
-    const preview = await deps.previews.get(url, linkFetcher()).catch(() => null)
-    title ||= preview?.title
-    description ||= preview?.description
-    site ||= preview?.site
+  let { title, description, site, text } = link
+  if (!title || !description || !text) {
+    const rich = await fetchLinkPageInfo(url).catch(() => null)
+    if (rich) {
+      title ||= rich.preview.title
+      description ||= rich.preview.description
+      site ||= rich.preview.site
+      text ||= rich.pageText
+    } else if (!title || !description) {
+      const preview = await deps.previews.get(url, linkFetcher()).catch(() => null)
+      title ||= preview?.title
+      description ||= preview?.description
+      site ||= preview?.site
+    }
   }
-  const about = [title, description, link.selection, link.text?.slice(0, 1500)]
+  const about = [title, description, link.selection, text?.slice(0, 1500)]
     .filter(Boolean)
     .join('\n')
 
@@ -154,7 +162,7 @@ export async function saveLink(
 
   const note = await deps.repo.createNote({
     content: linkMarkdown(
-      { url, title, description, site, text: link.text, selection: link.selection },
+      { url, title, description, site, text, selection: link.selection },
       { pageText: i18n.t('links.pageText') },
     ),
     folderId,

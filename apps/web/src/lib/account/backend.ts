@@ -122,8 +122,8 @@ export interface AccountBackend {
   deletePairing(id: string): Promise<void>
   /** The default LLM route for the signed-in user, or null when signed out. */
   chatTransport(): Promise<ChatTransport | null>
-  /** Reads a public page's <head> through the `unfurl` function; null when signed out. */
-  fetchPage(url: string): Promise<FetchedPage | null>
+  /** Reads a public page's <head> (or readable <body> with `includeBody`) through the `unfurl` function; null when signed out. */
+  fetchPage(url: string, opts?: { includeBody?: boolean }): Promise<FetchedPage | null>
   /** The signed-in user's shared links. */
   shares: ShareRemote
   /** Anyone: a shared note's sealed copy by link id; null when the link was revoked. */
@@ -394,7 +394,7 @@ export function supabaseBackend(
       const { error } = await client.from('device_pairings').delete().eq('id', id)
       if (error) throw toError(error)
     },
-    async fetchPage(url) {
+    async fetchPage(url, opts) {
       const { data } = await client.auth.getSession()
       if (!data.session) return null
       const res = await fetch(`${config.url}/functions/v1/unfurl`, {
@@ -404,7 +404,7 @@ export function supabaseBackend(
           Authorization: `Bearer ${data.session.access_token}`,
           apikey: config.anonKey,
         },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, ...(opts?.includeBody ? { includeBody: true } : {}) }),
       })
       if (!res.ok) throw new Error(`unfurl: HTTP ${res.status}`)
       return (await res.json()) as FetchedPage

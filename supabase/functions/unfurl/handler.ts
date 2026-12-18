@@ -42,6 +42,7 @@ export function depsFromDeno(): UnfurlDeps {
 }
 
 const MAX_BYTES = 512 * 1024
+const BODY_MAX_BYTES = 256 * 1024
 const MAX_REDIRECTS = 5
 const TIMEOUT_MS = 8000
 const allow = rateLimiter()
@@ -230,6 +231,7 @@ async function publicUrl(raw: string, deps: UnfurlDeps): Promise<URL | null> {
 }
 
 const hasHeadEnd = (text: string) => /<\/head>/i.test(text)
+const hasBodyEnd = (text: string) => /<\/body>/i.test(text)
 
 export async function handle(req: Request, deps: UnfurlDeps, now = Date.now()): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
@@ -239,10 +241,12 @@ export async function handle(req: Request, deps: UnfurlDeps, now = Date.now()): 
   if (!allow(verified.id, deps.perMinute, now)) return jsonError(429, 'Too many requests')
 
   let requested: string
+  let includeBody = false
   try {
-    const body = (await req.json()) as { url?: unknown }
+    const body = (await req.json()) as { url?: unknown; includeBody?: unknown }
     if (typeof body.url !== 'string' || body.url.length > 2048) throw new Error('bad url')
     requested = body.url
+    includeBody = body.includeBody === true
   } catch {
     return jsonError(400, 'Expected {"url": "https://…"}')
   }
@@ -284,10 +288,11 @@ export async function handle(req: Request, deps: UnfurlDeps, now = Date.now()): 
   const contentType = res.headers.get('content-type') ?? ''
   let html: string | undefined
   if (/html/i.test(contentType) && res.body) {
+    const limit = includeBody ? BODY_MAX_BYTES : MAX_BYTES
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
     html = ''
     try {
-      while (html.length < MAX_BYTES && !hasHeadEnd(html)) {
+      while (html.length < limit && (includeBody ? !hasBodyEnd(html) : !hasHeadEnd(html))) {
         const { value, done } = await reader.read()
         if (done) break
         html += value
@@ -297,7 +302,7 @@ export async function handle(req: Request, deps: UnfurlDeps, now = Date.now()): 
     } finally {
       await reader.cancel().catch(() => undefined)
     }
-    html = html.slice(0, MAX_BYTES)
+    html = html.slice(0, limit)
   } else {
     await res.body?.cancel()
   }

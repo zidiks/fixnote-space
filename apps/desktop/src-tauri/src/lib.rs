@@ -175,19 +175,19 @@ pub fn run() {
                 // the tray menu.
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    link_peek::hide(window.app_handle());
+                    link_peek::dispose(window.app_handle());
                     tray::hide(window.app_handle());
                 }
                 tauri::WindowEvent::Resized(_) => {
-                    link_peek::hide(window.app_handle());
+                    link_peek::dispose(window.app_handle());
                     call_pill::sync_visibility(window.app_handle());
                 }
                 tauri::WindowEvent::Moved(_) => {
-                    link_peek::hide(window.app_handle());
+                    link_peek::dispose(window.app_handle());
                 }
                 tauri::WindowEvent::Focused(focused) => {
                     if !focused {
-                        link_peek::hide(window.app_handle());
+                        link_peek::dispose(window.app_handle());
                     }
                     call_pill::sync_visibility(window.app_handle());
                 }
@@ -220,8 +220,11 @@ pub fn run() {
             files::check_project_link,
             files::link_project_folder,
             files::sync_project_skills,
+            link_peek::link_peek_preload,
             link_peek::link_peek_show,
+            link_peek::link_peek_scroll,
             link_peek::link_peek_hide,
+            link_peek::link_peek_dispose,
             links::fetch_page,
             blobs::blob_put,
             blobs::blob_get,
@@ -254,7 +257,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => tray::show(app),
             tauri::RunEvent::Exit => {
-                link_peek::hide(app);
+                link_peek::dispose(app);
                 if let Some(bridge) = app.try_state::<embed_bridge::EmbedBridgeState>() {
                     bridge.cleanup();
                 }

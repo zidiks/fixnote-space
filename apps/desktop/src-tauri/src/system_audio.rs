@@ -593,11 +593,15 @@ mod imp {
     const fn fourcc(code: &[u8; 4]) -> u32 {
         u32::from_be_bytes(*code)
     }
+    const SYSTEM_OBJECT: ObjectId = 1;
     const SCOPE_GLOBAL: u32 = fourcc(b"glob");
     const TAP_FORMAT: u32 = fourcc(b"tfmt");
+    const TRANSLATE_PID_TO_PROCESS: u32 = fourcc(b"ppid");
     const FORMAT_LINEAR_PCM: u32 = fourcc(b"lpcm");
     const FLAG_FLOAT: u32 = 1;
     const FLAG_NON_INTERLEAVED: u32 = 1 << 5;
+    /// `CATapMuteBehavior.unmuted`: keep tapped audio audible through speakers/headphones.
+    const TAP_UNMUTED: isize = 0;
 
     struct TapApi {
         create: CreateTap,
@@ -671,34 +675,37 @@ mod imp {
             return 0;
         }
         let ctx = &*(client as *const Context);
-        let count = (*input).count as usize;
+        let count = ((*input).count as usize).min(16);
+        if count == 0 {
+            return 0;
+        }
         let first = std::ptr::addr_of!((*input).buffers) as *const AudioBuffer;
-        let buffers: Vec<&[f32]> = (0..count)
-            .map(|i| {
-                let b = &*first.add(i);
-                if b.data.is_null() {
-                    &[][..]
-                } else {
-                    std::slice::from_raw_parts(b.data as *const f32, b.bytes as usize / 4)
-                }
-            })
-            .collect();
+        // Fixed stack buffer avoids heap allocation on CoreAudio's real-time I/O thread.
+        let mut buffers: [&[f32]; 16] = [&[]; 16];
+        for (i, slot) in buffers.iter_mut().enumerate().take(count) {
+            let b = &*first.add(i);
+            if !b.data.is_null() {
+                *slot = std::slice::from_raw_parts(b.data as *const f32, b.bytes as usize / 4);
+            }
+        }
+        let active_buffers = &buffers[..count];
         let Ok(mut down) = ctx.down.lock() else {
             return 0;
         };
         let mut out = Vec::new();
         if ctx.interleaved {
             let channels = ctx.channels.max(1);
-            for buffer in &buffers {
+            for buffer in active_buffers {
                 for frame in buffer.chunks(channels) {
                     down.push(frame.iter().sum::<f32>() / frame.len() as f32, &mut out);
                 }
             }
-        } else if let Some(frames) = buffers.iter().map(|b| b.len()).min() {
+        } else if let Some(frames) = active_buffers.iter().map(|b| b.len()).min() {
             // One buffer per channel: mix them.
+            let divisor = active_buffers.len().max(1) as f32;
             for i in 0..frames {
-                let sum: f32 = buffers.iter().map(|b| b[i]).sum();
-                down.push(sum / buffers.len() as f32, &mut out);
+                let sum: f32 = active_buffers.iter().map(|b| b[i]).sum();
+                down.push(sum / divisor, &mut out);
             }
         }
         if !out.is_empty() {
@@ -731,17 +738,42 @@ mod imp {
         }
     }
 
+    unsafe fn current_process_object() -> Option<ObjectId> {
+        let address = PropertyAddress {
+            selector: TRANSLATE_PID_TO_PROCESS,
+            scope: SCOPE_GLOBAL,
+            element: 0,
+        };
+        let pid: i32 = std::process::id() as i32;
+        let mut proc_obj: ObjectId = 0;
+        let mut size = std::mem::size_of::<ObjectId>() as u32;
+        let status = AudioObjectGetPropertyData(
+            SYSTEM_OBJECT,
+            &address,
+            std::mem::size_of::<i32>() as u32,
+            std::ptr::addr_of!(pid).cast(),
+            &mut size,
+            std::ptr::addr_of_mut!(proc_obj).cast(),
+        );
+        (status == 0 && proc_obj != 0).then_some(proc_obj)
+    }
+
     fn open(tx: SyncSender<Msg>) -> Result<Capture, String> {
         let api = tap_api().ok_or("unsupported")?;
         autoreleasepool(|_| unsafe {
-            // Everything the Mac plays, mixed to stereo, from no process in particular.
+            // Everything the Mac plays, mixed to stereo, excluding Fixnote itself when registered
+            // with CoreAudio so our own silent WebView AudioContext cannot interact with the tap.
             let class = AnyClass::get(c"CATapDescription").ok_or("unsupported")?;
-            let none = NSArray::<AnyObject>::new();
+            let excluded = match current_process_object() {
+                Some(proc_obj) => NSArray::from_retained_slice(&[NSNumber::new_u32(proc_obj)]),
+                None => NSArray::<NSNumber>::new(),
+            };
             let description: Allocated<AnyObject> = msg_send![class, alloc];
             let description: Option<Retained<AnyObject>> =
-                msg_send![description, initStereoGlobalTapButExcludeProcesses: &*none];
+                msg_send![description, initStereoGlobalTapButExcludeProcesses: &*excluded];
             let description = description.ok_or("tap description")?;
             let _: () = msg_send![&*description, setPrivate: true];
+            let _: () = msg_send![&*description, setMuteBehavior: TAP_UNMUTED];
             let name = NSString::from_str("Fixnote call");
             let _: () = msg_send![&*description, setName: &*name];
 
@@ -794,11 +826,16 @@ mod imp {
             {
                 return Err("unsupported tap format".into());
             }
+            let sample_rate = if format.sample_rate >= 8_000.0 && format.sample_rate <= 384_000.0 {
+                format.sample_rate.round() as u32
+            } else {
+                48_000
+            };
             let context = capture.context.insert(Box::new(Context {
                 tx,
                 channels: format.channels_per_frame as usize,
                 interleaved: format.format_flags & FLAG_NON_INTERLEAVED == 0,
-                down: Mutex::new(Downsampler::new(format.sample_rate as u32, RATE)),
+                down: Mutex::new(Downsampler::new(sample_rate, RATE)),
             }));
             let client = std::ptr::addr_of!(**context) as *mut c_void;
 

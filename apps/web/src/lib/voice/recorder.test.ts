@@ -78,4 +78,24 @@ describe('openMicrophone', () => {
       reason: 'busy',
     } satisfies Partial<MicrophoneError>)
   })
+
+  it('requests raw unprocessed audio first in call mode without ever enabling AEC/NS/AGC', async () => {
+    const getUserMedia = vi.fn().mockResolvedValueOnce(fakeStream('call-raw'))
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia, enumerateDevices: vi.fn().mockResolvedValue([]) },
+      configurable: true,
+    })
+
+    const stream = await openMicrophone(null, { raw: true })
+    expect(stream.id).toBe('call-raw')
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+    expect(getUserMedia).toHaveBeenNthCalledWith(1, {
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    })
+  })
 })

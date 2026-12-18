@@ -887,11 +887,11 @@ export function sharedContext() {
   return { backend: b, shared, userId: session.userId, email: session.email }
 }
 
-/** Reads a page for a link card through the server, or null when signed out. */
-export async function fetchPageViaServer(url: string) {
+/** Reads a page for a link card or bookmark enrichment through the server, or null when signed out. */
+export async function fetchPageViaServer(url: string, opts?: { includeBody?: boolean }) {
   if (isLocalOnlyMode()) return null
   const b = deps?.backend
-  return b ? b.fetchPage(url) : null
+  return b ? b.fetchPage(url, opts) : null
 }
 
 /** Endpoint for the assistant, or null when signed out / not configured. */

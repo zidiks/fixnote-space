@@ -190,12 +190,18 @@ export async function startCall() {
   session = current
   set({ status: 'recording', startedAt: Date.now(), me: 0, them: 0, left: 0 })
   try {
+    // Passive raw mic capture (`raw: true`): disables browser/OS AEC, NS, and AGC so Fixnote
+    // never activates macOS VoiceProcessingIO ducking/beamforming conflicts or Windows WASAPI
+    // Communications ducking / WebRTC AGC mic-slider fighting during Google Meet / Zoom calls.
+    // Lower VAD threshold handles un-AGC'd microphones (loudness is normalized before transcription).
     await mic.start(
       (level) => set({ me: level }),
       (pcm) => transcripts.add('me', pcm, since()),
       {
         keep: false,
         dropSilent: true,
+        raw: true,
+        vad: { minSpeech: 0.008, minFloor: 0.001 },
         onEnded: () => {
           if (session === current) toast(i18n.t('voice.micLost'))
         },

@@ -785,7 +785,13 @@ export async function similarNotes(
   db: SqlDriver,
   indexer: Indexer,
   query: string,
-  opts: { limit?: number; margin?: number; exclude?: ReadonlySet<string> } = {},
+  opts: {
+    limit?: number
+    margin?: number
+    exclude?: ReadonlySet<string>
+    /** Restrict matches to a specific subset of note IDs (e.g. saved links) while keeping full-corpus background calibration. */
+    allowed?: ReadonlySet<string>
+  } = {},
 ): Promise<SimilarNote[]> {
   const limit = opts.limit ?? 5
   const margin = opts.margin ?? 0.06
@@ -802,6 +808,7 @@ export async function similarNotes(
   const { candidates: picked, smallVault } = selectSemanticCandidates(best, {
     limit: Math.max(limit * 3, 24),
     margin,
+    ...(opts.allowed ? { allowed: opts.allowed } : {}),
   })
   if (!picked.length) return []
 
