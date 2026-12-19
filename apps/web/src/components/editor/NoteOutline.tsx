@@ -22,6 +22,55 @@ const EXTRACT_DEBOUNCE_MS = 150
 const SPY_ANCHOR_PX = 96
 /** Top breathing room when scrolling smoothly to a clicked heading (px). */
 const SCROLL_OFFSET_PX = 24
+/** Max dashes shown on the right rail so very long notes stay readable without collapsing or clipping. */
+const MAX_RAIL_DASHES = 32
+
+export interface RailDash {
+  key: number
+  rel: 0 | 1 | 2
+  active: boolean
+}
+
+/**
+ * Projects headings onto the right-hand rail dashes. Up to `maxDashes` headings are rendered 1:1;
+ * beyond that, the rail evenly downsamples to `maxDashes` minimap ticks while preserving the active
+ * heading's relative position and indentation level.
+ */
+export function buildRailDashes(
+  headings: readonly OutlineHeading[],
+  activeIndex: number,
+  minLevel: number,
+  maxDashes = MAX_RAIL_DASHES,
+): RailDash[] {
+  const count = headings.length
+  if (count === 0) return []
+  const clampedActive = Math.min(count - 1, Math.max(0, activeIndex))
+  const toRel = (level: number): 0 | 1 | 2 =>
+    Math.min(2, Math.max(0, level - minLevel)) as 0 | 1 | 2
+
+  if (count <= maxDashes) {
+    return headings.map((h, i) => ({
+      key: h.pos,
+      rel: toRel(h.level),
+      active: i === clampedActive,
+    }))
+  }
+
+  const slots = Math.max(2, maxDashes)
+  const activeSlot = Math.round((clampedActive / (count - 1)) * (slots - 1))
+  const out: RailDash[] = []
+  for (let s = 0; s < slots; s++) {
+    const isActive = s === activeSlot
+    const idx = isActive ? clampedActive : Math.round((s / (slots - 1)) * (count - 1))
+    const h = headings[idx]
+    out.push({
+      key: s,
+      rel: toRel(h ? h.level : minLevel),
+      active: isActive,
+    })
+  }
+  return out
+}
 
 /** Extracts non-empty headings (H1–H3) in document order, redacting protected fragment markers. */
 export function extractOutlineHeadings(doc: PmNode): OutlineHeading[] {
@@ -184,15 +233,16 @@ export function NoteOutline({
       const next = extractOutlineHeadings(editor.state.doc)
       setHeadings((prev) => (sameHeadings(prev, next) ? prev : next))
     }
-    const onUpdate = () => {
+    const onTransaction = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (!transaction.docChanged) return
       clearTimeout(timer)
       timer = setTimeout(refresh, EXTRACT_DEBOUNCE_MS)
     }
     refresh()
-    editor.on('update', onUpdate)
+    editor.on('transaction', onTransaction)
     return () => {
       clearTimeout(timer)
-      editor.off('update', onUpdate)
+      editor.off('transaction', onTransaction)
     }
   }, [editor])
 
@@ -289,9 +339,21 @@ export function NoteOutline({
     [editor, scrollContainer, headings],
   )
 
+  const railDashes = useMemo(
+    () => buildRailDashes(headings, activeIndex, minLevel),
+    [headings, activeIndex, minLevel],
+  )
+
   if (!portal || !wideEnough || headings.length < 2) return null
 
-  const compactGap = headings.length > 20 ? 'gap-1.5' : headings.length > 12 ? 'gap-2' : 'gap-2.5'
+  const compactGap =
+    railDashes.length > 24
+      ? 'gap-1'
+      : railDashes.length > 16
+        ? 'gap-1.5'
+        : railDashes.length > 10
+          ? 'gap-2'
+          : 'gap-2.5'
 
   const rail = (
     <nav
@@ -340,17 +402,15 @@ export function NoteOutline({
           compactGap,
         )}
       >
-        {headings.map((h, i) => {
-          const rel = Math.min(2, Math.max(0, h.level - minLevel)) as 0 | 1 | 2
-          const active = i === activeIndex
-          const widths = DASH_WIDTH[rel]
+        {railDashes.map((dash) => {
+          const widths = DASH_WIDTH[dash.rel]
           return (
             <span
-              key={h.pos}
+              key={dash.key}
               aria-hidden="true"
               className={cn(
-                'block rounded-full transition-all duration-150',
-                active
+                'block shrink-0 rounded-full transition-all duration-150',
+                dash.active
                   ? cn('h-[2.5px] bg-foreground', widths.active)
                   : cn(
                       'h-[2px] bg-muted-foreground/30 group-hover/rail:bg-muted-foreground/50',
