@@ -1,0 +1,26 @@
+{
+  "subtitle": "Web pages, quotes and links",
+  "description": "Save a passage you want to quote, keep the text of an article or bookmark a page for later. Fixnote Web Clipper requires a Fixnote Pro account with sync enabled.\n\nSelect a passage and open Fixnote in the toolbar. Note is selected by default. Check the preview, edit the title and save. Your note includes the selected text and a link back to its source. With nothing selected, the clipper looks for the main text of the page. If the browser blocks access, you can still save the title and address of an accessible web URL.\n\nChoose Link to keep just the title and URL as a bookmark. Use Alt+Shift+S to send a note directly, or right-click a selection, link or image to save the passage or address. Shortcut and menu availability depends on the browser.\n\nYou can also turn on an integration for X, Reddit, YouTube or Instagram. When the extension recognizes a click on the site’s Save button, it sends the post to Fixnote. Each site is off by default.\n\nConnect in the web or desktop app by comparing the four characters shown in both windows. The extension encrypts each clip in your browser and sends it to your Fixnote inbox. Once your app imports it, folder suggestions may use your configured AI model. The extension cannot read the notes in your account.",
+  "shots": [
+    [
+      "Keep the exact words",
+      "Select a passage. Save it as a note with a link back to the original.",
+      "Note preview with a selected passage and its source."
+    ],
+    [
+      "Save the\narticle",
+      "Check the text and edit the title before saving.",
+      "An article in the dark theme with the title ready to edit."
+    ],
+    [
+      "Bookmark a page",
+      "Choose Link to keep the title and address for later.",
+      "Link mode showing the title and web address without the article."
+    ],
+    [
+      "Pick your sites",
+      "Choose which sites also send posts to Fixnote when you click Save.",
+      "Settings with individual switches for X, Reddit, YouTube and Instagram."
+    ]
+  ]
+}

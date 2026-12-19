@@ -1,0 +1,26 @@
+{
+  "subtitle": "Artículos, citas y enlaces",
+  "description": "Guarda un fragmento que quieras citar, el texto de un artículo o un enlace para leer más tarde. Fixnote Web Clipper requiere una cuenta de Fixnote Pro con la sincronización activada.\n\nSelecciona un fragmento y abre Fixnote en la barra del navegador. La opción Nota aparece seleccionada. Revisa la vista previa, cambia el título si quieres y guarda la nota. La cita queda junto a un enlace a la fuente. Si no seleccionas nada, la extensión busca el texto principal de la página. Cuando el navegador limita la lectura, puedes guardar el título y la dirección web disponible.\n\nElige Enlace para guardar solo el título y la URL como marcador. Pulsa Alt+Mayús+S para enviar una nota directamente. Con el botón derecho puedes guardar un fragmento, un enlace o la dirección de una imagen. Los atajos y menús disponibles dependen del navegador.\n\nPuedes activar X, Reddit, YouTube e Instagram por separado. Cuando la extensión detecta que pulsas Guardar en uno de esos sitios, envía la publicación a Fixnote. Todas las opciones están desactivadas por defecto.\n\nPara conectar la extensión, abre Fixnote en la web o en el ordenador y compara los cuatro caracteres que aparecen en ambas ventanas. La extensión cifra el contenido en el navegador y lo envía a tu cuenta. Tras importarlo, la app puede consultar el modelo de IA configurado para elegir una carpeta. La extensión no puede leer tus notas.",
+  "shots": [
+    [
+      "Guarda una cita",
+      "Selecciona un fragmento y guárdalo en una nota con el enlace a la fuente.",
+      "Vista previa de una nota con el fragmento seleccionado y su fuente."
+    ],
+    [
+      "Guarda el artículo",
+      "Revisa el texto y cambia el título antes de guardar la nota.",
+      "Vista previa de un artículo en modo oscuro con título editable."
+    ],
+    [
+      "Guarda el enlace",
+      "Conserva el título y la dirección de la página en tus marcadores.",
+      "La opción Enlace muestra el título y la dirección sin el texto del artículo."
+    ],
+    [
+      "Elige los sitios",
+      "Decide en qué sitios el botón Guardar también enviará la publicación a Fixnote.",
+      "Ajustes independientes para X, Reddit, YouTube e Instagram."
+    ]
+  ]
+}

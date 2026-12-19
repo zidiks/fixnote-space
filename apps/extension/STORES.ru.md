@@ -30,14 +30,24 @@ corepack pnpm dlx web-ext lint --source-dir apps/extension/releases/firefox
 
 В архиве расширения `manifest.json` лежит в корне. Загружайте только нужный ZIP. Каталог `test-profile-extension` служит исключительно для локальных тестов, у него есть дополнительные доступы к тестовым сайтам. PNG из теста иллюстрируют интерфейс и сами по себе не соответствуют размерам скриншотов всех магазинов.
 
+## Материалы для карточек
+
+После `package` и установки Chromium выполните из корня репозитория
+
+```powershell
+corepack pnpm --filter @fixnote/landing build
+node apps/extension/store/render.mjs
+```
+
+Файлы появятся в `apps/extension/releases/store-kit` и `fixnote-store-kit.zip` рядом с этой папкой. [Карта файлов по магазинам](store/README.ru.md) входит в архив. Скрипт открывает собранные popup и настройки с локальными данными, берёт тексты из [en](store/en.json), [ru](store/ru.json) и [es](store/es.json), а политику из HTML собранного сайта. Он не подключается к аккаунту.
+
 ## До отправки на ревью
 
 - Проверьте, что на продакшене уже есть миграции capture и extension_requests, функция `capture-extension`, рабочие `https://app.fixnote.space/?extension=…` и `fixnote://extension?id=…`. Новых миграций для этой версии нет.
 - Проверьте подключение на чистом профиле по [инструкции](README.md), затем реальную доставку на тестовый аккаунт Pro. Включите синхронизацию, сохраните цитату и ссылку на одну страницу. Должны появиться два разных объекта. Повторите цитату, проверьте отсутствие дубля. Отключите браузер в приложении и убедитесь, что следующее сохранение требует подключения.
 - Проверьте отказ, несовпадение и истечение кода, отсутствие сети, Free, ограничения частоты, длинный текст, SPA, PDF, выделение, меню и клавиатуру. На сайтах с автосохранением проверьте выключенный и включённый переключатель, отмену закладки, два соседних поста и ленту. На телефонах проверьте узкое окно и возврат из приложения.
-- Подготовьте отдельную демонстрационную учётную запись Pro без личных заметок. Проверьте вход со стороны ревьюера без доступа к почте владельца. Секреты передавайте только в закрытых полях кабинета. После ревью отзовите доступ.
-- Проверьте [политику конфиденциальности Fixnote](https://fixnote.space/privacy) перед указанием в магазине. Она должна описывать расширение, операторов обработки, хранение и удаление, контакт поддержки, подключение, синхронизацию, правила сайтов и опциональные кнопки сохранения. Отразите обязательный Pro в карточке. Не обещайте отсутствие передачи данных.
-- Подготовьте изображения с тестовыми данными. Полезны кадры сохранения выделения, закладки и подключения. Для Chrome подготовьте иконку 128×128, минимум один кадр 1280×800 или 640×400 и малое промо 440×280. Проверьте поля и ограничения в [руководстве Chrome по изображениям](https://developer.chrome.com/docs/webstore/images). Под остальные магазины экспортируйте размеры, которые запрашивает их форма.
+- Пройдите [сценарий модератора](store/review-instructions.txt) с тестовой учётной записью, описанной ниже.
+- Сверьте формулировки политики с фактической обработкой данных и [требованиями Google](https://developer.chrome.com/docs/webstore/program-policies/policies). После публикации лендинга проверьте раздел Fixnote Web Clipper на [английском](https://fixnote.space/privacy/#web-clipper), [русском](https://fixnote.space/ru/privacy/#web-clipper) и [испанском](https://fixnote.space/es/privacy/#web-clipper). Перенесите адрес в анкету.
 
 ## Разрешения и данные для анкеты
 
@@ -54,10 +64,45 @@ corepack pnpm dlx web-ext lint --source-dir apps/extension/releases/firefox
 
 ## Chrome Web Store
 
-1. Зарегистрируйте аккаунт издателя, включите двухэтапную проверку и откройте [Developer Dashboard](https://chrome.google.com/webstore/devconsole).
-2. Создайте новый товар через **New item**, загрузите Chromium ZIP. Для обновления откройте существующий товар и замените пакет.
-3. Заполните **Store listing** и **Privacy**. Укажите единственную цель — сохранение выбранных веб-материалов в Fixnote. Перенесите обоснования разрешений, раскройте обработку контента и URL, добавьте политику и контакты.
-4. В **Distribution** проверьте доступность и страны, в **Test instructions** добавьте сценарий ниже. Нажмите **Submit for review**. Для согласованного запуска выберите отложенную публикацию. После одобрения опубликуйте и проверьте установку по публичной ссылке. [Инструкция Google](https://developer.chrome.com/docs/webstore/publish).
+### Первая отправка без пересборки
+
+1. Вставьте в адресную строку Проводника `D:\fixnote-space\apps\extension\releases`. Для установки вручную нужна папка `chromium`, для магазина файл `fixnote-chromium-0.2.0.zip`, для оформления папка `store-kit`. Если уже загружали эту версию, сначала проверьте номер пакета в кабинете.
+2. Откройте новый профиль Chrome, зайдите на [app.fixnote.space](https://app.fixnote.space/) под демо-аккаунтом по инструкции в конце файла. Проверьте синхронизацию, содержимое аккаунта и корзину.
+3. Введите `chrome://extensions` в адресную строку. Включите «Режим разработчика» → «Загрузить распакованное расширение» → выберите папку `chromium`. Откройте настройки расширения, подключите через веб-версию и подтвердите совпадающий код из четырёх символов. [Как загрузить расширение локально](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world).
+4. Откройте [статью](https://fixnote.space/blog/how-to-take-notes-you-can-find/). Выделите предложение, откройте Fixnote через значок пазла и сохраните заметку. Затем откройте клиппер ещё раз и сохраните ссылку. Проверьте оба объекта в приложении. Если в приложении только ссылка, проверьте, что клиент обновлён и распознаёт поле `clip`. Сообщение «Отправлено» подтверждает только приём в очередь.
+5. Проверьте публикацию политики на лендинге. В Cloudflare откройте Workers & Pages → `fixnote-space-landing` и проверьте последнюю успешную сборку с правками политики. Откройте [публичную страницу](https://fixnote.space/privacy/#web-clipper) без авторизации и найдите заголовок Fixnote Web Clipper. Пока раздел не виден, оставьте заявку черновиком.
+
+### Поля кабинета
+
+В [Developer Dashboard](https://chrome.google.com/webstore/devconsole) при первой отправке нажмите **Add new item → Choose file → Upload**. Выберите ZIP для Chromium. Проверьте название Fixnote Web Clipper и версию пакета. Для существующей карточки загружайте новую версию в ней же.
+
+В [Store Listing](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) внесите данные из `store-kit`. Язык переключается вверху страницы. Для глобальных скриншотов используйте английский комплект. Если кабинет уже подставил название и краткое описание из пакета, оставьте их.
+
+| Поле | Что поставить |
+| --- | --- |
+| Detailed description | Содержимое `en/description.txt`, затем `ru/description.txt` и `es/description.txt` в соответствующих языках |
+| Screenshots | По четыре файла из `en/desktop`, `ru/desktop`, `es/desktop` для каждого языка в порядке 01–04 |
+| Store icon | `art/icon-128.png` |
+| Small promo tile | `art/promo-440x280.png` |
+| Homepage | `https://fixnote.space/` |
+| Контакт поддержки, если требуется email | `info@fixnote.space` |
+
+В [Privacy practices](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) перенесите английские формулировки в соответствующие поля.
+
+| Поле | Текст для вставки |
+| --- | --- |
+| Single purpose | Save web content chosen by the user to their Fixnote Pro account as a note or bookmark. |
+| activeTab | Access the current tab's URL and title when the user invokes the clipper so the saved item includes its source. |
+| scripting | Read selected text or extract the main article from the active tab when the user invokes the clipper. This powers the preview and direct save commands. |
+| contextMenus | Let users save a page, selected passage, link or image URL from the browser's context menu. |
+| storage | Keep the pairing token, public key, plan status, temporary connection request and site rules locally. Sync optional site switches via browser storage. |
+| Host permissions | The Fixnote Supabase endpoint pairs the browser, refreshes the public key, accepts encrypted clips and revokes access. fixnote.space provides JSON button selectors and labels. On X/Twitter, Reddit, YouTube and Instagram, bundled content scripts recognize Save or Bookmark clicks for sites the user enables. Each integration is off by default. |
+| Remote code | No. All executable code is bundled with the extension. The downloaded JSON contains site matching data only. |
+| Privacy policy URL | `https://fixnote.space/privacy/#web-clipper` |
+
+В разделе **Data usage** сверьте категории с их определениями в текущей форме. Учитывайте текст и адреса страниц, возможные личные сообщения в выделении, нажатия «Сохранить» на включённых сайтах, токен подключения и данные, которые получает сервер. Шифрование не отменяет обработку. Перед подтверждением заявлений проверьте соответствие анкеты политике, в том числе для ИИ и предпросмотра ссылок.
+
+В [Test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions) вставьте [сценарий](store/review-instructions.txt). В [Distribution](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) для открытой публикации выберите **Public** и доступные для Fixnote страны. Укажите обязательную платную подписку Pro там, где форма спрашивает о платных функциях. Нажмите **Submit for review**. Для ручного запуска снимите флажок автоматической публикации при подтверждении. После одобрения вернитесь в карточку, опубликуйте расширение и проверьте установку по ссылке из магазина. [Инструкция Google](https://developer.chrome.com/docs/webstore/publish).
 
 ## Microsoft Edge Add-ons
 
@@ -91,6 +136,10 @@ corepack pnpm dlx web-ext lint --source-dir apps/extension/releases/firefox
 
 ## Сценарий для закрытого поля ревью
 
-> Use the supplied test account with Fixnote Pro and sync enabled. Open extension settings, select Connect to Fixnote and open the web app. Approve only if both four-character codes match. Return to the extension and verify the connected state. Select a sentence on a public article, open the toolbar popup, keep Note and save. Reopen the popup, choose Link and save. Open Fixnote and sync. Check for a note containing the selected quote and a separate bookmark. Social integrations are optional and off by default. Disconnect from extension settings when finished.
+Можно переиспользовать [демо-аккаунт MCP](../../docs/mcp-directories.md#reviewer-account) `review@fixnote.space`. Для новой сессии приложения нужны фиксированный код входа из 8–10 цифр и фраза восстановления этого демо-аккаунта. Четыре символа при подключении нужны только для сверки. Виртуальное устройство MCP не импортирует клипы из очереди.
+
+Перед выдачей доступа проверьте заметки, корзину и уже подключённые интеграции. Активный клиент демо-аккаунта может отвечать на запросы MCP. Не совмещайте проверки, если данные разных модераторов должны быть изолированы. Если фраза недоступна или демонстрационные данные нельзя разделять, используйте отдельную тестовую запись Pro. Не сбрасывайте ключи общего аккаунта.
+
+Скопируйте [английскую инструкцию](store/review-instructions.txt) в закрытое поле и заполните заглушки только в кабинете. После ревью отзовите подключения в «Настройки → Интеграции», завершите сеансы и смените код после окончания остальных проверок. Смена кода не отзывает сеансы или выданную фразу.
 
 После каждого выпуска проверьте установку с нуля и обновление поверх предыдущей версии, сохранность подключения и переключателей. Храните одобренные артефакты и ссылки на карточки отдельно от тестовой сборки. При проблеме остановите распространение там, где это доступно, исправьте код и отправьте пакет с более высоким номером версии.

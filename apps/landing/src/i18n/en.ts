@@ -1346,8 +1346,8 @@ export const en = {
   privacyPage: {
     eyebrow: 'Privacy',
     title: 'Privacy policy',
-    updated: 'Updated November 19, 2026',
-    lead: 'In short: we cannot read your notes, we do not sell data and we show no ads. Below is exactly what data Fixnote has and why.',
+    updated: 'Updated December 20, 2026',
+    lead: 'Fixnote encrypts your notes before syncing them. We do not sell your data or show ads. This policy explains what each feature sends, who processes it and how to delete it.',
     sections: [
       {
         title: 'Without an account',
@@ -1401,6 +1401,18 @@ export const en = {
         title: 'Telegram',
         text: [
           'If you connect the bot, messages reach us from Telegram and are sealed with your public key right away. We keep them sealed until your app picks them up, and we keep the link between your account and the chat. Telegram itself handles messages under its own terms.',
+        ],
+      },
+      {
+        id: 'web-clipper',
+        title: 'Fixnote Web Clipper',
+        text: [
+          'When you open Fixnote Web Clipper, it reads the active tab locally to show a preview. Saving a Note sends the title and URL with the selected passage or, if nothing is selected, the available page text and description. It may also include the site name and time. Link sends the address and, when available, the title. The keyboard shortcut and context menu save directly. An image command saves the image URL. Private pages and URLs can contain sensitive information.',
+          'On X (including Twitter), Reddit, YouTube and Instagram, a script can recognize a click on the site’s save button. This feature is off by default. If you enable a site, a matching click sends the post address, site identifier and available title and text. Your browser may sync these switches. The extension checks fixnote.space for updated button rules. It does not collect a history of the pages you visit.',
+          'Connecting sends a browser and operating system label to Fixnote. The request is valid for ten minutes. The browser stores a temporary request secret, then a connection token, your public key and plan status. Fixnote stores the browser label and a hash of the token linked to your account. The token can submit clips but cannot read your notes. Our server uses IP addresses to limit connection requests.',
+          'The extension encrypts each clip in the browser with your public key. Supabase holds the encrypted item with your account ID, source channel and arrival time until your app retrieves and removes it. After decryption, Fixnote may ask your configured AI model to choose a folder using the title, domain, up to 600 characters of context, folder names and examples of past moves. A cloud model receives those details. The Assistant and Other services sections explain model providers and link previews.',
+          'Disconnect in extension settings or revoke access in Fixnote under Settings → Integrations. Revocation stops new submissions. Items already sent may still arrive. Delete imported notes in Fixnote. Remove the extension to clear its local data. For account deletion, see Keeping and deleting data below.',
+          'Fixnote’s use and transfer of information received from Chrome APIs complies with the Chrome Web Store User Data Policy, including its Limited Use requirements. We use extension data to provide the features described here. We do not sell it or use it for advertising.',
         ],
       },
       {

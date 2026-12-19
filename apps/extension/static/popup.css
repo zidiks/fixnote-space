@@ -91,6 +91,8 @@ label:has(:checked) {
 }
 :where(label:has(:checked)) svg {
   color: var(--brand);
+  /* The shared link icon uses a secondary stroke for its middle bar. */
+  --muted-foreground: currentColor;
 }
 label:has(:focus-visible),
 :focus-visible {

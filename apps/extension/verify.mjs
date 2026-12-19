@@ -122,6 +122,14 @@ try {
     await ui.locator('form').waitFor()
     return ui
   }
+  async function checkSelectedIcon(tab) {
+    const strokes = await tab
+      .locator('label:has(:checked) svg [stroke]')
+      .evaluateAll((paths) => paths.map((path) => getComputedStyle(path).stroke))
+    const brand = await tab.locator('#save').evaluate((el) => getComputedStyle(el).backgroundColor)
+    assert.ok(strokes.length > 0)
+    for (const stroke of strokes) assert.equal(stroke, brand)
+  }
   const ui = await popup()
   await ui.emulateMedia({ colorScheme: 'light' })
   await ui.evaluate(() => document.fonts.ready)
@@ -140,10 +148,12 @@ try {
   )
   await ui.locator('body').screenshot({ path: join(import.meta.dirname, 'releases', 'quote.png') })
   assert.equal(await ui.locator('input:checked').inputValue(), 'note')
+  await checkSelectedIcon(ui)
   const quote = await ui.locator('#excerpt').textContent()
   assert.match(quote, /Тень/)
   assert.doesNotMatch(quote, /крона/)
   await ui.locator('#link').click()
+  await checkSelectedIcon(ui)
   assert.equal(await ui.locator('#excerpt').textContent(), page.url())
   await ui.locator('body').screenshot({ path: join(import.meta.dirname, 'releases', 'link.png') })
   await ui.locator('#note').click()
@@ -177,6 +187,7 @@ try {
   await page.evaluate(() => window.getSelection().removeAllRanges())
   const article = await popup()
   await article.emulateMedia({ colorScheme: 'dark' })
+  await checkSelectedIcon(article)
   assert.equal(
     await article.locator('#save').evaluate((el) => getComputedStyle(el).color),
     'rgb(255, 255, 255)',
@@ -188,6 +199,7 @@ try {
   assert.match(text, /крона/)
   assert.doesNotMatch(text, /Private|Secret|Other post/)
   await article.locator('#link').click()
+  await checkSelectedIcon(article)
   await bg.evaluate(() => {
     globalThis.offline = true
   })

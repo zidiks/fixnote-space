@@ -1,0 +1,14 @@
+Fixnote Web Clipper • private review instructions
+
+Demo account email — [DEMO_EMAIL]
+Fixed sign-in code — [REVIEW_CODE]
+Demo account recovery phrase — [DEMO_RECOVERY_PHRASE]
+
+Use a fresh browser profile and public sample content only. This shared demo has Pro. Other reviewers may see saved items. No purchase or access to the mailbox is needed.
+
+1. Open https://app.fixnote.space/ in the same profile. Choose email sign-in, enter the demo email and request a code. Enter the fixed sign-in code above instead of waiting for mail. When prompted, unlock the demo account with the recovery phrase above. Leave sync enabled and the app open.
+2. Open the extension settings. Select “Connect to Fixnote”, then “Open Fixnote in the browser”. Check that the four characters match in both windows before approving. If the request expires, retry from settings. This pairing code is separate from the sign-in code.
+3. Open https://fixnote.space/blog/how-to-take-notes-you-can-find/ and select a sentence. Open the extension from the toolbar. Leave Note selected, edit the title and click “Save to Fixnote”. Look for “Sent to Fixnote”.
+4. Open the popup again on the same page, choose Link and save. Return to the app and allow it to sync. Expect a note with your selection and the source URL, plus a separate bookmark. You can also try Note on another article without a selection to preview the page text.
+5. The four social integrations in extension settings are optional and off by default. No social account is needed for steps 1–4.
+6. Disconnect in extension settings and sign out of the web app. Please do not change the demo account’s sign-in or recovery settings.
