@@ -212,6 +212,7 @@ const es: LocaleResource = {
     toggleReplace: 'Mostrar reemplazar',
     replace: 'Reemplazar',
     replaceAll: 'Reemplazar todo',
+    searchAll: 'Buscar en todas las notas',
   },
   chat: {
     stop: 'Detener',
@@ -1922,6 +1923,7 @@ const es: LocaleResource = {
     allComments: 'Todos los comentarios',
   },
   outline: {
+    label: 'Índice',
     collapse: 'Contraer lista',
     expand: 'Expandir lista',
     hiddenItems: 'Elementos ocultos: {{count}}',

@@ -1,4 +1,5 @@
 import type { NoteEdit, NoteGetMode, NoteTools } from './notes-tools'
+import { NOTE_TOOL_SPECS } from './tool-specs'
 
 export * from './tool-specs'
 
@@ -41,6 +42,18 @@ export async function runNoteTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<string> {
+  const spec = NOTE_TOOL_SPECS.find((s) => s.name === name)
+  if (spec) {
+    const allowed = Object.keys(spec.parameters.properties)
+    const unknown = Object.keys(args).filter(
+      (k) => args[k] !== undefined && !Object.hasOwn(spec.parameters.properties, k),
+    )
+    if (unknown.length) {
+      throw new Error(
+        `Unknown argument${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `"${k}"`).join(', ')} for ${name}. Allowed: ${allowed.join(', ') || '(none)'}.`,
+      )
+    }
+  }
   switch (name) {
     case 'search_notes': {
       const queries = strArray(args.queries)

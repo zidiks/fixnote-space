@@ -210,6 +210,7 @@ const en = {
     toggleReplace: 'Toggle replace',
     replace: 'Replace',
     replaceAll: 'Replace all',
+    searchAll: 'Search all notes',
   },
   chat: {
     stop: 'Stop',
@@ -1899,6 +1900,7 @@ const en = {
     allComments: 'All comments',
   },
   outline: {
+    label: 'Outline',
     collapse: 'Collapse list',
     expand: 'Expand list',
     hiddenItems: 'Hidden items: {{count}}',

@@ -82,7 +82,8 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
       isError?: boolean
     }>,
   ) => {
-    const schema = z.toJSONSchema(z.object(config.inputSchema)) as Tool['inputSchema']
+    const strictSchema = z.object(config.inputSchema).strict()
+    const schema = z.toJSONSchema(strictSchema) as Tool['inputSchema']
     toolEntries.push({
       level,
       tool: {
@@ -93,7 +94,7 @@ export function createServer(db: SqlDriver, blobs?: BlobStore, dataDir?: string)
         ...(config.annotations ? { annotations: config.annotations } : {}),
       },
     })
-    server.registerTool(name, config, cb as never)
+    server.registerTool(name, { ...config, inputSchema: strictSchema }, cb as never)
   }
 
   register(

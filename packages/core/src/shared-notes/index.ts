@@ -1532,7 +1532,9 @@ export class SharedNotes {
     )
     const projected = row?.projected ?? null
     const note = await this.repo.getNote(doc.noteId)
-    if (!note || !canEdit(doc.role) || projected === null || projected === note.content) return null
+    if (!note || !canEdit(doc.role) || projected === null) return null
+    const norm = (s: string) => s.replace(/\r\n?/g, '\n').trimEnd()
+    if (norm(projected) === norm(note.content)) return null
     return this.projector.fromMarkdown(doc.state, note.content)
   }
 

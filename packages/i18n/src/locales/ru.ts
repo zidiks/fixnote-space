@@ -212,6 +212,7 @@ const ru: LocaleResource = {
     toggleReplace: 'Показать замену',
     replace: 'Заменить',
     replaceAll: 'Заменить все',
+    searchAll: 'Искать во всех заметках',
   },
   chat: {
     stop: 'Остановить',
@@ -1912,6 +1913,7 @@ const ru: LocaleResource = {
     allComments: 'Все комментарии',
   },
   outline: {
+    label: 'Оглавление',
     collapse: 'Свернуть список',
     expand: 'Развернуть список',
     hiddenItems: 'Скрыто пунктов: {{count}}',

@@ -45,6 +45,7 @@ const groupClass =
 export function Spotlight() {
   const { t, i18n } = useTranslation()
   const open = useUi((s) => s.spotlightOpen)
+  const initialQuery = useUi((s) => s.spotlightQuery)
   const setOpen = useUi((s) => s.setSpotlightOpen)
   const navigate = useUi((s) => s.navigate)
   const [q, setQ] = useState('')
@@ -57,8 +58,10 @@ export function Spotlight() {
 
   // Warm the semantic worker non-blockingly as soon as the user opens Spotlight.
   useEffect(() => {
-    if (open) warmSemantic()
-  }, [open])
+    if (!open) return
+    warmSemantic()
+    if (initialQuery) setQ(initialQuery)
+  }, [open, initialQuery])
 
   const close = () => {
     setOpen(false)

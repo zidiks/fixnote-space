@@ -61,11 +61,25 @@ export function useNativeFeel(platform: Platform, apple: boolean, actions: Nativ
         else actions.forward()
         return
       }
-      if (!desktop) return
+      if (e.defaultPrevented) return
       const mod = apple ? e.metaKey : e.ctrlKey
-      if (mod && !e.shiftKey && (e.code === 'KeyF' || e.key.toLowerCase() === 'f')) {
+      const isF = e.code === 'KeyF' || e.key.toLowerCase() === 'f'
+      // Ctrl+Shift+F / ⌘⇧F opens global search everywhere (standard across editors & note apps).
+      if (mod && e.shiftKey && !e.altKey && (!apple || !e.ctrlKey) && isF) {
+        if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+          e.preventDefault()
+          actions.search()
+        }
+        return
+      }
+      if (!desktop) return
+      // When a note is open, NoteEditor claims Mod+F in capture phase for in-note Find.
+      // Outside a note, Mod+F falls back to global search so the shortcut is never dead.
+      if (mod && !e.shiftKey && !e.altKey && (!apple || !e.ctrlKey) && isF) {
         e.preventDefault()
-        actions.search()
+        if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+          actions.search()
+        }
         return
       }
       if (isBrowserShortcut(e, apple)) e.preventDefault()

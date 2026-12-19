@@ -134,6 +134,8 @@ interface UiState {
   setWidth: (width: number) => void
   chatOpen: boolean
   spotlightOpen: boolean
+  /** Optional initial query when opening global Spotlight from in-note Find (not persisted). */
+  spotlightQuery: string
   invitesDialogOpen: boolean
   savingsModalOpen: boolean
   settings: SettingsSection | null
@@ -163,6 +165,7 @@ interface UiState {
   setChatOpen: (open: boolean) => void
   toggleChat: () => void
   setSpotlightOpen: (open: boolean) => void
+  openSpotlight: (query?: string) => void
   setInvitesDialogOpen: (open: boolean) => void
   setSavingsModalOpen: (open: boolean) => void
   openSettings: (section: SettingsSection | null) => void
@@ -200,6 +203,7 @@ export const useUi = create<UiState>()(
         ),
       chatOpen: false,
       spotlightOpen: false,
+      spotlightQuery: '',
       invitesDialogOpen: false,
       savingsModalOpen: false,
       settings: null,
@@ -227,7 +231,9 @@ export const useUi = create<UiState>()(
         ),
       setChatOpen: (chatOpen) => set({ chatOpen }),
       toggleChat: () => set((s) => ({ chatOpen: !s.chatOpen })),
-      setSpotlightOpen: (spotlightOpen) => set({ spotlightOpen }),
+      setSpotlightOpen: (spotlightOpen) =>
+        set((s) => ({ spotlightOpen, spotlightQuery: spotlightOpen ? s.spotlightQuery : '' })),
+      openSpotlight: (query = '') => set({ spotlightOpen: true, spotlightQuery: query }),
       setInvitesDialogOpen: (invitesDialogOpen) => set({ invitesDialogOpen }),
       setSavingsModalOpen: (savingsModalOpen) => set({ savingsModalOpen }),
       openSettings: (settings) => set({ settings }),

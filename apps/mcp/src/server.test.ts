@@ -80,6 +80,12 @@ it('serves the notes tools over MCP', async () => {
   expect(edited.content).toEqual([{ type: 'text', text: 'Edited "Встреча".' }])
   const bad = await client.callTool({ name: 'search_notes', arguments: {} })
   expect(bad.isError).toBe(true)
+  // Strict schema rejects misspelled keys like `folder_id` instead of silently dropping to Inbox.
+  const badFolderArg = await client.callTool({
+    name: 'create_note',
+    arguments: { content: '# Stray', folder_id: 'abc' },
+  })
+  expect(badFolderArg.isError).toBe(true)
   const [log] = await db.query<{ provider: string }>('SELECT provider FROM ai_actions')
   expect(log?.provider).toBe('Test client (MCP)')
 

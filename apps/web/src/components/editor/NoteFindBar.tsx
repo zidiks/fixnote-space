@@ -1,9 +1,10 @@
 import { useTranslation } from '@fixnote/i18n'
-import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
+import { Button, cn, isApple, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
 import type { Editor } from '@tiptap/react'
 import { ChevronDown, ChevronRight, ChevronUp, Replace, ReplaceAll, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { combo } from './combo'
 import {
   type FindHighlightState,
   getFindHighlightState,
@@ -25,6 +26,7 @@ export function NoteFindBar({
   focusTick,
   portal,
   onToggleReplace,
+  onSearchAll,
   onClose,
 }: {
   editor: Editor
@@ -37,6 +39,8 @@ export function NoteFindBar({
   /** Optional non-scrolling container inside NoteView so the bar never overlaps ChatPanel or scroll mask. */
   portal?: HTMLElement | null
   onToggleReplace: () => void
+  /** Transfers the current query to global Spotlight search (Ctrl+Shift+F / ⌘⇧F). */
+  onSearchAll?: (query: string) => void
   onClose: () => void
 }) {
   const { t } = useTranslation()
@@ -164,18 +168,27 @@ export function NoteFindBar({
     setState(getFindHighlightState(editor))
   }, [editor, readOnly, replacement])
 
-  // F3 / Shift+F3 navigation while the find bar is open.
+  // F3 / Shift+F3 navigation and Mod+Shift+F (switch to global search) while the find bar is open.
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F3') {
         e.preventDefault()
         step(e.shiftKey ? -1 : 1)
+        return
+      }
+      if (!onSearchAll) return
+      const mod = isApple ? e.metaKey : e.ctrlKey
+      const isF = e.code === 'KeyF' || e.key.toLowerCase() === 'f'
+      if (mod && e.shiftKey && !e.altKey && (!isApple || !e.ctrlKey) && isF) {
+        e.preventDefault()
+        setFindHighlight(editor, { clear: true })
+        onSearchAll(latestRef.current.query)
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, step])
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open, step, editor, onSearchAll])
 
   if (!open) return null
 
@@ -385,6 +398,22 @@ export function NoteFindBar({
             <TooltipContent>{t('find.replaceAll')}</TooltipContent>
           </Tooltip>
         </div>
+      ) : null}
+      {noMatches && onSearchAll ? (
+        <button
+          type="button"
+          onClick={() => {
+            setFindHighlight(editor, { clear: true })
+            onSearchAll(query)
+          }}
+          className="mt-1.5 flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Search className="size-3 shrink-0 opacity-75" />
+          <span className="truncate">{t('find.searchAll')}</span>
+          <span className="ml-auto shrink-0 font-mono text-[10px] opacity-65">
+            {combo('F', { shift: true })}
+          </span>
+        </button>
       ) : null}
     </search>
   )

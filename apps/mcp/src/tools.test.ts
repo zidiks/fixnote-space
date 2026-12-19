@@ -101,7 +101,10 @@ describe('NotesTools', () => {
     expect(repair?.parentId).toBe(home.id)
     await tools.move(n.id, 'Дом / Ремонт')
     expect((await repo.getNote(n.id))?.folderId).toBe(repair?.id)
-    await tools.renameFolder('Ремонт', 'Ремонт кухни')
+    await expect(tools.renameFolder('Ремонт', 'Ремонт кухни')).rejects.toThrow(
+      'Did you mean "Дом / Ремонт"',
+    )
+    await tools.renameFolder('Дом / Ремонт', 'Ремонт кухни')
     await expect(tools.remove(n.id)).rejects.toThrow('does not let connected apps delete')
     await expect(tools.deleteFolder('Дом')).rejects.toThrow('does not let connected apps delete')
 
@@ -158,7 +161,10 @@ describe('NotesTools', () => {
     expect(await tools.folders()).toContain('Работа / Проекты')
     await expect(tools.create('x')).rejects.toThrow('only use some folders')
     await expect(tools.create('x', 'Личное')).rejects.toThrow('No folder "Личное"')
-    expect(await tools.create('в проекты', 'Проекты')).toMatch(/^Saved/)
+    await expect(tools.create('в проекты', 'Проекты')).rejects.toThrow(
+      'Did you mean "Работа / Проекты"',
+    )
+    expect(await tools.create('в проекты', 'Работа / Проекты')).toMatch(/^Saved/)
     await expect(tools.createFolder('Новая')).rejects.toThrow('inside one of them')
     await expect(tools.daily()).rejects.toThrow('not shared')
     expect(await tools.recent()).not.toContain('дневник')

@@ -7,9 +7,10 @@ export interface OpenNote {
   aiStarts(): void
   /**
    * The note's text became `after` (already stored). False when the editor cannot show it now
-   * (unsaved typing): the usual merge on save brings it in then.
+   * (unsaved typing): the usual merge on save brings it in then. Returns a Promise for live
+   * shared notes so callers can await persistence before triggering sync.
    */
-  aiChanged(after: string): boolean
+  aiChanged(after: string): boolean | Promise<boolean>
   /** The assistant is done with this note for now. */
   aiEnds(): void
 }

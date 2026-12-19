@@ -58,6 +58,7 @@ import {
 import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as Y from 'yjs'
+import { useUi } from '../../app/store'
 import { useAccount } from '../../lib/account/account'
 import { providerLabel, refreshAfterProtection, stop } from '../../lib/assistant/assistant'
 import { useLlm } from '../../lib/assistant/llm'
@@ -135,6 +136,7 @@ import { LinkCards, retryLinkCards } from './link-cards'
 import { type LinkPaste, LinkPasteMenu, pastedUrl, pasteUrl } from './link-paste'
 import { MentionMenu } from './MentionMenu'
 import { NoteFindBar } from './NoteFindBar'
+import { NoteOutline } from './NoteOutline'
 import { PrivacyHighlight, PrivacyReview } from './PrivacyReview'
 import type { ScanRange } from './privacy-scan'
 import { ProtectedDisplay, type ProtectedTarget, protectedAt } from './protected-display'
@@ -524,6 +526,7 @@ export function NoteEditor({
   onProtected,
   live,
   findPortal,
+  scrollContainer,
   ref,
 }: {
   note: Note
@@ -532,8 +535,10 @@ export function NoteEditor({
    * `note.content`. Fixed for the editor's lifetime (NoteView remounts it to switch).
    */
   live?: LiveEditing
-  /** Optional non-scrolling NoteView container for the floating Find-in-Note bar. */
+  /** Optional non-scrolling NoteView container for floating overlays (Find bar, Outline rail). */
   findPortal?: HTMLElement | null
+  /** Optional scrollable NoteView body element for heading outline scroll-spy & jump. */
+  scrollContainer?: HTMLElement | null
   /** A task of this daily note got a new repeat rule (null: stopped repeating). */
   onRepeat?: (task: string, rule: Recurrence | null) => void
   /** Lets the note header open the AI popover for the whole note. */
@@ -1106,6 +1111,8 @@ export function NoteEditor({
   }, [])
 
   // Mod+F opens Find in the open note (and Mod+H / ⌘⌥F opens Find & Replace when editable).
+  // Capture phase ensures the open note takes priority over useNativeFeel's global Mod+F fallback
+  // and prevents Windows desktop's Ctrl+H browser-shortcut blocker from swallowing Replace.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
@@ -1128,8 +1135,8 @@ export function NoteEditor({
         openFind(true)
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [openFind])
 
   useImperativeHandle(
@@ -1279,16 +1286,20 @@ export function NoteEditor({
           }
           // Stored with the note's new text at once, so it is not taken in a second time as an
           // edit made outside the editor. Skills go through `onSave` so YAML frontmatter stays intact.
+          let persisted: Promise<unknown>
           if (noteRef.current.skill) {
             const md = e.getMarkdown()
             base.current = md
             latest.current = md
-            void callbacks.current.onSave(md, base.current)
+            persisted = callbacks.current.onSave(md, base.current)
           } else {
-            void lv.persist(e.getMarkdown(), { taken: true })
+            persisted = lv.persist(e.getMarkdown(), { taken: true })
           }
           if (start !== undefined) revealRange(e.view, start)
-          return true
+          return persisted.then(
+            () => true,
+            () => true,
+          )
         }
         // Unsaved typing: the save merges the change in, as with any other.
         if (pending.current !== null || saving.current > 0) return false
@@ -1556,10 +1567,22 @@ export function NoteEditor({
           focusTick={findFocusTick}
           portal={findPortal}
           onToggleReplace={() => setFindReplace((v) => !v)}
+          onSearchAll={(q) => {
+            setFindOpen(false)
+            setFindReplace(false)
+            useUi.getState().openSpotlight(q)
+          }}
           onClose={() => {
             setFindOpen(false)
             setFindReplace(false)
           }}
+        />
+      ) : null}
+      {editor ? (
+        <NoteOutline
+          editor={editor}
+          portal={findPortal ?? null}
+          scrollContainer={scrollContainer ?? null}
         />
       ) : null}
       {editor && live ? <LiveCarets editor={editor} awareness={live.session.awareness} /> : null}

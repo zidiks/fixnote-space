@@ -143,15 +143,29 @@ export function useRemoteBridge() {
       },
       // A remote app changed notes here: a note open on screen shows it at once (typed in, or
       // into the live document of a shared note), lists and the AI log refresh, and the change
-      // reaches the other devices soon, as with the assistant's.
+      // reaches the other devices soon, as with the assistant's. For open shared notes, wait for
+      // `aiChanged` to persist `shared_docs.projected` before triggering sync so `absorbOutsideEdits`
+      // never re-projects the same edit with a second Yjs clientID.
       onChange: (action) => {
+        const pending: Promise<unknown>[] = []
         for (const c of action.changes) {
-          if (c.before && c.after && c.before.content !== c.after.content)
-            openNote(c.noteId)?.aiChanged(c.after.content)
+          if (c.before && c.after && c.before.content !== c.after.content) {
+            const res = openNote(c.noteId)?.aiChanged(c.after.content)
+            if (res && typeof (res as Promise<unknown>).then === 'function') {
+              pending.push(res as Promise<unknown>)
+            }
+          }
         }
-        void invalidateNoteData(qc)
-        notifyNotesChanged()
-        requestSync()
+        const finish = () => {
+          void invalidateNoteData(qc)
+          notifyNotesChanged()
+          requestSync()
+        }
+        if (pending.length) {
+          void Promise.allSettled(pending).then(finish)
+        } else {
+          finish()
+        }
       },
     })
     const bridge = new RemoteBridge({

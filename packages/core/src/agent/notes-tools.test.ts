@@ -316,4 +316,96 @@ describe('NoteTools and images', () => {
     expect(degraded).toContain('Billing Notes')
     expect(degraded).toContain('[Keyword search only — semantic index unavailable.')
   })
+
+  it('prevents folder confusion: strict args, normalized paths, no silent nested match, no duplicate folders, shared tag', async () => {
+    const work = await repo.createFolder('Work')
+    const projects = await repo.createFolder('Projects', work.id)
+    await db.execute(
+      `INSERT INTO shared_folders (shared_id, folder_id, role, folder_key, owner_id, name)
+       VALUES ('sf-1', ?, 'owner', 'key-1', 'user-1', 'Work')`,
+      [work.id],
+    )
+
+    // list_folders tags shared folders clearly
+    const listed = await tools.folders()
+    expect(listed).toContain(`Work [shared] (id: ${work.id})`)
+    expect(listed).toContain(`Work / Projects [shared] (id: ${projects.id})`)
+
+    // create_note always reports destination folder (and Inbox)
+    const inInbox = await tools.create('# Loose note\n\nBody')
+    expect(inInbox).toContain('in (no folder).')
+    const inNested = await tools.create('# Spec\n\nBody', '/Work\\Projects/')
+    expect(inNested).toContain(`in Work / Projects (folder id: ${projects.id}).`)
+
+    // Bare nested folder name never silently matches: gives a hint with full path and id
+    await expect(tools.create('# Oops\n\nBody', 'Projects')).rejects.toThrow(
+      `Did you mean "Work / Projects" (id: ${projects.id})`,
+    )
+
+    // Misspelled argument names like folder_id / folderId are rejected instead of falling back to Inbox
+    await expect(
+      runNoteTool(tools, 'create_note', { content: '# Bad arg', folder_id: work.id }),
+    ).rejects.toThrow('Unknown argument "folder_id"')
+    await expect(
+      runNoteTool(tools, 'create_note', { content: '# Bad arg', folderId: work.id }),
+    ).rejects.toThrow('Unknown argument "folderId"')
+
+    // create_folder does not create a duplicate sibling folder
+    const dup = await tools.createFolder('work')
+    expect(dup).toContain(`Folder "Work" already exists (id: ${work.id}`)
+    expect((await repo.listFolders()).filter((f) => f.name.toLowerCase() === 'work')).toHaveLength(
+      1,
+    )
+  })
+
+  it('prevents text duplication in get_note header, append_to_note, daily_note, and edit_note', async () => {
+    const n = await repo.createNote({
+      content: [
+        '# Release Plan',
+        '',
+        '## Backend',
+        '- Migrate database schema cleanly',
+        '- Verify webhook retries end to end',
+      ].join('\n'),
+    })
+
+    // get_note metadata uses `title:` instead of duplicating `# Release Plan`
+    const got = await tools.get(n.id)
+    expect(got.startsWith('title: Release Plan\n')).toBe(true)
+    expect(got.match(/^# Release Plan$/gm)).toHaveLength(1)
+
+    // Exact retry on append_to_note is idempotent
+    const tail = '- Verify webhook retries end to end'
+    expect(await tools.append(n.id, tail)).toContain('Already present')
+    expect((await repo.getNote(n.id))?.content.match(/Verify webhook retries/g)).toHaveLength(1)
+
+    // Overlapping tail lines on append_to_note are stripped so only new lines are appended
+    await tools.append(
+      n.id,
+      [
+        '## Backend',
+        '- Migrate database schema cleanly',
+        '- Verify webhook retries end to end',
+        '- Ship to production',
+      ].join('\n'),
+    )
+    const afterOverlap = (await repo.getNote(n.id))?.content ?? ''
+    expect(afterOverlap.match(/Migrate database schema cleanly/g)).toHaveLength(1)
+    expect(afterOverlap).toContain('- Ship to production')
+
+    // Exact retry on daily_note(append) is idempotent
+    await tools.daily('2026-12-19', '- [ ] Check metrics')
+    expect(await tools.daily('2026-12-19', '- [ ] Check metrics')).toContain('Already present')
+    const dailyText = await tools.daily('2026-12-19')
+    expect(dailyText.match(/Check metrics/g)).toHaveLength(1)
+
+    // edit_note blocks replacements that duplicate an adjacent multi-line block
+    await expect(
+      tools.edit(
+        n.id,
+        '## Backend',
+        '## Backend\n- Migrate database schema cleanly\n- Verify webhook retries end to end',
+      ),
+    ).rejects.toThrow('would duplicate existing text')
+  })
 })

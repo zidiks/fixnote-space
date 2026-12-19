@@ -118,7 +118,7 @@ export const NOTE_TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'create_note',
     description:
-      'Saves a new note (Markdown; the first line becomes its title). Without a folder it lands on Home without a folder. The user sees it in Fixnote and can undo it.',
+      'Saves a new note (Markdown; the first line becomes its title). Call list_folders first when placing a note in a folder, and pass its id or full path. Without `folder` it lands on Home without a folder. The user sees it in Fixnote and can undo it.',
     parameters: params(
       { content: { type: 'string' }, folder: { type: 'string', description: FOLDER } },
       ['content'],

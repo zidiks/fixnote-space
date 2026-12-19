@@ -127,6 +127,103 @@ export const firstLine = (s: string) => {
 
 const title = (n: { title: string }) => n.title || 'Untitled'
 
+/**
+ * Prevents duplicate text when `append_to_note` or `daily_note(append)` is retried or when an
+ * agent passes the existing tail of a note along with new lines.
+ */
+function dedupeAppend(
+  existing: string,
+  addition: string,
+): { kind: 'duplicate' } | { kind: 'append'; text: string } {
+  const cur = existing.trimEnd()
+  const add = addition.trim()
+  if (!add) return { kind: 'duplicate' }
+  if (!cur) return { kind: 'append', text: add }
+
+  // Exact retry: the note already ends with this exact passage on a line boundary.
+  if (cur === add || cur.endsWith(`\n${add}`)) return { kind: 'duplicate' }
+
+  // Overlapping tail: the last k lines of `cur` match the first k lines of `add`.
+  const curLines = cur.split('\n')
+  const addLines = add.split('\n')
+  const maxOverlap = Math.min(curLines.length, addLines.length)
+  for (let k = maxOverlap; k >= 1; k--) {
+    let match = true
+    for (let i = 0; i < k; i++) {
+      if (curLines[curLines.length - k + i]?.trimEnd() !== addLines[i]?.trimEnd()) {
+        match = false
+        break
+      }
+    }
+    if (!match) continue
+    // Require either >= 2 overlapping lines or a substantial / heading single line so a short
+    // repeated bullet or blank line doesn't get stripped accidentally.
+    const single = addLines[0]?.trim() ?? ''
+    if (k === 1 && single.length < 24 && !/^#{1,6}\s+/.test(single)) continue
+    const rest = addLines.slice(k).join('\n').trim()
+    return rest ? { kind: 'append', text: rest } : { kind: 'duplicate' }
+  }
+
+  return { kind: 'append', text: add }
+}
+
+/**
+ * Detects when an `edit_note` replacement accidentally duplicates an adjacent block of existing
+ * text (for example, `find` only matched a heading while `replace` re-emitted the section body
+ * that still follows right below).
+ */
+function createsAdjacentDuplicate(
+  before: string,
+  at: number,
+  find: string,
+  replace: string,
+): boolean {
+  const rep = replace.trim()
+  if (rep.length < 40) return false
+  const repLines = rep.split('\n').filter((l) => l.trim().length > 0)
+  if (repLines.length < 2) return false
+
+  const after = before.slice(at + find.length)
+  const afterLines = after.split('\n').filter((l) => l.trim().length > 0)
+  // Check if the trailing lines of `replace` immediately repeat the leading lines of `after`.
+  const tailCheck = Math.min(repLines.length, afterLines.length)
+  for (let k = tailCheck; k >= 2; k--) {
+    let same = true
+    let chars = 0
+    for (let i = 0; i < k; i++) {
+      const a = repLines[repLines.length - k + i]?.trim() ?? ''
+      const b = afterLines[i]?.trim() ?? ''
+      if (a !== b) {
+        same = false
+        break
+      }
+      chars += a.length
+    }
+    if (same && chars >= 40) return true
+  }
+
+  // Check if the leading lines of `replace` immediately repeat the trailing lines before `at`.
+  const pre = before.slice(0, at)
+  const preLines = pre.split('\n').filter((l) => l.trim().length > 0)
+  const headCheck = Math.min(repLines.length, preLines.length)
+  for (let k = headCheck; k >= 2; k--) {
+    let same = true
+    let chars = 0
+    for (let i = 0; i < k; i++) {
+      const a = preLines[preLines.length - k + i]?.trim() ?? ''
+      const b = repLines[i]?.trim() ?? ''
+      if (a !== b) {
+        same = false
+        break
+      }
+      chars += a.length
+    }
+    if (same && chars >= 40) return true
+  }
+
+  return false
+}
+
 /** What the tools may see now: all notes, or some folders and notes. */
 interface Reach {
   scope: McpScope
@@ -238,23 +335,38 @@ export class NoteTools {
   }
 
   /**
-   * A folder the tools may use, by id, name or path ("Work / Projects"), case-insensitive. A name
-   * shared by several folders must be given as a path.
+   * A folder the tools may use, by id, top-level name, or full path ("Work / Projects"),
+   * case-insensitive. Leading/trailing slashes and backslashes are normalized. A bare name never
+   * silently matches a nested subfolder — it fails with a hint showing the exact path and id.
    */
   private folderRef(reach: Reach, ref: string): Folder {
-    const want = ref.trim().toLocaleLowerCase()
+    const raw = ref.trim()
+    const normalized = raw
+      .replace(/[\\/]+/g, '/')
+      .replace(/^\/+|\/+$/g, '')
+      .replace(/\s*\/\s*/g, ' / ')
+      .toLocaleLowerCase()
     const usable = reach.folders.filter((f) => this.seesFolder(reach, f.id))
-    const byId = usable.find((f) => f.id === ref.trim())
+    const byId = usable.find((f) => f.id === raw)
     if (byId) return byId
     const path = (f: Folder) => this.folderPath(reach, f.id).toLocaleLowerCase()
-    const byPath = usable.filter((f) => path(f) === want.replace(/\s*\/\s*/g, ' / '))
+    const byPath = usable.filter((f) => path(f) === normalized)
     if (byPath.length === 1) return byPath[0] as Folder
-    const byName = usable.filter((f) => f.name.toLocaleLowerCase() === want)
-    if (byName.length === 1) return byName[0] as Folder
-    if (byName.length > 1) {
+    if (byPath.length > 1) {
       throw new Error(
-        `Several folders are named "${ref}": ${byName.map((f) => this.folderPath(reach, f.id)).join('; ')}. Give the path or the id.`,
+        `Several folders match "${ref}": ${byPath.map((f) => `"${this.folderPath(reach, f.id)}" (id: ${f.id})`).join('; ')}. Give the id.`,
       )
+    }
+    if (!normalized.includes(' / ')) {
+      const nested = usable.filter((f) => f.name.toLocaleLowerCase() === normalized)
+      if (nested.length > 0) {
+        const hints = nested
+          .map((f) => `"${this.folderPath(reach, f.id)}" (id: ${f.id})`)
+          .join(' or ')
+        throw new Error(
+          `No top-level folder "${ref}". Did you mean ${hints}? Pass the full path or id.`,
+        )
+      }
     }
     throw new Error(`No folder "${ref}". list_folders shows the folders you can use.`)
   }
@@ -271,12 +383,13 @@ export class NoteTools {
   private async describe(reach: Reach, n: Note, opts: NoteGetOptions = {}): Promise<string> {
     const mode = opts.mode ?? 'full'
     const header = [
-      `# ${title(n)}`,
+      `title: ${title(n)}`,
       `id: ${n.id}`,
       `folder: ${this.folderPath(reach, n.folderId)}`,
       n.pinnedAt ? 'pinned: yes' : '',
       `created: ${iso(n.createdAt)}, edited: ${iso(n.updatedAt)}`,
       mode === 'full' || mode === 'raw' ? await this.attachmentList(n) : '',
+      '---',
     ].filter(Boolean)
 
     const safe = redactProtectedReferences(n.content)
@@ -603,7 +716,8 @@ export class NoteTools {
     if (!reach.folderIds) lines.push(`(no folder): ${(await this.repo.counts()).inbox} notes`)
     for (const f of reach.folders) {
       if (!this.seesFolder(reach, f.id)) continue
-      lines.push(`${this.folderPath(reach, f.id)} (id: ${f.id}): ${f.noteCount} notes`)
+      const sharedTag = f.shared || f.access ? ' [shared]' : ''
+      lines.push(`${this.folderPath(reach, f.id)}${sharedTag} (id: ${f.id}): ${f.noteCount} notes`)
     }
     if (reach.noteIds.size) lines.push(`+ ${reach.noteIds.size} single notes shared with this app`)
     return lines.join('\n') || 'No folders.'
@@ -629,7 +743,8 @@ export class NoteTools {
       )
     }
     assertNoProtectedReferences(content)
-    const folderId = this.target(await this.reach(), folder)
+    const reach = await this.reach()
+    const folderId = this.target(reach, folder)
     const { result } = await this.track(
       this.meta('create', `Created a note: ${firstLine(content)}`),
       [],
@@ -638,7 +753,9 @@ export class NoteTools {
         return { note, created: [note.id] }
       },
     )
-    return `Saved "${title(result.note)}" (id: ${result.note.id}).`
+    const where = this.folderPath(reach, result.note.folderId)
+    const location = result.note.folderId ? `${where} (folder id: ${result.note.folderId})` : where
+    return `Saved "${title(result.note)}" (id: ${result.note.id}) in ${location}.`
   }
 
   async append(id: string, content: string): Promise<string> {
@@ -646,8 +763,12 @@ export class NoteTools {
     const note = await this.visibleNote(await this.reach(), id)
     if (!content.trim()) throw new Error('Nothing to append.')
     assertNoProtectedReferences(content)
+    const deduped = dedupeAppend(note.content, content)
+    if (deduped.kind === 'duplicate') {
+      return `Already present at the end of "${title(note)}" (no changes made).`
+    }
     await this.track(this.meta('append', `Added to "${title(note)}"`), [id], async () => {
-      await this.repo.updateContent(id, `${note.content.trimEnd()}\n\n${content.trim()}`, {
+      await this.repo.updateContent(id, `${note.content.trimEnd()}\n\n${deduped.text}`, {
         base: note.content,
         fromAgent: true,
       })
@@ -720,6 +841,11 @@ export class NoteTools {
           `${prefix}Cannot write a collapsed fixnote-app placeholder marker into a note. Use the full fixnote-app block or edit other text.`,
         )
       }
+      if (createsAdjacentDuplicate(cur, at, find, replace)) {
+        throw new Error(
+          `${prefix}This edit would duplicate existing text right next to the replacement. Include the overlapping lines in \`find\` or pass only the new text in \`replace\`.`,
+        )
+      }
       const next = cur.slice(0, at) + replace + cur.slice(at + find.length)
       if (protectedReferenceMatches(next).length !== refs.length) {
         throw new AccessError(
@@ -775,18 +901,28 @@ export class NoteTools {
   async createFolder(name: string, parent?: string): Promise<string> {
     await this.need('write')
     const reach = await this.reach()
-    if (!name.trim()) throw new Error('The folder name is empty.')
+    const clean = name.trim()
+    if (!clean) throw new Error('The folder name is empty.')
     const parentId = parent?.trim() ? this.folderRef(reach, parent).id : null
     if (!parentId && reach.folderIds) {
       throw new Error(
         'This app can only use some folders: create the new folder inside one of them.',
       )
     }
+    const existing = reach.folders.find(
+      (f) =>
+        this.seesFolder(reach, f.id) &&
+        (f.parentId ?? null) === parentId &&
+        f.name.trim().toLocaleLowerCase() === clean.toLocaleLowerCase(),
+    )
+    if (existing) {
+      return `Folder "${existing.name}" already exists (id: ${existing.id}, path: ${this.folderPath(reach, existing.id)}).`
+    }
     const { result } = await this.track(
-      this.meta('folder', `Created the folder "${name.trim()}"`),
+      this.meta('folder', `Created the folder "${clean}"`),
       [],
       async () => {
-        const folder = await this.repo.createFolder(name, parentId)
+        const folder = await this.repo.createFolder(clean, parentId)
         // A folder made inside a shared one is shared too (the scope covers subfolders).
         return { folder, createdFolders: [folder.id] }
       },
@@ -847,12 +983,20 @@ export class NoteTools {
     if (append?.trim()) {
       await this.need('write')
       const existing = await this.dailyNote(day)
+      if (existing) {
+        const check = dedupeAppend(existing.content, append)
+        if (check.kind === 'duplicate') {
+          return `Already present at the end of daily note ${day} (id: ${existing.id}).`
+        }
+      }
       const { result } = await this.track(
         this.meta('append', `Added to the daily note ${day}`),
         existing ? [existing.id] : [],
         async () => {
           const note = existing ?? (await this.repo.getOrCreateDaily(day, () => `# ${day}`))
-          const updated = `${note.content.trimEnd()}\n\n${append.trim()}`
+          const deduped = dedupeAppend(note.content, append)
+          const toAdd = deduped.kind === 'append' ? deduped.text : append.trim()
+          const updated = `${note.content.trimEnd()}\n\n${toAdd}`
           await this.repo.updateContent(note.id, updated, {
             base: note.content,
             fromAgent: true,

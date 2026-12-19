@@ -98,6 +98,7 @@ export function NoteView({ id }: { id: string }) {
   const [privacyRevision, setPrivacyRevision] = useState(0)
   const [bodyScrolled, setBodyScrolled] = useState(false)
   const [findPortal, setFindPortal] = useState<HTMLDivElement | null>(null)
+  const [scrollContainer, setScrollContainer] = useState<HTMLDivElement | null>(null)
   const editor = useRef<NoteEditorHandle>(null)
   const voice = useVoice((s) => s.status)
   const aiRequest = useUi((s) => s.aiRequest)
@@ -439,6 +440,7 @@ export function NoteView({ id }: { id: string }) {
       />
 
       <div
+        ref={setScrollContainer}
         onScroll={(e) => {
           const next = e.currentTarget.scrollTop > 1
           setBodyScrolled((prev) => (prev === next ? prev : next))
@@ -523,6 +525,7 @@ export function NoteView({ id }: { id: string }) {
                           note={editorNote}
                           live={shared.live ?? undefined}
                           findPortal={findPortal}
+                          scrollContainer={scrollContainer}
                           onStateChange={setSaveState}
                           onCommentCount={setCommentCount}
                           onProtected={() => {
