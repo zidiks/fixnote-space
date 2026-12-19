@@ -28,6 +28,9 @@
         font-weight: 600;
         font-size: 15px;
       }
+      main:has(#view-start:not([hidden])) > header {
+        display: none;
+      }
       .card {
         background: var(--card);
         border: 1px solid var(--border);
@@ -61,16 +64,15 @@
         text-align: center;
       }
       .badge {
-        display: grid;
-        place-items: center;
+        display: block;
         width: 48px;
         height: 48px;
         margin: 0 auto 16px;
-        border-radius: 14px;
-        background: var(--brand-soft);
-        color: var(--brand);
       }
       .badge.ok {
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
         background: var(--success-soft);
         color: var(--success);
       }
@@ -288,9 +290,7 @@
 
       <!-- Not connected yet. -->
       <section id="view-start" class="card" hidden>
-        <div class="badge">
-          <!-- icon:Link2 -->
-        </div>
+        <img class="badge" src="icons/icon.svg" alt="" />
         <h1 class="center" data-msg="startTitle">Save pages to Fixnote</h1>
         <p class="center muted" data-msg="startBody">Connect the extension to your Fixnote account.</p>
         <ul class="features">

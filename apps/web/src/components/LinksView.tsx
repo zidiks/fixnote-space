@@ -607,42 +607,6 @@ export function LinksView({ route }: { route: LinksRoute }) {
     !similarLinksQuery.isFetching &&
     displayedNotes.length === 0
 
-  // Domain grouping in folder view (matching Figma `1594:155275`: lead link + "N more v" pill).
-  const [expandedDomains, setExpandedDomains] = useState<Set<string>>(() => new Set())
-  const folderScopeKey = activeFolderId ?? '__personal__'
-
-  const toggleDomainGroup = useCallback(
-    (domain: string) => {
-      const k = `${folderScopeKey}:${domain}`
-      setExpandedDomains((prev) => {
-        const next = new Set(prev)
-        if (next.has(k)) next.delete(k)
-        else next.add(k)
-        return next
-      })
-    },
-    [folderScopeKey],
-  )
-
-  const domainGroups = useMemo(() => {
-    if (query) return null
-    const groups: { key: string; lead: NoteSummary; rest: NoteSummary[] }[] = []
-    const byKey = new Map<string, { key: string; lead: NoteSummary; rest: NoteSummary[] }>()
-    for (const note of displayedNotes) {
-      const host = (linkHost(note.url ?? '') || '').toLowerCase()
-      const key = host || note.id
-      const existing = byKey.get(key)
-      if (existing) {
-        existing.rest.push(note)
-      } else {
-        const g = { key, lead: note, rest: [] }
-        byKey.set(key, g)
-        groups.push(g)
-      }
-    }
-    return groups
-  }, [displayedNotes, query])
-
   // iOS-style long-press preview ("Peek") state with hover preloading and automatic disposal.
   const loadPreview = useLoadPreview()
   const [peekTarget, setPeekTarget] = useState<{
@@ -1237,100 +1201,40 @@ export function LinksView({ route }: { route: LinksRoute }) {
               </p>
             ) : null}
             <ul className="flex flex-col gap-0.5">
-              {domainGroups
-                ? domainGroups.map((group) => {
-                    const expanded = expandedDomains.has(`${folderScopeKey}:${group.key}`)
-                    const renderRow = (
-                      note: NoteSummary,
-                      opts?: { extraCount?: number; nested?: boolean },
-                    ) => {
-                      const linkFolderName = note.linkFolderId
-                        ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
-                        : t('links.personalTab')
-                      const attachedIds = note.folderIds ?? (note.folderId ? [note.folderId] : [])
-                      const sidebarFolderNames = attachedIds
-                        .map((id) => sidebarFolderById.get(id)?.name)
-                        .filter((n): n is string => Boolean(n))
-                      return (
-                        <BookmarkRow
-                          key={note.id}
-                          note={note}
-                          query={query}
-                          linkFolderName={linkFolderName}
-                          sidebarFolderNames={sidebarFolderNames}
-                          linkFolders={linkFolders}
-                          sidebarFolders={sidebarFolders}
-                          onCreateLinkFolder={(name) => create.mutateAsync(name)}
-                          onAssignLinkFolder={(noteId, lfId) =>
-                            assign.mutateAsync({ noteId, linkFolderId: lfId })
-                          }
-                          highlighted={note.id === recentId}
-                          groupCount={opts?.extraCount}
-                          groupExpanded={opts?.extraCount ? expanded : undefined}
-                          onToggleGroup={
-                            opts?.extraCount ? () => toggleDomainGroup(group.key) : undefined
-                          }
-                          nested={opts?.nested}
-                          onPeekStart={() =>
-                            handlePeekStart({ note, linkFolderName, sidebarFolderNames })
-                          }
-                          onPeekEnd={handlePeekEnd}
-                          onHoverStart={handleHoverStart}
-                          onHoverEnd={handleHoverEnd}
-                          onPressPreload={handlePressPreload}
-                        />
-                      )
-                    }
-
-                    return (
-                      <li key={group.key} className="list-none">
-                        {renderRow(group.lead, { extraCount: group.rest.length })}
-                        {group.rest.length > 0 && expanded ? (
-                          <ul className="mt-0.5 ml-3 flex flex-col gap-0.5 border-l border-border/70 pl-3">
-                            {group.rest.map((child) => (
-                              <li key={child.id} className="list-none">
-                                {renderRow(child, { nested: true })}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </li>
-                    )
-                  })
-                : displayedNotes.map((note) => {
-                    const linkFolderName = note.linkFolderId
-                      ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
-                      : t('links.personalTab')
-                    const attachedIds = note.folderIds ?? (note.folderId ? [note.folderId] : [])
-                    const sidebarFolderNames = attachedIds
-                      .map((id) => sidebarFolderById.get(id)?.name)
-                      .filter((n): n is string => Boolean(n))
-                    return (
-                      <li key={note.id} className="list-none">
-                        <BookmarkRow
-                          note={note}
-                          query={query}
-                          linkFolderName={linkFolderName}
-                          sidebarFolderNames={sidebarFolderNames}
-                          linkFolders={linkFolders}
-                          sidebarFolders={sidebarFolders}
-                          onCreateLinkFolder={(name) => create.mutateAsync(name)}
-                          onAssignLinkFolder={(noteId, lfId) =>
-                            assign.mutateAsync({ noteId, linkFolderId: lfId })
-                          }
-                          highlighted={note.id === recentId}
-                          semanticMatch={semanticOnlyIds.has(note.id)}
-                          onPeekStart={() =>
-                            handlePeekStart({ note, linkFolderName, sidebarFolderNames })
-                          }
-                          onPeekEnd={handlePeekEnd}
-                          onHoverStart={handleHoverStart}
-                          onHoverEnd={handleHoverEnd}
-                          onPressPreload={handlePressPreload}
-                        />
-                      </li>
-                    )
-                  })}
+              {displayedNotes.map((note) => {
+                const linkFolderName = note.linkFolderId
+                  ? (linkFolderById.get(note.linkFolderId)?.name ?? t('links.personalTab'))
+                  : t('links.personalTab')
+                const attachedIds = note.folderIds ?? (note.folderId ? [note.folderId] : [])
+                const sidebarFolderNames = attachedIds
+                  .map((id) => sidebarFolderById.get(id)?.name)
+                  .filter((n): n is string => Boolean(n))
+                return (
+                  <li key={note.id} className="list-none">
+                    <BookmarkRow
+                      note={note}
+                      query={query}
+                      linkFolderName={linkFolderName}
+                      sidebarFolderNames={sidebarFolderNames}
+                      linkFolders={linkFolders}
+                      sidebarFolders={sidebarFolders}
+                      onCreateLinkFolder={(name) => create.mutateAsync(name)}
+                      onAssignLinkFolder={(noteId, lfId) =>
+                        assign.mutateAsync({ noteId, linkFolderId: lfId })
+                      }
+                      highlighted={note.id === recentId}
+                      semanticMatch={semanticOnlyIds.has(note.id)}
+                      onPeekStart={() =>
+                        handlePeekStart({ note, linkFolderName, sidebarFolderNames })
+                      }
+                      onPeekEnd={handlePeekEnd}
+                      onHoverStart={handleHoverStart}
+                      onHoverEnd={handleHoverEnd}
+                      onPressPreload={handlePressPreload}
+                    />
+                  </li>
+                )
+              })}
             </ul>
             {!query ? <div ref={list.sentinel} aria-hidden className="h-px" /> : null}
             {peekTarget ? (
@@ -2112,10 +2016,6 @@ function BookmarkRow({
   onAssignLinkFolder,
   highlighted,
   semanticMatch = false,
-  groupCount = 0,
-  groupExpanded = false,
-  onToggleGroup,
-  nested = false,
   onPeekStart,
   onPeekEnd,
   onHoverStart,
@@ -2132,10 +2032,6 @@ function BookmarkRow({
   onAssignLinkFolder: (noteId: string, linkFolderId: string | null) => Promise<void>
   highlighted: boolean
   semanticMatch?: boolean
-  groupCount?: number
-  groupExpanded?: boolean
-  onToggleGroup?: () => void
-  nested?: boolean
   onPeekStart: () => void
   onPeekEnd: () => void
   onHoverStart: (url: string) => void
@@ -2271,7 +2167,6 @@ function BookmarkRow({
               (settingsOpen || highlighted) && 'bg-accent',
               highlighted && 'ring-1 ring-ring',
               pressing && 'scale-[0.992] bg-subtle-hover',
-              nested && 'py-1.5',
             )}
           >
             <PopoverTrigger asChild>
@@ -2329,7 +2224,7 @@ function BookmarkRow({
               </button>
             </PopoverTrigger>
 
-            {/* Right controls: optional semantic badge & folder chip in search, "N more v" domain group pill, hover Copy */}
+            {/* Search badges and copy action */}
             <div className="flex shrink-0 items-center gap-1.5 self-center">
               {semanticMatch ? (
                 <Tooltip>
@@ -2359,26 +2254,6 @@ function BookmarkRow({
                     <HighlightMatch text={linkFolderName} query={query} />
                   </span>
                 </span>
-              ) : null}
-
-              {groupCount > 0 && onToggleGroup ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onToggleGroup()
-                  }}
-                  aria-expanded={groupExpanded}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-sm bg-subtle-hover px-3 text-[13px] font-normal leading-5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <span>{t('links.moreFolders', { count: groupCount })}</span>
-                  <ChevronDownIcon
-                    className={cn(
-                      'size-4 shrink-0 transition-transform duration-150',
-                      groupExpanded && 'rotate-180',
-                    )}
-                  />
-                </button>
               ) : null}
 
               <div className="flex size-6 shrink-0 items-center justify-center">
