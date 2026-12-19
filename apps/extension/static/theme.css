@@ -1,0 +1,47 @@
+@import "./fonts/inter.css";
+
+/* The classic preset and Fixnote light/dark palette from packages/ui/src/styles.css. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fdfcfb, #151312);
+  --card: light-dark(#fff, #1d1b1a);
+  --popover: light-dark(#fff, #211f1c);
+  --fg: light-dark(#211f1c, #ebe9e6);
+  --muted: light-dark(#f5f3f0, #232120);
+  --muted-foreground: light-dark(#726e6a, #9b9894);
+  --border: light-dark(#e5e3df, #2f2d2c);
+  --brand: light-dark(#ec6100, #f67f2f);
+  --brand-fg: #fff;
+  --brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
+  --success: light-dark(#1d7d3e, #62c37a);
+  --success-soft: color-mix(in srgb, var(--success) 12%, transparent);
+  --danger: light-dark(#df2225, #f14d4c);
+  --shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px -6px rgb(0 0 0 / 12%);
+  --ui-font: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px / 1.5 var(--ui-font);
+  font-feature-settings: "cv11", "ss01";
+}
+body,
+button,
+textarea {
+  font: inherit;
+  font-feature-settings: inherit;
+}
+.wordmark {
+  display: block;
+  height: 18px;
+  aspect-ratio: 339 / 80;
+  background: currentColor;
+  mask: url("./wordmark.svg") center / contain no-repeat;
+}
+button.primary {
+  width: 100%;
+  min-height: 40px;
+  color: var(--brand-fg);
+  background: var(--brand);
+  border-color: var(--brand);
+  font-weight: 500;
+}
+button.primary:hover {
+  background: color-mix(in srgb, var(--brand) 92%, black);
+}

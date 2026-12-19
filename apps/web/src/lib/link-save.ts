@@ -2,7 +2,9 @@ import { buildLinkPlaceMessages, parseLinkPlaceReply, streamChat } from '@fixnot
 import {
   addLesson,
   type CapturedLink,
+  clipMarkdown,
   type Folder,
+  findClippedNote,
   findLinkNote,
   folderPath,
   LESSONS_KEY,
@@ -96,7 +98,8 @@ export async function saveLink(
   const host = linkHost(url)
   let folders = await deps.repo.listFolders()
 
-  const existing = await findLinkNote(deps.db, url)
+  const clip = link.clip === 'note' ? clipMarkdown(link) : null
+  const existing = clip ? await findClippedNote(deps.db, clip) : await findLinkNote(deps.db, url)
   if (existing) {
     const note = await deps.repo.getNote(existing.id)
     return {
@@ -111,7 +114,7 @@ export async function saveLink(
   }
 
   let { title, description, site, text } = link
-  if (!title || !description || !text) {
+  if (!link.clip && (!title || !description || !text)) {
     const rich = await fetchLinkPageInfo(url).catch(() => null)
     if (rich) {
       title ||= rich.preview.title
@@ -161,10 +164,12 @@ export async function saveLink(
   }
 
   const note = await deps.repo.createNote({
-    content: linkMarkdown(
-      { url, title, description, site, text, selection: link.selection },
-      { pageText: i18n.t('links.pageText') },
-    ),
+    content:
+      clip ??
+      linkMarkdown(
+        { url, title, description, site, text, selection: link.selection },
+        { pageText: i18n.t('links.pageText') },
+      ),
     folderId,
     ...(opts.createdAt ? { createdAt: opts.createdAt } : {}),
   })

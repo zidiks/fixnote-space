@@ -7,6 +7,8 @@ import type { SqlDriver } from '../platform'
 import { createMemoryDriver } from '../testing/memory-driver'
 import {
   cleanUrl,
+  clipMarkdown,
+  findClippedNote,
   findLinkNote,
   hasLinkPageText,
   linkDescriptionOf,
@@ -79,6 +81,22 @@ describe('link notes', () => {
       'https://example.com/post',
     ])
     expect((await repo.counts()).links).toBe(2)
+  })
+
+  it('keeps new quotes and full clips after a bookmark without overwriting it', async () => {
+    const url = 'https://example.com/post'
+    await repo.createNote({ content: url })
+    const quote = clipMarkdown({ url, selection: 'Quoted line', text: 'Excluded' })
+    expect(quote).toBe(
+      '# example.com\n\n[example.com](https://example.com/post)\n\n> Quoted line\n',
+    )
+    expect(await findClippedNote(db, quote)).toBeNull()
+    const saved = await repo.createNote({ content: quote })
+    expect((await findClippedNote(db, quote))?.id).toBe(saved.id)
+    expect(await findClippedNote(db, clipMarkdown({ url, selection: 'Quoted' }))).toBeNull()
+    expect(linkUrlOf(quote)).toBeNull()
+    expect((await repo.counts()).links).toBe(1)
+    expect(clipMarkdown({ url, text: 'Article' })).toContain('\n\nArticle\n')
   })
 
   it('are found again by the same page', async () => {

@@ -1,5 +1,5 @@
 import type { Message } from './messages'
-import { DEFAULT_SITES, parseSites, postOf, ruleFor, saveButton } from './sites'
+import { DEFAULT_SITES, parseSites, postAddress, postOf, ruleFor, saveButton } from './sites'
 
 /**
  * Content script on X, Reddit, YouTube and Instagram: when the person presses the site's own
@@ -25,27 +25,32 @@ async function load() {
 
 void load()
 // Settings changed in the options page take effect without reloading the tab.
-setInterval(() => void load(), 30_000)
+chrome.storage.onChanged.addListener((changes) => {
+  if ('social' in changes || 'sites' in changes) void load()
+})
 
 let last = 0
 document.addEventListener(
   'click',
   (e) => {
-    if (!enabled || !(e.target instanceof Element)) return
+    if (!enabled || !e.isTrusted || !(e.target instanceof Element)) return
     const rule = ruleFor(config, location.hostname)
     if (!rule) return
-    const button = saveButton(rule, e.target)
+    const target = e.composedPath().find((node) => node instanceof Element)
+    const button = saveButton(rule, target instanceof Element ? target : e.target)
     if (!button) return
     // One save per press (a double click, or a button inside a button).
     const now = Date.now()
     if (now - last < 800) return
+    const post = postOf(rule, button, document)
+    if (!postAddress(rule.id, new URL(post.url))) return
     last = now
     const message: Message = {
       type: 'social-save',
       source: rule.id,
-      post: postOf(rule, button, document),
+      post,
     }
-    void chrome.runtime.sendMessage(message)
+    void chrome.runtime.sendMessage(message).catch(() => undefined)
   },
   true,
 )

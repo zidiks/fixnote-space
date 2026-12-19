@@ -29,6 +29,7 @@ declare namespace chrome {
   }
 
   namespace storage {
+    const onChanged: Event<(changes: Record<string, unknown>, area: string) => void>
     interface Area {
       get(keys: string | string[]): Promise<Record<string, unknown>>
       set(items: Record<string, unknown>): Promise<void>
@@ -63,13 +64,14 @@ declare namespace chrome {
     interface OnClickData {
       menuItemId: string | number
       linkUrl?: string
+      srcUrl?: string
       selectionText?: string
       pageUrl?: string
     }
     function create(p: {
       id: string
       title: string
-      contexts: ('page' | 'link' | 'selection' | 'action')[]
+      contexts: ('page' | 'link' | 'selection' | 'action' | 'image')[]
     }): void
     function removeAll(): Promise<void>
     const onClicked: Event<(info: OnClickData, tab?: tabs.Tab) => void>

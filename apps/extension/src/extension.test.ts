@@ -1,8 +1,62 @@
 import sodium from 'libsodium-wrappers'
 import { describe, expect, it } from 'vitest'
 import { linkPayload, seal } from './api'
+import { clipPage, webUrl } from './extract'
 import { isAllowedSender, isExtensionMessage } from './messages'
-import { DEFAULT_SITES, parseSites, ruleFor } from './sites'
+import { DEFAULT_SITES, parseSites, postAddress, ruleFor } from './sites'
+
+describe('clip preview', () => {
+  const page = {
+    url: 'https://example.com/doc#here',
+    title: 'Title',
+    description: 'Summary',
+    site: 'Example',
+    text: 'Body',
+    selection: 'A quote',
+  }
+  it('only includes the requested content', () => {
+    const base = { url: page.url, title: 'Title' }
+    expect(clipPage(page, 'link')).toEqual({ ...base, clip: 'link' })
+    expect(clipPage(page)).toEqual({
+      ...base,
+      clip: 'note',
+      selection: 'A quote',
+    })
+    expect(clipPage({ ...page, selection: '' })).toEqual({
+      ...base,
+      clip: 'note',
+      description: 'Summary',
+      site: 'Example',
+      text: 'Body',
+    })
+  })
+  it('caps the sealed content at the note limits', () => {
+    const long = 'a'.repeat(65000)
+    expect(clipPage({ ...page, selection: '', text: long }).text).toHaveLength(60000)
+    expect(clipPage({ ...page, selection: long }).selection).toHaveLength(4000)
+  })
+  it('rejects internal pages, embedded credentials and malformed messages', () => {
+    for (const url of [
+      'chrome://about',
+      'file:///c:/a',
+      'https://user:pass@example.com',
+      'data:text/plain,x',
+      'https://',
+    ]) {
+      expect(webUrl(url)).toBe(false)
+      expect(isExtensionMessage({ type: 'save', link: { url } })).toBe(false)
+    }
+    expect(isExtensionMessage({ type: 'social-save' })).toBe(false)
+    expect(
+      isAllowedSender(
+        { type: 'save', link: page },
+        { id: 'ext', url: 'https://x.com' },
+        'ext',
+        'moz-extension://abc/',
+      ),
+    ).toBe(false)
+  })
+})
 
 describe('payload', () => {
   it('is a CapturePayload of kind link, without empty fields', () => {
@@ -34,6 +88,17 @@ describe('payload', () => {
 })
 
 describe('social rules', () => {
+  it('distinguishes individual posts from feeds', () => {
+    for (const [source, path] of [
+      ['x', '/name/status/123'],
+      ['youtube', '/watch?v=123'],
+      ['reddit', '/r/sub/comments/abc'],
+      ['instagram', '/p/abc'],
+    ] as const) {
+      expect(postAddress(source, new URL(path, 'https://example.org'))).toBe(true)
+      expect(postAddress(source, new URL('https://example.org/'))).toBe(false)
+    }
+  })
   it('take a well-formed config from the site and refuse anything else', () => {
     expect(
       parseSites({ v: 1, sites: [{ id: 'x', name: 'X', hosts: ['x.com'], button: 'b' }] }),

@@ -87,7 +87,12 @@ export function parseSites(json: unknown): SitesConfig | null {
       str((s as SiteRule).name) &&
       str((s as SiteRule).button) &&
       Array.isArray((s as SiteRule).hosts) &&
-      (s as SiteRule).hosts.every(str),
+      (s as SiteRule).hosts.every(str) &&
+      [(s as SiteRule).text, (s as SiteRule).item, (s as SiteRule).link].every(
+        (v) => v === undefined || str(v),
+      ) &&
+      ((s as SiteRule).labels === undefined ||
+        (Array.isArray((s as SiteRule).labels) && (s as SiteRule).labels?.every(str) === true)),
   )
   return sites.length ? { v: 1, sites } : null
 }
@@ -104,6 +109,12 @@ const label = (el: Element) =>
 /** The Save button the click was on, if it is one (by selector, or by its label). */
 export function saveButton(rule: SiteRule, target: Element): Element | null {
   const bySelector = safeClosest(target, rule.button)
+  if (
+    bySelector &&
+    (bySelector.getAttribute('aria-pressed') === 'true' ||
+      /^(unsave|saved|remove|удалить|убрать|сохранено|guardado|quitar)/i.test(label(bySelector)))
+  )
+    return null
   if (bySelector) return bySelector
   if (!rule.labels?.length) return null
   const control = target.closest('button, [role="button"], [role="menuitem"], a')
@@ -134,6 +145,25 @@ export interface SavedPost {
   text: string
 }
 
+/** A menu in a feed may not identify its post. Never substitute the feed itself. */
+export function postAddress(source: string, url: URL): boolean {
+  switch (source) {
+    case 'x':
+      return /\/status\/\d+/.test(url.pathname)
+    case 'reddit':
+      return url.pathname.includes('/comments/')
+    case 'instagram':
+      return /^\/(p|reels?)\/[^/]+/.test(url.pathname)
+    case 'youtube':
+      return (
+        (url.pathname === '/watch' && Boolean(url.searchParams.get('v'))) ||
+        /^\/(shorts|live)\/[^/]+/.test(url.pathname)
+      )
+    default:
+      return false
+  }
+}
+
 /** The post around the button: its link and text, or the page when the post cannot be found. */
 export function postOf(rule: SiteRule, button: Element, page: Document): SavedPost {
   const item = safeClosest(button, rule.item)
@@ -148,6 +178,10 @@ export function postOf(rule: SiteRule, button: Element, page: Document): SavedPo
       // keep the page
     }
   }
-  const text = (safeQuery(scope, rule.text)?.textContent ?? '').replace(/\s+/g, ' ').trim()
+  const text = (
+    item || rule.id === 'youtube' ? (safeQuery(scope, rule.text)?.textContent ?? '') : ''
+  )
+    .replace(/\s+/g, ' ')
+    .trim()
   return { url, title: text.slice(0, 120) || page.title, text: text.slice(0, 5000) }
 }

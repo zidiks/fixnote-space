@@ -16,6 +16,7 @@ export interface Pairing {
 
 export interface LinkPayload {
   url: string
+  clip?: 'note' | 'link'
   title?: string
   description?: string
   site?: string
@@ -39,6 +40,7 @@ async function post(path: string, body: object, token?: string): Promise<Record<
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token ? { 'x-fixnote-token': token } : {}) },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok)
@@ -56,7 +58,9 @@ export async function refreshKey(p: Pairing): Promise<Pairing> {
 }
 
 export async function unpair(p: Pairing): Promise<void> {
-  await post('unpair', {}, p.token).catch(() => undefined)
+  await post('unpair', {}, p.token).catch((err) => {
+    if (!(err instanceof ApiError && err.code === 'not-paired')) throw err
+  })
 }
 
 /** The JSON a device opens: CapturePayload of kind `link`. */

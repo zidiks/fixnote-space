@@ -1,12 +1,12 @@
 {
   "extName": {
-    "message": "Fixnote — сохранять страницы и ссылки"
+    "message": "Fixnote Web Clipper"
   },
   "extDescription": {
-    "message": "Сохраняйте открытую страницу в Fixnote в один клик. Она сама ляжет в нужную папку, зашифрованная вашим ключом."
+    "message": "Сохраняйте статьи, цитаты и ссылки в Fixnote Pro. Проверьте содержимое заметки до отправки. Шифрование в браузере."
   },
   "actionTitle": {
-    "message": "Сохранить страницу в Fixnote (Alt+Shift+S)"
+    "message": "Сохранить в Fixnote"
   },
   "commandSave": {
     "message": "Сохранить страницу в Fixnote"
@@ -41,17 +41,14 @@
   "socialHow": {
     "message": "Когда вы нажимаете на сайте его собственную кнопку «Сохранить» или «В закладки», пост попадает и в Fixnote. Только на сайтах, которые вы включите здесь."
   },
-  "forBrowser": {
-    "message": "для браузера"
-  },
   "startTitle": {
     "message": "Сохраняйте страницы в Fixnote"
   },
   "startBody": {
-    "message": "Подключите расширение к своему аккаунту Fixnote. Это займёт несколько секунд."
+    "message": "Подключите аккаунт Fixnote Pro, чтобы сохранять статьи, цитаты и ссылки."
   },
   "feature1": {
-    "message": "Один клик или Alt+Shift+S — и открытая страница сохранена."
+    "message": "Проверьте заметку перед отправкой или сохраните сразу с клавиатуры."
   },
   "feature2": {
     "message": "Fixnote сам положит её в нужную папку."
@@ -60,10 +57,10 @@
     "message": "Шифруется прямо в браузере вашим ключом: наш сервер её не прочитает."
   },
   "connectButton": {
-    "message": "Подключить к Fixnote"
+    "message": "Подключить Fixnote"
   },
   "connectNote": {
-    "message": "Откроется Fixnote — там нужно подтвердить."
+    "message": "Перед подтверждением сверьте четыре символа в обоих окнах."
   },
   "errorConnect": {
     "message": "Не получилось связаться с Fixnote. Проверьте соединение и попробуйте ещё раз."
@@ -72,7 +69,10 @@
     "message": "Подтвердите в Fixnote"
   },
   "waitBody": {
-    "message": "В Fixnote появился запрос. Подключайте, только если там этот код:"
+    "message": "Откройте Fixnote кнопкой ниже. Подтвердите запрос, только если коды совпадают."
+  },
+  "loadingConnect": {
+    "message": "Получаем код…"
   },
   "waiting": {
     "message": "Ждём подтверждения в Fixnote…"
@@ -105,21 +105,63 @@
     "message": "Подключено к Fixnote"
   },
   "howButton": {
-    "message": "Сохранить страницу"
+    "message": "Предпросмотр заметки"
   },
   "howButtonWhere": {
     "message": "Кнопка Fixnote на панели"
   },
   "howShortcut": {
-    "message": "То же с клавиатуры"
+    "message": "Сохранить сразу"
   },
   "howMenu": {
-    "message": "Ссылку или выделенный текст"
+    "message": "Ссылка, адрес картинки или цитата"
   },
   "howMenuWhere": {
     "message": "Правый клик"
   },
   "disconnect": {
     "message": "Отключить"
+  },
+  "menuImage": {
+    "message": "Сохранить адрес картинки в Fixnote"
+  },
+  "modeLink": {
+    "message": "Ссылка"
+  },
+  "settings": {
+    "message": "Настройки"
+  },
+  "editTitle": {
+    "message": "Изменить заголовок"
+  },
+  "trimmed": {
+    "message": "Текст сокращён до лимита заметки"
+  },
+  "loading": {
+    "message": "Читаем страницу…"
+  },
+  "save": {
+    "message": "Сохранить в Fixnote"
+  },
+  "saving": {
+    "message": "Отправляем…"
+  },
+  "queued": {
+    "message": "Отправлено в Fixnote"
+  },
+  "openApp": {
+    "message": "Открыть Fixnote"
+  },
+  "noKeys": {
+    "message": "Откройте и разблокируйте Fixnote, затем повторите попытку."
+  },
+  "offline": {
+    "message": "Нет связи. Пробуем снова…"
+  },
+  "disconnectFailed": {
+    "message": "Не удалось отключить браузер. Проверьте сеть и повторите попытку."
+  },
+  "modeNote": {
+    "message": "Заметка"
   }
 }

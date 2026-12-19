@@ -31,6 +31,15 @@ describe('capture payloads', () => {
         '{"v":1,"kind":"photo","image":"AA==","mime":"image/jpeg","caption":" ","receivedAt":1}',
       ),
     ).toEqual({ v: 1, kind: 'photo', image: 'AA==', mime: 'image/jpeg', receivedAt: 1 })
+    const link = { v: 1, kind: 'link', receivedAt: 1, url: 'https://example.org/' }
+    for (const clip of ['link', 'note']) {
+      const payload = { ...link, clip, text: 'Body', description: 'Summary', selection: 'Quote' }
+      expect(parseCapturePayload(JSON.stringify(payload))).toEqual({
+        ...link,
+        clip,
+        ...(clip === 'note' ? { selection: 'Quote' } : {}),
+      })
+    }
     expect(parseCapturePayload('{"v":2,"kind":"text","text":"x","receivedAt":1}')).toBeNull()
     expect(parseCapturePayload('{"v":1,"kind":"video","receivedAt":1}')).toBeNull()
     expect(parseCapturePayload('not json')).toBeNull()

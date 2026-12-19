@@ -1,22 +1,38 @@
-import type { Pairing } from './api'
-import type { SavedPost } from './sites'
+import type { LinkPayload, Pairing } from './api'
+import { webUrl } from './extract'
+import { DEFAULT_SITES, ruleFor, type SavedPost } from './sites'
 
 /** What the content scripts and the options page ask the service worker. */
 export type Message =
+  | { type: 'save'; link: LinkPayload }
   | { type: 'social-save'; source: string; post: SavedPost }
   | { type: 'unpair' }
   | { type: 'status' }
 
 export interface Answer {
   ok: boolean
-  pairing?: Pairing | null
+  pairing?: Pick<Pairing, 'label' | 'pro'> | null
   error?: string
 }
 
 export function isExtensionMessage(value: unknown): value is Message {
   if (typeof value !== 'object' || value === null || !('type' in value)) return false
   const t = (value as { type?: unknown }).type
-  return t === 'social-save' || t === 'unpair' || t === 'status'
+  if (t === 'save' || t === 'social-save') {
+    const data = value as Record<string, unknown>
+    const item = data[t === 'save' ? 'link' : 'post']
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      !('url' in item) ||
+      typeof item.url !== 'string' ||
+      !webUrl(item.url)
+    )
+      return false
+    if (!Object.values(item).every((v) => typeof v === 'string')) return false
+    return t === 'save' || typeof data.source === 'string'
+  }
+  return t === 'unpair' || t === 'status'
 }
 
 export interface SenderLike {
@@ -41,10 +57,18 @@ export function isAllowedSender(
   if (!runtimeId || sender.id !== runtimeId) return false
   if (message.type === 'social-save') {
     const url = sender.url ?? sender.tab?.url ?? ''
-    return Boolean(sender.tab) && url.startsWith('https://')
+    if (!sender.tab || !webUrl(url) || !url.startsWith('https://') || !webUrl(message.post.url))
+      return false
+    const rule = ruleFor(DEFAULT_SITES, new URL(url).hostname)
+    const post = new URL(message.post.url)
+    return (
+      rule?.id === message.source &&
+      post.protocol === 'https:' &&
+      rule.hosts.includes(post.hostname)
+    )
   }
-  if (!sender.tab) return true
-  const pageUrl = sender.url ?? sender.tab.url ?? ''
+  if (!sender.tab && !sender.url) return true
+  const pageUrl = sender.url ?? sender.tab?.url ?? ''
   return Boolean(extensionOrigin) && pageUrl.startsWith(extensionOrigin)
 }
 
@@ -62,15 +86,23 @@ export function browserLabel(): string {
         ? 'Yandex Browser'
         : /Firefox\//.test(ua)
           ? 'Firefox'
-          : 'Chrome'
+          : /Vivaldi\//.test(ua)
+            ? 'Vivaldi'
+            : 'brave' in navigator
+              ? 'Brave'
+              : /Safari\//.test(ua) && !/Chrom/.test(ua)
+                ? 'Safari'
+                : 'Chrome'
   const os = /Windows/.test(ua)
     ? 'Windows'
-    : /Mac OS X/.test(ua)
-      ? 'macOS'
-      : /Android/.test(ua)
-        ? 'Android'
-        : /Linux/.test(ua)
-          ? 'Linux'
-          : ''
+    : /iPhone|iPad/.test(ua)
+      ? 'iOS'
+      : /Mac OS X/.test(ua)
+        ? 'macOS'
+        : /Android/.test(ua)
+          ? 'Android'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : ''
   return os ? `${browser} · ${os}` : browser
 }

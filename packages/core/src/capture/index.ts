@@ -1,6 +1,7 @@
 import type { Attachments } from '../attachments'
 import { attachmentUrl } from '../attachments'
 import { type AccountKeys, DecryptionError, openSealedBox } from '../crypto'
+import { clipMarkdown } from '../links/note'
 import { standaloneUrl } from '../links/preview'
 import type { NotesRepo } from '../notes/repo'
 import type { SqlDriver } from '../platform'
@@ -28,6 +29,8 @@ export type CapturePayload =
 /** A page saved from the browser extension, or a link sent to a bot. */
 export interface CapturedLink {
   url: string
+  /** Explicit extension captures are complete. Never fetch missing fields. */
+  clip?: 'note' | 'link'
   title?: string
   description?: string
   site?: string
@@ -60,6 +63,7 @@ export function parseCapturePayload(json: string): CapturePayload | null {
       url: p.url,
       receivedAt: p.receivedAt,
     }
+    if (p.clip === 'note' || p.clip === 'link') link.clip = p.clip
     const fields = [
       ['title', 300],
       ['description', 1000],
@@ -69,6 +73,9 @@ export function parseCapturePayload(json: string): CapturePayload | null {
       ['source', 40],
     ] as const
     for (const [key, max] of fields) {
+      if (link.clip === 'link' && key !== 'title') continue
+      if (link.clip === 'note' && str(p.selection, 1) && (key === 'text' || key === 'description'))
+        continue
       const value = str(p[key], max)
       if (value) link[key] = value.v
     }
@@ -176,6 +183,8 @@ export async function importInbox(opts: {
     if (link && opts.saveLink) {
       await opts.saveLink(link, payload.receivedAt, item.channel)
       content = ''
+    } else if (payload.kind === 'link' && payload.clip === 'note') {
+      content = clipMarkdown(payload)
     } else if (payload.kind === 'link') {
       content = [payload.title ? `# ${payload.title}` : '', payload.url, payload.selection ?? '']
         .filter(Boolean)

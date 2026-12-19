@@ -1,12 +1,12 @@
 {
   "extName": {
-    "message": "Fixnote — guarda páginas y enlaces"
+    "message": "Fixnote Web Clipper"
   },
   "extDescription": {
-    "message": "Guarda en Fixnote la página que estás leyendo con un clic. Va sola a la carpeta adecuada, cifrada con tu clave."
+    "message": "Guarda artículos, citas y enlaces en Fixnote Pro. Revisa el contenido antes de enviarlo. Cifrado en el navegador."
   },
   "actionTitle": {
-    "message": "Guardar esta página en Fixnote (Alt+Shift+S)"
+    "message": "Guardar en Fixnote"
   },
   "commandSave": {
     "message": "Guardar esta página en Fixnote"
@@ -41,17 +41,14 @@
   "socialHow": {
     "message": "Cuando pulsas el botón Guardar del propio sitio, la publicación llega también a Fixnote. Solo en los sitios que actives aquí."
   },
-  "forBrowser": {
-    "message": "para el navegador"
-  },
   "startTitle": {
     "message": "Guarda páginas en Fixnote"
   },
   "startBody": {
-    "message": "Conecta la extensión a tu cuenta de Fixnote. Tarda unos segundos."
+    "message": "Conecta tu cuenta de Fixnote Pro para guardar artículos, citas y enlaces."
   },
   "feature1": {
-    "message": "Un clic o Alt+Shift+S guarda la página que estás leyendo."
+    "message": "Revisa la nota o guárdala directamente con el teclado."
   },
   "feature2": {
     "message": "Fixnote la pone sola en la carpeta adecuada."
@@ -63,7 +60,7 @@
     "message": "Conectar con Fixnote"
   },
   "connectNote": {
-    "message": "Se abre Fixnote y te pide confirmar."
+    "message": "Compara los cuatro caracteres en ambas ventanas antes de confirmar."
   },
   "errorConnect": {
     "message": "No se pudo contactar con Fixnote. Revisa la conexión e inténtalo de nuevo."
@@ -72,7 +69,10 @@
     "message": "Confirma en Fixnote"
   },
   "waitBody": {
-    "message": "Fixnote muestra una solicitud. Conecta solo si muestra este código:"
+    "message": "Abre Fixnote y acepta solo si los códigos coinciden."
+  },
+  "loadingConnect": {
+    "message": "Obteniendo código…"
   },
   "waiting": {
     "message": "Esperando a Fixnote…"
@@ -105,21 +105,63 @@
     "message": "Conectado a Fixnote"
   },
   "howButton": {
-    "message": "Guardar esta página"
+    "message": "Vista previa"
   },
   "howButtonWhere": {
     "message": "Botón de Fixnote en la barra"
   },
   "howShortcut": {
-    "message": "Lo mismo con el teclado"
+    "message": "Guardar directamente"
   },
   "howMenu": {
-    "message": "Un enlace o texto seleccionado"
+    "message": "Enlace, URL de imagen o cita"
   },
   "howMenuWhere": {
     "message": "Clic derecho"
   },
   "disconnect": {
     "message": "Desconectar"
+  },
+  "menuImage": {
+    "message": "Guardar URL de imagen en Fixnote"
+  },
+  "modeLink": {
+    "message": "Enlace"
+  },
+  "settings": {
+    "message": "Ajustes"
+  },
+  "editTitle": {
+    "message": "Editar título"
+  },
+  "trimmed": {
+    "message": "Texto recortado al límite de la nota"
+  },
+  "loading": {
+    "message": "Leyendo la página…"
+  },
+  "save": {
+    "message": "Guardar en Fixnote"
+  },
+  "saving": {
+    "message": "Enviando…"
+  },
+  "queued": {
+    "message": "Enviado a Fixnote"
+  },
+  "openApp": {
+    "message": "Abrir Fixnote"
+  },
+  "noKeys": {
+    "message": "Abre y desbloquea Fixnote y vuelve a intentarlo."
+  },
+  "offline": {
+    "message": "Sin conexión. Reintentando…"
+  },
+  "disconnectFailed": {
+    "message": "No se pudo desconectar. Comprueba tu conexión e inténtalo de nuevo."
+  },
+  "modeNote": {
+    "message": "Nota"
   }
 }

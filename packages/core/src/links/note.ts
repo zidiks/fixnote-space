@@ -108,20 +108,37 @@ function textBlock(text: string): string {
     .join('\n')
 }
 
+function quoteMarkdown(selection: string) {
+  return textBlock(selection.trim().slice(0, 4000))
+    .split('\n')
+    .map((l) => `> ${l}`)
+    .join('\n')
+}
+
+/** A regular, editable note with a labelled source. Only bookmarks use a standalone URL. */
+export function clipMarkdown(link: LinkInput): string {
+  const host = linkHost(link.url)
+  const title = oneLine(link.title, 200) || host
+  const url = cleanUrl(link.url).replace(/[()<>\s]/g, (c) =>
+    encodeURIComponent(c).replace('(', '%28').replace(')', '%29'),
+  )
+  const parts = [`# ${escapeInline(title)}`, `[${escapeInline(host)}](${url})`]
+  if (link.selection?.trim()) parts.push(quoteMarkdown(link.selection))
+  else {
+    const description = oneLine(link.description, 600)
+    if (description && description !== title) parts.push(escapeInline(description))
+    if (link.text?.trim()) parts.push(textBlock(link.text.slice(0, LINK_TEXT_MAX)))
+  }
+  return `${parts.join('\n\n')}\n`
+}
+
 /** The note for a saved link (see the shape above). `pageText`: the folded block's label. */
 export function linkMarkdown(link: LinkInput, labels: { pageText: string }): string {
   const url = cleanUrl(link.url)
   const title = oneLine(link.title, 200) || linkHost(url) || url
   const parts = [`# ${escapeInline(title)}`, url]
   const selection = link.selection?.trim()
-  if (selection) {
-    parts.push(
-      textBlock(selection.slice(0, 4000))
-        .split('\n')
-        .map((l) => `> ${l}`)
-        .join('\n'),
-    )
-  }
+  if (selection) parts.push(quoteMarkdown(selection))
   const description = oneLine(link.description, 600)
   if (description && description !== title) parts.push(escapeInline(description))
   const text = link.text?.trim()
@@ -242,6 +259,15 @@ export interface SavedLink {
   id: string
   folderId: string | null
   linkFolderId: string | null
+}
+
+/** Only identical notes are duplicates. Different quotes from one source stay separate. */
+export async function findClippedNote(db: SqlDriver, content: string) {
+  const [row] = await db.query<{ id: string; folder_id: string | null }>(
+    'SELECT id,folder_id FROM notes WHERE deleted_at IS NULL AND content = ? LIMIT 1',
+    [content],
+  )
+  return row ? { id: row.id, folderId: row.folder_id } : null
 }
 
 /** A note that already holds this page (same `normalizeUrl`), if any. */

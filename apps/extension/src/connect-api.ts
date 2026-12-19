@@ -19,6 +19,7 @@ export type PollResult =
   | { status: 'pending' }
   | { status: 'denied' }
   | { status: 'gone' }
+  | { status: 'no-keys' }
   | { status: 'approved'; pairing: Pairing }
 
 async function call(path: string, body: object) {
@@ -26,6 +27,7 @@ async function call(path: string, body: object) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(12000),
   })
   return { res, data: (await res.json().catch(() => ({}))) as Record<string, unknown> }
 }
@@ -46,6 +48,7 @@ export async function startConnect(label: string): Promise<ConnectRequest> {
 export async function pollConnect(r: ConnectRequest): Promise<PollResult> {
   const { res, data } = await call('poll', { id: r.id, secret: r.secret })
   if (res.status === 404) return { status: 'gone' }
+  if (res.status === 409 && data.error === 'no-keys') return { status: 'no-keys' }
   if (!res.ok) throw new Error('failed')
   if (data.status === 'denied') return { status: 'denied' }
   if (

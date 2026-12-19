@@ -1,12 +1,12 @@
 {
   "extName": {
-    "message": "Fixnote — save pages and links"
+    "message": "Fixnote Web Clipper"
   },
   "extDescription": {
-    "message": "Save the page you are reading to Fixnote in one click. It goes into the right folder by itself, encrypted with your key."
+    "message": "Save articles, quotes and links to Fixnote Pro. Preview your clip and encrypt it in the browser."
   },
   "actionTitle": {
-    "message": "Save this page to Fixnote (Alt+Shift+S)"
+    "message": "Clip to Fixnote"
   },
   "commandSave": {
     "message": "Save this page to Fixnote"
@@ -41,17 +41,14 @@
   "socialHow": {
     "message": "When you press the site's own Save or Bookmark, the post goes to Fixnote too. Only on the sites you turn on here."
   },
-  "forBrowser": {
-    "message": "for the browser"
-  },
   "startTitle": {
     "message": "Save pages to Fixnote"
   },
   "startBody": {
-    "message": "Connect the extension to your Fixnote account. It takes a few seconds."
+    "message": "Connect your Fixnote Pro account to save articles, quotes and links."
   },
   "feature1": {
-    "message": "One click or Alt+Shift+S saves the page you are reading."
+    "message": "Preview your clip or save directly with the keyboard shortcut."
   },
   "feature2": {
     "message": "Fixnote puts it into the right folder by itself."
@@ -63,7 +60,7 @@
     "message": "Connect to Fixnote"
   },
   "connectNote": {
-    "message": "Fixnote opens and asks you to confirm."
+    "message": "Compare the four characters in both windows before confirming."
   },
   "errorConnect": {
     "message": "Could not reach Fixnote. Check the connection and try again."
@@ -72,7 +69,10 @@
     "message": "Confirm in Fixnote"
   },
   "waitBody": {
-    "message": "Fixnote shows a request. Connect only if it shows this code:"
+    "message": "Open Fixnote below. Approve only if both codes match."
+  },
+  "loadingConnect": {
+    "message": "Getting a code…"
   },
   "waiting": {
     "message": "Waiting for Fixnote…"
@@ -105,21 +105,63 @@
     "message": "Connected to Fixnote"
   },
   "howButton": {
-    "message": "Save this page"
+    "message": "Preview your clip"
   },
   "howButtonWhere": {
     "message": "Fixnote button on the toolbar"
   },
   "howShortcut": {
-    "message": "The same from the keyboard"
+    "message": "Save immediately"
   },
   "howMenu": {
-    "message": "A link or selected text"
+    "message": "Link, image URL or quote"
   },
   "howMenuWhere": {
     "message": "Right-click menu"
   },
   "disconnect": {
     "message": "Disconnect"
+  },
+  "menuImage": {
+    "message": "Save image URL to Fixnote"
+  },
+  "modeLink": {
+    "message": "Link"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "editTitle": {
+    "message": "Edit title"
+  },
+  "trimmed": {
+    "message": "Shortened to fit the note"
+  },
+  "loading": {
+    "message": "Reading page…"
+  },
+  "save": {
+    "message": "Save to Fixnote"
+  },
+  "saving": {
+    "message": "Sending…"
+  },
+  "queued": {
+    "message": "Sent to Fixnote"
+  },
+  "openApp": {
+    "message": "Open Fixnote"
+  },
+  "noKeys": {
+    "message": "Open and unlock Fixnote, then try again."
+  },
+  "offline": {
+    "message": "Connection lost. Retrying…"
+  },
+  "disconnectFailed": {
+    "message": "Could not disconnect. Check your connection and try again."
+  },
+  "modeNote": {
+    "message": "Note"
   }
 }

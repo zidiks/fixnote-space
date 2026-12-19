@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fixnote</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="wordmark" role="img" aria-label="Fixnote"></span>
+    <button id="options" type="button" aria-label="Settings">
+      <!-- icon:Settings -->
+    </button>
+  </header>
+  <form hidden>
+    <fieldset>
+      <label id="note"><input type="radio" name="mode" value="note" checked>
+        <!-- icon:SquarePen -->
+        <span data-msg="modeNote">Note</span>
+      </label>
+      <label id="link"><input type="radio" name="mode" value="link">
+        <!-- icon:Link2 -->
+        <span data-msg="modeLink">Link</span>
+      </label>
+    </fieldset>
+    <article>
+      <div id="source" dir="ltr"></div>
+      <textarea id="title" rows="2" maxlength="200" dir="auto" required></textarea>
+      <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scrolling in the full clip preview -->
+      <div id="excerpt" tabindex="0" dir="auto"></div>
+      <small id="trimmed" hidden data-msg="trimmed"></small>
+    </article>
+    <button type="submit" id="save" class="primary" data-msg="save"></button>
+  </form>
+  <div id="status" role="status" aria-live="polite" data-msg="loading"></div>
+  <button type="button" id="connect" class="primary" hidden data-msg="connectButton"></button>
+  <button type="button" id="open" class="primary" hidden data-msg="openApp"></button>
+  <script src="popup.js"></script>
+</body>
+</html>

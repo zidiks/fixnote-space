@@ -1,7 +1,7 @@
 import { ApiError, type LinkPayload, type Pairing, refreshKey, saveLink, unpair } from './api'
 import { SITES_URL } from './config'
-import { type PageCapture, readPage } from './extract'
-import { isAllowedSender, isExtensionMessage, type Message, msg } from './messages'
+import { capture, clipPage, webUrl } from './extract'
+import { type Answer, isAllowedSender, isExtensionMessage, type Message, msg } from './messages'
 import { DEFAULT_SITES, parseSites } from './sites'
 
 /**
@@ -22,10 +22,14 @@ async function pairing(): Promise<Pairing | null> {
 }
 
 async function badge(text: string, color: string, title?: string) {
-  await chrome.action.setBadgeBackgroundColor({ color })
-  await chrome.action.setBadgeText({ text })
-  if (title) await chrome.action.setTitle({ title })
-  if (text === '✓') setTimeout(() => void chrome.action.setBadgeText({ text: '' }), 2500)
+  try {
+    await chrome.action?.setBadgeBackgroundColor?.({ color })
+    await chrome.action?.setBadgeText?.({ text })
+    if (title) await chrome.action?.setTitle?.({ title })
+    if (text === '✓') setTimeout(() => void chrome.action?.setBadgeText?.({ text: '' }), 2500)
+  } catch {
+    // Badges are optional on mobile browsers.
+  }
 }
 
 /** Why saving failed, in the browser's language. */
@@ -38,51 +42,39 @@ function failure(err: unknown): string {
   return msg('errorFailed')
 }
 
-async function send(link: LinkPayload): Promise<void> {
+async function send(link: LinkPayload, interactive = true): Promise<Answer> {
+  if (!webUrl(link.url)) {
+    await badge('!', '#dc2626', msg('errorPage'))
+    return { ok: false, error: msg('errorPage') }
+  }
   const p = await pairing()
   if (!p) {
-    await chrome.runtime.openOptionsPage()
-    return
+    if (interactive) await chrome.runtime.openOptionsPage()
+    return { ok: false, error: msg('errorNotPaired'), pairing: null }
   }
   try {
     await saveLink(p, link)
     await badge('✓', '#16a34a', msg('actionTitle'))
+    return { ok: true }
   } catch (err) {
-    if (err instanceof ApiError && err.code === 'not-paired')
+    const disconnected = err instanceof ApiError && err.code === 'not-paired'
+    if (disconnected && (await pairing())?.token === p.token)
       await chrome.storage.local.remove(PAIRING)
-    await badge('!', '#dc2626', failure(err))
+    const error = failure(err)
+    await badge('!', '#dc2626', error)
+    return { ok: false, error, ...(disconnected ? { pairing: null } : {}) }
   }
 }
 
-/** The page in this tab, read in the tab; a browser page that cannot be read gives just the address. */
-async function capture(tab: chrome.tabs.Tab): Promise<PageCapture | null> {
-  if (!tab.id || !tab.url || !/^https?:/.test(tab.url)) return null
-  try {
-    const [res] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: readPage,
-    })
-    return res?.result ?? null
-  } catch {
-    return {
-      url: tab.url,
-      title: tab.title ?? '',
-      description: '',
-      site: '',
-      text: '',
-      selection: '',
-    }
-  }
-}
-
-async function savePage(tab: chrome.tabs.Tab | undefined, selection?: string) {
-  if (!tab) return
+async function savePage(tab?: chrome.tabs.Tab, mode?: 'page' | 'selection', selection?: string) {
   const page = await capture(tab)
-  if (!page) {
+  if (page && mode === 'selection' && selection?.trim()) page.selection = selection.trim()
+  if (!page || (mode === 'selection' && !page.selection)) {
     await badge('!', '#dc2626', msg('errorPage'))
     return
   }
-  await send({ ...page, ...(selection ? { selection } : {}) })
+  if (mode === 'page') page.selection = ''
+  await send(clipPage(page))
 }
 
 async function activeTab() {
@@ -105,40 +97,51 @@ async function refreshSites() {
 
 chrome.runtime.onInstalled.addListener(() => {
   void (async () => {
-    await chrome.contextMenus.removeAll()
-    chrome.contextMenus.create({ id: 'page', title: msg('menuPage'), contexts: ['page'] })
-    chrome.contextMenus.create({ id: 'link', title: msg('menuLink'), contexts: ['link'] })
-    chrome.contextMenus.create({
-      id: 'selection',
-      title: msg('menuSelection'),
-      contexts: ['selection'],
-    })
+    if (!(await pairing())) await chrome.runtime.openOptionsPage().catch(() => undefined)
+    if (chrome.contextMenus) {
+      await chrome.contextMenus.removeAll()
+      chrome.contextMenus.create({ id: 'image', title: msg('menuImage'), contexts: ['image'] })
+      chrome.contextMenus.create({ id: 'page', title: msg('menuPage'), contexts: ['page'] })
+      chrome.contextMenus.create({ id: 'link', title: msg('menuLink'), contexts: ['link'] })
+      chrome.contextMenus.create({
+        id: 'selection',
+        title: msg('menuSelection'),
+        contexts: ['selection'],
+      })
+    }
     const { [SITES]: sites } = await chrome.storage.local.get(SITES)
     if (!sites) await chrome.storage.local.set({ [SITES]: DEFAULT_SITES })
     await refreshSites()
-    if (!(await pairing())) await chrome.runtime.openOptionsPage()
   })()
 })
 
-chrome.action.onClicked.addListener((tab) => void savePage(tab))
+// Fallback for hosts that dispatch an action click without displaying the popup.
+chrome.action?.onClicked?.addListener((tab) => void savePage(tab))
 
-chrome.commands.onCommand.addListener((command, tab) => {
+chrome.commands?.onCommand.addListener((command, tab) => {
   if (command !== 'save-page') return
   void (async () => savePage(tab ?? (await activeTab())))()
 })
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === 'link' && info.linkUrl) void send({ url: info.linkUrl })
-  else if (info.menuItemId === 'selection') void savePage(tab, info.selectionText)
-  else void savePage(tab)
+chrome.contextMenus?.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === 'link' || info.menuItemId === 'image') {
+    const url = info.menuItemId === 'image' ? info.srcUrl : info.linkUrl
+    void send({ url: url ?? '', clip: 'link' })
+  } else if (info.menuItemId === 'selection') void savePage(tab, 'selection', info.selectionText)
+  else if (info.menuItemId === 'page') void savePage(tab, 'page')
 })
 
-async function answer(message: Message): Promise<unknown> {
+async function answer(message: Message): Promise<Answer> {
   switch (message.type) {
-    case 'social-save':
+    case 'save':
+      return send(message.link, false)
+    case 'social-save': {
+      const { social } = await chrome.storage.sync.get('social')
+      if (!social || (social as Record<string, unknown>)[message.source] !== true)
+        return { ok: false }
       void refreshSites()
-      await send({ ...message.post, source: message.source })
-      return { ok: true }
+      return send({ ...message.post, clip: 'note', source: message.source }, false)
+    }
     case 'unpair': {
       const p = await pairing()
       if (p) await unpair(p)
@@ -150,15 +153,17 @@ async function answer(message: Message): Promise<unknown> {
       if (p) {
         try {
           p = await refreshKey(p)
-          await chrome.storage.local.set({ [PAIRING]: p })
+          if ((await pairing())?.token === p.token) await chrome.storage.local.set({ [PAIRING]: p })
+          else p = await pairing()
         } catch (err) {
           if (err instanceof ApiError && err.code === 'not-paired') {
-            await chrome.storage.local.remove(PAIRING)
+            if (p && (await pairing())?.token === p.token)
+              await chrome.storage.local.remove(PAIRING)
             p = null
           }
         }
       }
-      return { ok: true, pairing: p }
+      return { ok: true, pairing: p ? { label: p.label, pro: p.pro } : null }
     }
   }
 }
@@ -169,6 +174,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: false, error: 'forbidden' })
     return false
   }
-  void answer(message).then(sendResponse)
+  void answer(message).then(sendResponse, () =>
+    sendResponse({ ok: false, error: msg('errorFailed') }),
+  )
   return true
 })
