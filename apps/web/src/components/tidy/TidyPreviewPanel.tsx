@@ -82,7 +82,7 @@ export function TidyPreviewPanel({
   const isBusy = busy !== null
 
   return (
-    <aside className="flex h-full w-[340px] max-w-full shrink-0 flex-col border-l bg-card">
+    <aside className="mt-1 mr-3 mb-3 ml-1.5 flex min-h-0 w-[340px] max-w-full shrink-0 flex-col overflow-hidden rounded-lg border bg-card max-lg:shadow-float max-sm:m-0 max-sm:w-full max-sm:rounded-none max-sm:border-0">
       {/* Header */}
       <div className="flex h-[52px] shrink-0 items-center justify-between border-b px-4">
         <h2 className="text-sm font-semibold">{t('tidy.previewTitle')}</h2>

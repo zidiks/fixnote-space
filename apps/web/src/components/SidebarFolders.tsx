@@ -39,6 +39,8 @@ const FOLDER_ROW_PX = 38
 
 /** Whether the folder can be deleted (or left) from here. */
 const deletable = (f: Folder) => !(f.access === 'view' && !f.shared)
+/** Only the owner can rename the root shared folder; editors/admins can rename subfolders inside it. */
+const renameable = (f: Folder) => f.access !== 'view' && !(f.shared && f.shared !== 'owner')
 
 type FolderRow =
   | { key: string; kind: 'folder'; folder: Folder; depth: number }
@@ -183,7 +185,7 @@ export function SidebarFolders() {
         }
 
   const dropNotes = async (ids: string[], folder: Folder) => {
-    const { moved, error } = await moveNotes(repo, ids, folder.id)
+    const { moved, error } = await moveNotes(repo, ids, folder.id, folders)
     if (error) toast.error(errorMessage(error))
     if (!moved.length) return
     await invalidate()
@@ -289,7 +291,7 @@ export function SidebarFolders() {
             <button
               type="button"
               onClick={() => navigate({ kind: 'folder', id: f.id })}
-              onDoubleClick={() => f.access !== 'view' && setRenaming(f.id)}
+              onDoubleClick={() => renameable(f) && setRenaming(f.id)}
               className="flex min-w-0 flex-1 items-center gap-2.5 py-1 text-left pointer-coarse:py-2"
             >
               <FolderIcon
@@ -352,10 +354,12 @@ export function SidebarFolders() {
                         <FolderPlus />
                         {t('sidebar.newSubfolder')}
                       </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={startEdit(() => setRenaming(f.id))}>
-                        <Pencil />
-                        {t('common.rename')}
-                      </DropdownMenuItem>
+                      {renameable(f) ? (
+                        <DropdownMenuItem onSelect={startEdit(() => setRenaming(f.id))}>
+                          <Pencil />
+                          {t('common.rename')}
+                        </DropdownMenuItem>
+                      ) : null}
                     </>
                   )}
                   {/* A subfolder of a shared folder goes with it, not on its own. */}
@@ -391,10 +395,12 @@ export function SidebarFolders() {
                   <FolderPlus />
                   {t('sidebar.newSubfolder')}
                 </ContextMenuItem>
-                <ContextMenuItem onSelect={startEdit(() => setRenaming(f.id))}>
-                  <Pencil />
-                  {t('common.rename')}
-                </ContextMenuItem>
+                {renameable(f) ? (
+                  <ContextMenuItem onSelect={startEdit(() => setRenaming(f.id))}>
+                    <Pencil />
+                    {t('common.rename')}
+                  </ContextMenuItem>
+                ) : null}
               </>
             )}
             {/* A subfolder of a shared folder goes with it, not on its own. */}

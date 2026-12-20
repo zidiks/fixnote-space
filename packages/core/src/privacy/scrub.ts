@@ -39,6 +39,10 @@ export async function scrubProtectedCopies(
       noteId,
     ])
     await tx.execute(
+      'UPDATE note_revisions SET content = replace(content, ?, ?), title = replace(title, ?, ?) WHERE note_id = ?',
+      [value, change.reference, value, replacement, noteId],
+    )
+    await tx.execute(
       'DELETE FROM ai_actions WHERE instr(changes, ?) OR instr(summary, ?) OR instr(memory, ?)',
       [json, value, json],
     )

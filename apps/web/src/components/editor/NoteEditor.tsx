@@ -55,7 +55,16 @@ import {
   TextSelect,
   Trash2,
 } from 'lucide-react'
-import { type Ref, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import {
+  type Ref,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { toast } from 'sonner'
 import * as Y from 'yjs'
 import { useUi } from '../../app/store'
@@ -88,10 +97,18 @@ import {
 import { writeSkillMeta } from '../../lib/shared/projector'
 import { type AiEditHandle, AiEditLayer, useAiEdit } from './AiEdit'
 
+export interface EditorHandoff {
+  markdown: string
+  from: number
+  to: number
+  focused: boolean
+}
+
 export interface NoteEditorHandle {
   openAi: AiEditHandle['open']
   openFind(withReplace?: boolean): void
   toggleComments(): void
+  closeComments(): void
   /** Opens the native file picker to attach any file (PDF, Word, Excel, image, etc.). */
   attachFiles(): void
   /** Dictated text: at the cursor while typing, otherwise as a new paragraph at the end. */
@@ -521,10 +538,12 @@ export function NoteEditor({
   onSave,
   onStateChange,
   onCommentCount,
+  onCommentsOpenChange,
   onLeave,
   onRepeat,
   onProtected,
   live,
+  handoffRef,
   findPortal,
   scrollContainer,
   ref,
@@ -535,6 +554,8 @@ export function NoteEditor({
    * `note.content`. Fixed for the editor's lifetime (NoteView remounts it to switch).
    */
   live?: LiveEditing
+  /** Seamless solo → live handoff: carries unsaved text, selection and focus across the swap. */
+  handoffRef?: RefObject<EditorHandoff | null>
   /** Optional non-scrolling NoteView container for floating overlays (Find bar, Outline rail). */
   findPortal?: HTMLElement | null
   /** Optional scrollable NoteView body element for heading outline scroll-spy & jump. */
@@ -544,10 +565,16 @@ export function NoteEditor({
   /** Lets the note header open the AI popover for the whole note. */
   ref?: Ref<NoteEditorHandle>
   /** Persists `markdown`, an edit that started from `base`; resolves with what was stored. */
-  onSave: (markdown: string, base: string, protect?: ProtectionChange) => Promise<Note>
+  onSave: (
+    markdown: string,
+    base: string,
+    protect?: ProtectionChange,
+    yState?: Uint8Array,
+  ) => Promise<Note>
   onProtected: () => void
   onStateChange?: (state: SaveState) => void
   onCommentCount?: (openCount: number) => void
+  onCommentsOpenChange?: (open: boolean) => void
   /** Called on unmount with the final Markdown. */
   onLeave?: (markdown: string) => void
 }) {
@@ -576,6 +603,7 @@ export function NoteEditor({
   const hoverCommentRef = useRef<(threadId: string | null) => void>(() => undefined)
   const startCommentRef = useRef<() => void>(() => undefined)
   const toggleCommentsRef = useRef<() => void>(() => undefined)
+  const closeCommentsRef = useRef<() => void>(() => undefined)
   const startLinkRef = useRef<() => void>(() => undefined)
   const [selectionLink, setSelectionLink] = useState<SelectionLinkTarget | null>(null)
   const platform = usePlatform()
@@ -662,6 +690,10 @@ export function NoteEditor({
     const manager = editorRef.current?.markdown
     if (doc === null || !manager) return
     const markdown = manager.serialize(doc.toJSON())
+    const liveDoc = liveRef.current?.session.doc
+    // Capture the Yjs state at the exact same instant as `markdown` so queued saves never pair
+    // stale Markdown with newer keystrokes (or read a destroyed doc during unmount).
+    const yState = liveDoc && !liveDoc.isDestroyed ? Y.encodeStateAsUpdate(liveDoc) : undefined
     if (latest.current === doc) latest.current = markdown
     pending.current = null
     saving.current++
@@ -671,7 +703,7 @@ export function NoteEditor({
       .then(async () => {
         if (markdown === base.current) return
         callbacks.current.onStateChange?.('saving')
-        const saved = await callbacks.current.onSave(markdown, base.current)
+        const saved = await callbacks.current.onSave(markdown, base.current, undefined, yState)
         base.current = saved.content
         if (
           !liveRef.current &&
@@ -805,7 +837,7 @@ export function NoteEditor({
           plainUrls.current.add(url)
       })
     },
-    autofocus: note.content.trim() ? false : 'end',
+    autofocus: handoffRef?.current ? false : note.content.trim() ? false : 'end',
     editorProps: {
       transformCopied: (slice) =>
         new Slice(redactClipboard(slice.content), slice.openStart, slice.openEnd),
@@ -1072,6 +1104,12 @@ export function NoteEditor({
   hoverCommentRef.current = comments.handleHoverThread
   startCommentRef.current = comments.startDraft
   toggleCommentsRef.current = comments.toggleOverview
+  closeCommentsRef.current = comments.closeOverview
+  const onCommentsOpenChangeRef = useRef(onCommentsOpenChange)
+  onCommentsOpenChangeRef.current = onCommentsOpenChange
+  useEffect(() => {
+    onCommentsOpenChangeRef.current?.(comments.overviewOpen)
+  }, [comments.overviewOpen])
 
   const startLink = useCallback(() => {
     const e = editorRef.current
@@ -1145,6 +1183,7 @@ export function NoteEditor({
       openAi: (target, action) => openAi.current(target, action),
       openFind: (withReplace) => openFind(withReplace),
       toggleComments: () => toggleCommentsRef.current(),
+      closeComments: () => closeCommentsRef.current(),
       attachFiles: () => anyFileInput.current?.click(),
       replaceBody: (markdown, skillMeta) => {
         const e = editorRef.current
@@ -1368,6 +1407,62 @@ export function NoteEditor({
       }, 0)
     }
   }, [note.id])
+
+  // Seamless solo → live handoff when a newly created note in a shared folder becomes shared
+  // while the user is actively typing: capture unsaved text, caret position and focus right
+  // before the solo instance unmounts, and restore them into the live Yjs editor in the same frame.
+  useLayoutEffect(() => {
+    if (!handoffRef) return
+    if (!live) {
+      return () => {
+        if (!noteRef.current.sharedId) return
+        const e = editorRef.current
+        if (!e || e.isDestroyed) return
+        const { from, to } = e.state.selection
+        handoffRef.current = {
+          markdown: e.getMarkdown(),
+          from,
+          to,
+          focused: e.isFocused,
+        }
+        // Live instance will persist any unsaved tail directly into Yjs; skip stale solo flush.
+        clearTimeout(timer.current)
+        pending.current = null
+      }
+    }
+    const h = handoffRef.current
+    if (!h || !editor || editor.isDestroyed) return
+    handoffRef.current = null
+    const norm = (s: string) => s.replace(/\r\n?/g, '\n').trimEnd()
+    const currentMd = editor.getMarkdown()
+    if (norm(currentMd) !== norm(h.markdown)) {
+      const parsed = editor.markdown?.parse(h.markdown)
+      if (parsed) {
+        const next = editor.schema.nodeFromJSON(parsed)
+        aiApplying.current = true
+        try {
+          live.session.doc.transact(() => {
+            updateYFragment(live.session.doc, live.session.doc.getXmlFragment(LIVE_FIELD), next, {
+              mapping: new Map(),
+              isOMark: new Map(),
+            })
+          }, 'handoff')
+        } finally {
+          aiApplying.current = false
+        }
+        base.current = h.markdown
+        latest.current = h.markdown
+        const yState = Y.encodeStateAsUpdate(live.session.doc)
+        void live.persist(h.markdown, { taken: true, immediate: true, state: yState })
+      }
+    }
+    const max = editor.state.doc.content.size
+    editor.commands.setTextSelection({
+      from: Math.min(h.from, max),
+      to: Math.min(h.to, max),
+    })
+    if (h.focused) editor.view.focus()
+  }, [editor, handoffRef, live])
 
   useEffect(() => {
     const onHide = () => void flush()

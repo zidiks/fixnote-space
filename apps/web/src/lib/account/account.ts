@@ -131,11 +131,20 @@ let privacyRevision = '0'
 let shared: SharedNotes | null = null
 let stopWatching: (() => void) | null = null
 let debounce: ReturnType<typeof setTimeout> | undefined
+let debounceAt = 0
+let firstRequestAt = 0
+let laterTimer: ReturnType<typeof setTimeout> | undefined
+let syncRunning = false
+let syncQueued = false
 
 const OWNER = 'account.owner'
 const OWNER_EMAIL = 'account.email'
 const LOCAL_ONLY_KV = 'mode.localOnly'
-const SYNC_DELAY = 1200
+/** Fast sync for Realtime pulses and structural mutations (folder CRUD, note moves/creation). */
+export const FAST_SYNC_DELAY = 200
+const SYNC_DELAY = 800
+/** Maximum wait while continuous edits keep calling `requestSync`, so syncing is never starved. */
+const MAX_SYNC_WAIT = 3500
 /**
  * Changes from other devices arrive by themselves (Realtime), so a sync of its own is only a
  * safety net, and rarer still while the app is out of sight (tray, another tab); it catches up
@@ -242,6 +251,11 @@ async function checkSession() {
   stopWatching?.()
   stopWatching = null
   clearTimeout(debounce)
+  debounce = undefined
+  debounceAt = 0
+  firstRequestAt = 0
+  clearTimeout(laterTimer)
+  laterTimer = undefined
   engine = null
   shared = null
   keys = null
@@ -362,10 +376,10 @@ function startWatching() {
   const unsubscribe = session
     ? backend().subscribe(
         session.userId,
-        () => requestSync(),
+        () => requestSync(FAST_SYNC_DELAY),
         (on) => {
           // Back after a break: what was missed meanwhile.
-          if (on && !live) requestSync()
+          if (on && !live) requestSync(FAST_SYNC_DELAY)
           live = on
           schedule()
         },
@@ -585,6 +599,11 @@ export async function signOut() {
   stopWatching?.()
   stopWatching = null
   clearTimeout(debounce)
+  debounce = undefined
+  debounceAt = 0
+  firstRequestAt = 0
+  clearTimeout(laterTimer)
+  laterTimer = undefined
   engine = null
   shared = null
   keys = null
@@ -630,6 +649,11 @@ export function onLocalOnlyChanged(on: boolean) {
     stopWatching?.()
     stopWatching = null
     clearTimeout(debounce)
+    debounce = undefined
+    debounceAt = 0
+    firstRequestAt = 0
+    clearTimeout(laterTimer)
+    laterTimer = undefined
     useCommentAlerts.getState().clear()
     setSync({ status: 'idle', error: null })
     return
@@ -642,12 +666,38 @@ export function onLocalOnlyChanged(on: boolean) {
   }
 }
 
-/** Local data changed: sync soon, batching bursts of edits. */
-/** Syncs soon: changes made within `delay` of each other go in one sync. */
+/**
+ * Syncs soon, batching bursts of edits. Earliest deadline wins so a slower background delay
+ * (e.g. shared note typing pause) never pushes back an urgent Realtime pulse or folder/move sync,
+ * and continuous edits flush within `MAX_SYNC_WAIT`.
+ */
 export function requestSync(delay = SYNC_DELAY) {
   if (!engine || isLocalOnlyMode()) return
+  const now = Date.now()
+  if (!firstRequestAt) firstRequestAt = now
+  const maxDeadline = firstRequestAt + MAX_SYNC_WAIT
+  const target = Math.min(now + delay, maxDeadline)
+  // Never push an already-scheduled earlier sync further out.
+  if (debounce !== undefined && debounceAt <= target) return
   clearTimeout(debounce)
-  debounce = setTimeout(() => void runSync(), delay)
+  debounceAt = target
+  const wait = Math.max(0, target - now)
+  debounce = setTimeout(() => {
+    debounce = undefined
+    debounceAt = 0
+    firstRequestAt = 0
+    void runSync()
+  }, wait)
+}
+
+/** Schedules a deferred follow-up sync (e.g. after undo grace period) without delaying active syncs. */
+export function scheduleLaterSync(delay: number) {
+  if (!engine || isLocalOnlyMode()) return
+  clearTimeout(laterTimer)
+  laterTimer = setTimeout(() => {
+    laterTimer = undefined
+    requestSync(FAST_SYNC_DELAY)
+  }, delay)
 }
 
 const PLAN_EVERY = 5 * 60_000
@@ -740,6 +790,22 @@ export function paymentReturned(result: 'success' | 'cancel') {
 export async function runSync() {
   const e = engine
   if (!e) return
+  if (syncRunning) {
+    syncQueued = true
+    return
+  }
+  syncRunning = true
+  try {
+    do {
+      syncQueued = false
+      await runSyncOnce(e)
+    } while (syncQueued && engine === e && !isLocalOnlyMode())
+  } finally {
+    syncRunning = false
+  }
+}
+
+async function runSyncOnce(e: SyncEngine) {
   lastSyncAt = Date.now()
   // "Only on this device": nothing is sent or fetched, the account just stays signed in.
   if (isLocalOnlyMode()) {
@@ -767,9 +833,22 @@ export async function runSync() {
           sharedReport.roles.length ||
           sharedReport.folders ||
           sharedReport.pulled ||
+          sharedReport.linked ||
           invitesChanged,
       )
     }
+    const coreChanged = Boolean(
+      report.pulled ||
+        report.merged ||
+        report.conflictCopies ||
+        report.dailiesMerged ||
+        sharedChanged,
+    )
+    // Refresh UI immediately once local SQLite has the synced notes/folders, without waiting for
+    // slower background calls (pairing, comment events, capture inbox, attachment uploads).
+    if (coreChanged) need().onRemoteChange()
+    if (report.conflictCopies) need().onConflicts?.(report.conflictCopies)
+    if (sharedReport?.hasPending) requestSync(FAST_SYNC_DELAY)
     const [privacy] = await need().db.query<{ value: string }>(
       "SELECT value FROM kv WHERE key = 'privacy.revision'",
     )
@@ -798,7 +877,7 @@ export async function runSync() {
       if (captured.imported) {
         d.onCaptured(captured.imported)
         d.onRemoteChange()
-        requestSync()
+        requestSync(FAST_SYNC_DELAY)
       }
       if (push) await d.attachments.uploadPending(sync.keys, sync.remote)
       // Files of shared notes go up under the note for every member, on any plan of one's own.
@@ -811,15 +890,6 @@ export async function runSync() {
       error: null,
       pending: (await e.pendingCount()) + (await need().attachments.pendingCount()),
     })
-    if (
-      report.pulled ||
-      report.merged ||
-      report.conflictCopies ||
-      report.dailiesMerged ||
-      sharedChanged
-    )
-      need().onRemoteChange()
-    if (report.conflictCopies) need().onConflicts?.(report.conflictCopies)
   } catch (err) {
     if (isProRequired(err)) {
       // Pro ended since the plan was last read: from now on this device only downloads.

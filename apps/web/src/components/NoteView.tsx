@@ -1,4 +1,5 @@
 import {
+  type Folder as FolderType,
   folderTree,
   formatSkillMarkdown,
   type Note,
@@ -70,11 +71,45 @@ import { registerVoiceSink, toggleVoice, useVoice } from '../lib/voice/voice'
 import { ConflictBanner } from './ConflictBanner'
 import { DailyBar } from './DailyBar'
 import { combo } from './editor/combo'
-import { NoteEditor, type NoteEditorHandle, type SaveState } from './editor/NoteEditor'
+import {
+  type EditorHandoff,
+  NoteEditor,
+  type NoteEditorHandle,
+  type SaveState,
+} from './editor/NoteEditor'
 import { LiveBar, useSharedLive } from './LiveBar'
 import { NewFolderDialog } from './NewFolderDialog'
+import { NoteHistoryPanel } from './NoteHistoryPanel'
 import { ShareDialog } from './ShareDialog'
 import { FolderProjectDialog, SkillHeader } from './SkillDialogs'
+
+/** Finds the root shared folder containing `folderId` (itself or an ancestor), or null. */
+function sharedRootOf(folders: readonly FolderType[], folderId: string | null): FolderType | null {
+  if (!folderId) return null
+  const byId = new Map(folders.map((f) => [f.id, f]))
+  const seen = new Set<string>()
+  for (let at = byId.get(folderId); at && !seen.has(at.id); at = byId.get(at.parentId ?? '')) {
+    seen.add(at.id)
+    if (at.shared) return at
+  }
+  return null
+}
+
+/** True when `folderId` equals `rootId` or is a descendant of `rootId`. */
+function isInsideFolder(
+  folders: readonly FolderType[],
+  folderId: string | null,
+  rootId: string,
+): boolean {
+  if (!folderId) return false
+  const byId = new Map(folders.map((f) => [f.id, f]))
+  const seen = new Set<string>()
+  for (let at = byId.get(folderId); at && !seen.has(at.id); at = byId.get(at.parentId ?? '')) {
+    seen.add(at.id)
+    if (at.id === rootId) return true
+  }
+  return false
+}
 
 export function NoteView({ id }: { id: string }) {
   const { t, i18n } = useTranslation()
@@ -95,11 +130,14 @@ export function NoteView({ id }: { id: string }) {
   const setPinned = useSetPinned()
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [commentCount, setCommentCount] = useState(0)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [privacyRevision, setPrivacyRevision] = useState(0)
   const [bodyScrolled, setBodyScrolled] = useState(false)
   const [findPortal, setFindPortal] = useState<HTMLDivElement | null>(null)
   const [scrollContainer, setScrollContainer] = useState<HTMLDivElement | null>(null)
   const editor = useRef<NoteEditorHandle>(null)
+  const handoffRef = useRef<EditorHandoff | null>(null)
+  const hadSoloEditor = useRef(false)
   const voice = useVoice((s) => s.status)
   const aiRequest = useUi((s) => s.aiRequest)
   const [sharing, setSharing] = useState(false)
@@ -145,6 +183,13 @@ export function NoteView({ id }: { id: string }) {
   }
   const n = note.data
   const folder = folders.find((f) => f.id === n.folderId)
+  if (!n.sharedId) hadSoloEditor.current = true
+  // Non-owner editors/admins of a shared folder can reorganize notes inside that shared folder,
+  // but cannot move a shared folder's note out of it (the server keeps it in the folder).
+  const lockedSharedRoot =
+    n.sharedId && folder?.access && folder.access !== 'owner'
+      ? sharedRootOf(folders, n.folderId)
+      : null
 
   // Shared notes: leaving or unsharing is handled there too.
   const onDelete = async () => {
@@ -189,8 +234,21 @@ export function NoteView({ id }: { id: string }) {
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Tooltip>
               <TooltipTrigger asChild>
-                <span
-                  className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground/90 tabular-nums select-none"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryOpen((open) => {
+                      const next = !open
+                      if (next) editor.current?.closeComments()
+                      return next
+                    })
+                  }}
+                  aria-label={t('note.historyTitle')}
+                  aria-pressed={historyOpen}
+                  className={cn(
+                    'inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground/90 tabular-nums select-none transition-colors hover:bg-accent hover:text-foreground pointer-coarse:h-9',
+                    historyOpen && 'bg-accent text-foreground',
+                  )}
                   aria-live="polite"
                 >
                   {saveState === 'saving' ? (
@@ -203,12 +261,12 @@ export function NoteView({ id }: { id: string }) {
                       ? t('note.saving')
                       : formatRelativeCompact(n.updatedAt, i18n.resolvedLanguage)}
                   </span>
-                </span>
+                </button>
               </TooltipTrigger>
               <TooltipContent>
                 {saveState === 'saving'
                   ? t('note.saving')
-                  : t('note.edited', { time: formatRelative(n.updatedAt, i18n.resolvedLanguage) })}
+                  : `${t('note.edited', { time: formatRelative(n.updatedAt, i18n.resolvedLanguage) })} · ${t('note.historyHint')}`}
               </TooltipContent>
             </Tooltip>
 
@@ -359,21 +417,30 @@ export function NoteView({ id }: { id: string }) {
                 </Tooltip>
                 <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
                   <DropdownMenuLabel>{t('note.moveTo')}</DropdownMenuLabel>
-                  <DropdownMenuItem
-                    // After the menu has closed, so the dialog gets focus.
-                    onSelect={() => setTimeout(() => setNewFolder(true), 0)}
-                  >
-                    <FolderPlus />
-                    {t('menu.moveToNewFolder')}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => move.mutate({ id: n.id, folderId: null })}>
-                    <Inbox />
-                    <span className="flex-1">{t('common.noFolder')}</span>
-                    <Check className={cn(n.folderId !== null && 'invisible')} />
-                  </DropdownMenuItem>
+                  {lockedSharedRoot ? null : (
+                    <>
+                      <DropdownMenuItem
+                        // After the menu has closed, so the dialog gets focus.
+                        onSelect={() => setTimeout(() => setNewFolder(true), 0)}
+                      >
+                        <FolderPlus />
+                        {t('menu.moveToNewFolder')}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onSelect={() => move.mutate({ id: n.id, folderId: null })}>
+                        <Inbox />
+                        <span className="flex-1">{t('common.noFolder')}</span>
+                        <Check className={cn(n.folderId !== null && 'invisible')} />
+                      </DropdownMenuItem>
+                    </>
+                  )}
                   {folderTree(
-                    folders.filter((f) => f.access !== 'view' && (!n.skill || f.access !== 'edit')),
+                    folders.filter(
+                      (f) =>
+                        f.access !== 'view' &&
+                        (!n.skill || f.access !== 'edit') &&
+                        (!lockedSharedRoot || isInsideFolder(folders, f.id, lockedSharedRoot.id)),
+                    ),
                   ).map(({ folder: f, depth }) => (
                     <DropdownMenuItem
                       key={f.id}
@@ -507,145 +574,189 @@ export function NoteView({ id }: { id: string }) {
                 )}
 
                 <div className="mt-6">
-                  {n.sharedId && !shared.live && !shared.failed ? (
-                    <p className="text-sm text-muted-foreground">{t('people.connecting')}</p>
-                  ) : (
-                    (() => {
-                      // For all skills (both local and shared Yjs), edit only the clean instruction body
-                      // in Tiptap so YAML `---` frontmatter is never mangled into `<hr>` / `<h2>`.
-                      const cleanBody = parsedSkill
-                        ? stripMangledFrontmatter(parsedSkill.body)
-                        : null
-                      const editorNote = cleanBody !== null ? { ...n, content: cleanBody } : n
-                      return (
-                        <NoteEditor
-                          // Opening a shared note's live document builds the editor anew (its content source changes).
-                          key={`${n.id}:${shared.live ? 'live' : 'solo'}:${privacyRevision}`}
-                          ref={editor}
-                          note={editorNote}
-                          live={shared.live ?? undefined}
-                          findPortal={findPortal}
-                          scrollContainer={scrollContainer}
-                          onStateChange={setSaveState}
-                          onCommentCount={setCommentCount}
-                          onProtected={() => {
-                            if (!shared.live) setPrivacyRevision((revision) => revision + 1)
-                            else void invalidate()
-                          }}
-                          onRepeat={async (task, rule) => {
-                            // The days after this one that exist already follow the new rule too.
-                            const changed = await repo.applyRecurrence(
-                              n.dailyDate as string,
-                              task,
-                              rule,
-                            )
-                            for (const c of changed) qc.setQueryData(keys.note(c.id), c)
-                            if (changed.length) void invalidate()
-                          }}
-                          onSave={async (markdown, base, protect) => {
-                            // View only: what shows here are the others' edits; sync writes them to the note.
-                            if (n.readOnly) return n
-                            // Always read the latest stored skill metadata so Active/Draft or meta edits
-                            // made from SkillHeader are never overwritten by a pending editor debounce save.
-                            const latestNote = parsedSkill ? ((await repo.getNote(n.id)) ?? n) : n
-                            const latestMeta = parsedSkill
-                              ? (parseSkill(latestNote.content)?.meta ?? parsedSkill.meta)
-                              : null
-                            const fullMarkdown = latestMeta
-                              ? formatSkillMarkdown(
-                                  {
-                                    ...latestMeta,
-                                    scope: latestNote.folderId ? 'folder' : 'global',
-                                  },
-                                  stripMangledFrontmatter(markdown),
-                                )
-                              : markdown
-                            const fullBase = parsedSkill ? latestNote.content : base
-                            let saved: Note
-                            let conflictCopy = false
-                            try {
-                              if (shared.live) {
-                                // A shared note: its document goes to the others (the Markdown is this device's
-                                // copy), saved with it in one step.
-                                const liveDoc = shared.live.session.doc
-                                if (latestMeta) {
-                                  liveDoc.transact(() => {
-                                    writeSkillMeta(liveDoc, {
+                  {n.sharedId && !shared.live && !shared.failed && !hadSoloEditor.current
+                    ? null
+                    : (() => {
+                        // For all skills (both local and shared Yjs), edit only the clean instruction body
+                        // in Tiptap so YAML `---` frontmatter is never mangled into `<hr>` / `<h2>`.
+                        const cleanBody = parsedSkill
+                          ? stripMangledFrontmatter(parsedSkill.body)
+                          : null
+                        const editorNote = cleanBody !== null ? { ...n, content: cleanBody } : n
+                        return (
+                          <NoteEditor
+                            // Opening a shared note's live document builds the editor anew (its content source changes).
+                            key={`${n.id}:${shared.live ? 'live' : 'solo'}:${privacyRevision}`}
+                            ref={editor}
+                            note={editorNote}
+                            live={shared.live ?? undefined}
+                            handoffRef={handoffRef}
+                            findPortal={findPortal}
+                            scrollContainer={scrollContainer}
+                            onStateChange={setSaveState}
+                            onCommentCount={setCommentCount}
+                            onCommentsOpenChange={(open) => {
+                              if (open) setHistoryOpen(false)
+                            }}
+                            onProtected={() => {
+                              if (!shared.live) setPrivacyRevision((revision) => revision + 1)
+                              else void invalidate()
+                            }}
+                            onRepeat={async (task, rule) => {
+                              // The days after this one that exist already follow the new rule too.
+                              const changed = await repo.applyRecurrence(
+                                n.dailyDate as string,
+                                task,
+                                rule,
+                              )
+                              for (const c of changed) qc.setQueryData(keys.note(c.id), c)
+                              if (changed.length) void invalidate()
+                            }}
+                            onSave={async (markdown, base, protect, yState) => {
+                              // View only: what shows here are the others' edits; sync writes them to the note.
+                              if (n.readOnly) return n
+                              // Always read the latest stored skill metadata so Active/Draft or meta edits
+                              // made from SkillHeader are never overwritten by a pending editor debounce save.
+                              const latestNote = parsedSkill ? ((await repo.getNote(n.id)) ?? n) : n
+                              const latestMeta = parsedSkill
+                                ? (parseSkill(latestNote.content)?.meta ?? parsedSkill.meta)
+                                : null
+                              const fullMarkdown = latestMeta
+                                ? formatSkillMarkdown(
+                                    {
                                       ...latestMeta,
                                       scope: latestNote.folderId ? 'folder' : 'global',
-                                    })
-                                  }, 'skill')
-                                }
-                                await shared.live.persist(fullMarkdown, {
-                                  taken: Boolean(parsedSkill),
-                                })
-                                saved = (await repo.getNote(n.id)) ?? n
-                              } else
-                                saved = await repo.updateContent(n.id, fullMarkdown, {
-                                  base: fullBase,
-                                  ...(protect ? { protect } : {}),
-                                  onConflictCopy: () => {
-                                    conflictCopy = true
+                                    },
+                                    stripMangledFrontmatter(markdown),
+                                  )
+                                : markdown
+                              const fullBase = parsedSkill ? latestNote.content : base
+                              let saved: Note
+                              let conflictCopy = false
+                              try {
+                                if (shared.live) {
+                                  // A shared note: its document goes to the others (the Markdown is this device's
+                                  // copy), saved with it in one step.
+                                  const liveDoc = shared.live.session.doc
+                                  if (latestMeta) {
+                                    liveDoc.transact(() => {
+                                      writeSkillMeta(liveDoc, {
+                                        ...latestMeta,
+                                        scope: latestNote.folderId ? 'folder' : 'global',
+                                      })
+                                    }, 'skill')
+                                  }
+                                  await shared.live.persist(fullMarkdown, {
+                                    taken: Boolean(parsedSkill),
+                                    ...(latestMeta ? {} : { state: yState }),
+                                  })
+                                  saved = (await repo.getNote(n.id)) ?? n
+                                } else
+                                  saved = await repo.updateContent(n.id, fullMarkdown, {
+                                    base: fullBase,
+                                    ...(protect ? { protect } : {}),
+                                    onConflictCopy: () => {
+                                      conflictCopy = true
+                                    },
+                                  })
+                              } catch (err) {
+                                // Made view only while open (the last save of the editor being closed).
+                                if (err instanceof ReadOnlyError && !protect) return n
+                                throw err
+                              }
+                              // A newly created non-empty note inside a shared folder: sync fast so
+                              // teammates see it right away and it joins the live room seamlessly.
+                              const joiningSharedFolder = Boolean(
+                                !saved.sharedId &&
+                                  folder?.access &&
+                                  folder.access !== 'view' &&
+                                  fullMarkdown.trim(),
+                              )
+                              savedNote(n, saved, { fastSync: joiningSharedFolder })
+                              if (conflictCopy) void invalidate()
+                              if (parsedSkill && saved.folderId) {
+                                void syncLinkedProjectsForFolder(driver, saved.folderId)
+                              }
+                              return parsedSkill
+                                ? {
+                                    ...saved,
+                                    content: stripMangledFrontmatter(
+                                      parseSkill(saved.content)?.body ?? markdown,
+                                    ),
+                                  }
+                                : saved
+                            }}
+                            onLeave={(markdown) => {
+                              // A shared note or skill belongs to its people: never thrown away or tidied from here.
+                              if (n.sharedId || n.skill) return
+                              // A note left blank is not worth keeping: nothing to remember, nothing to tidy later.
+                              if (n.type === 'text' && !markdown.trim()) {
+                                void repo.deleteNote(n.id).then(invalidate)
+                                return
+                              }
+                              // A fresh note without a folder: offer a folder and a title for it.
+                              const fresh = Date.now() - n.createdAt < 2 * 3600_000
+                              if (
+                                n.type === 'text' &&
+                                fresh &&
+                                n.folderId === null &&
+                                markdown.trim().length >= 80
+                              ) {
+                                void suggestForNewNote(n, {
+                                  tidy,
+                                  audit,
+                                  refresh: async () => {
+                                    await Promise.all([
+                                      invalidate(),
+                                      qc.invalidateQueries({ queryKey: ['tidy'] }),
+                                    ])
                                   },
+                                  review: () => useUi.getState().navigate({ kind: 'tidy' }),
                                 })
-                            } catch (err) {
-                              // Made view only while open (the last save of the editor being closed).
-                              if (err instanceof ReadOnlyError && !protect) return n
-                              throw err
-                            }
-                            savedNote(n, saved)
-                            if (conflictCopy) void invalidate()
-                            if (parsedSkill && saved.folderId) {
-                              void syncLinkedProjectsForFolder(driver, saved.folderId)
-                            }
-                            return parsedSkill
-                              ? {
-                                  ...saved,
-                                  content: stripMangledFrontmatter(
-                                    parseSkill(saved.content)?.body ?? markdown,
-                                  ),
-                                }
-                              : saved
-                          }}
-                          onLeave={(markdown) => {
-                            // A shared note or skill belongs to its people: never thrown away or tidied from here.
-                            if (n.sharedId || n.skill) return
-                            // A note left blank is not worth keeping: nothing to remember, nothing to tidy later.
-                            if (n.type === 'text' && !markdown.trim()) {
-                              void repo.deleteNote(n.id).then(invalidate)
-                              return
-                            }
-                            // A fresh note without a folder: offer a folder and a title for it.
-                            const fresh = Date.now() - n.createdAt < 2 * 3600_000
-                            if (
-                              n.type === 'text' &&
-                              fresh &&
-                              n.folderId === null &&
-                              markdown.trim().length >= 80
-                            ) {
-                              void suggestForNewNote(n, {
-                                tidy,
-                                audit,
-                                refresh: async () => {
-                                  await Promise.all([
-                                    invalidate(),
-                                    qc.invalidateQueries({ queryKey: ['tidy'] }),
-                                  ])
-                                },
-                                review: () => useUi.getState().navigate({ kind: 'tidy' }),
-                              })
-                            }
-                          }}
-                        />
-                      )
-                    })()
-                  )}
+                              }
+                            }}
+                          />
+                        )
+                      })()}
                 </div>
               </>
             )
           })()}
         </div>
       </div>
+      {historyOpen ? (
+        <NoteHistoryPanel
+          note={n}
+          onClose={() => setHistoryOpen(false)}
+          onRestore={async (restoredContent) => {
+            if (n.readOnly) return
+            const nextParsed = parseSkill(restoredContent)
+            const bodyToDisplay = nextParsed
+              ? stripMangledFrontmatter(nextParsed.body)
+              : restoredContent
+            editor.current?.replaceBody(bodyToDisplay, nextParsed?.meta)
+            let saved: Note
+            if (shared.live) {
+              await shared.live.persist(restoredContent, {
+                taken: true,
+                immediate: true,
+                historySource: 'restore',
+              })
+              saved = (await repo.getNote(n.id)) ?? { ...n, content: restoredContent }
+            } else {
+              saved = await repo.updateContent(n.id, restoredContent, {
+                base: n.content,
+                historySource: 'restore',
+              })
+            }
+            savedNote(n, saved, { fastSync: true })
+            await invalidate()
+            if (nextParsed && saved.folderId) {
+              void syncLinkedProjectsForFolder(driver, saved.folderId)
+            }
+          }}
+        />
+      ) : null}
     </div>
   )
 }

@@ -6,6 +6,7 @@ import {
   encryptNote,
 } from '../crypto'
 import { mergeDailyNotes } from '../notes/daily'
+import { recordRevision } from '../notes/history'
 import { deriveTitle, toPlainText } from '../notes/markdown'
 import type { NoteType } from '../notes/types'
 import type { SqlDriver, SqlRow } from '../platform'
@@ -340,6 +341,17 @@ export class SyncEngine {
     // happens to equal the old one looks like: set it again after the text.
     if (content !== local.content && editedAt === localEdited)
       await tx.execute('UPDATE notes SET edited_at = ? WHERE id = ?', [editedAt, r.id])
+    if (content !== local.content) {
+      await recordRevision(tx, {
+        noteId: r.id,
+        previousContent: local.content,
+        previousAt: localEdited,
+        content,
+        source: 'sync',
+        now: editedAt,
+        newId: this.newId,
+      })
+    }
   }
 
   /** A peer may have edited an old copy while this passage was being protected. */

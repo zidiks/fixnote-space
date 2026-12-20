@@ -17,7 +17,7 @@ import {
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
-import { requestSync, sharedContext } from './account/account'
+import { FAST_SYNC_DELAY, requestSync, scheduleLaterSync, sharedContext } from './account/account'
 import {
   findSimilar,
   findSimilarLinks,
@@ -268,14 +268,15 @@ export function invalidateNoteData(qc: QueryClient) {
     qc.invalidateQueries({ queryKey: ['audit'] }),
     qc.invalidateQueries({ queryKey: ['comment-note-folders'] }),
     qc.invalidateQueries({ queryKey: ['comment-notif-notes'] }),
+    qc.invalidateQueries({ queryKey: ['note-history'] }),
   ])
 }
 
-/** After a local change: refresh everything derived from notes and schedule a sync. */
+/** After a local change: refresh everything derived from notes and schedule a fast sync. */
 export function useInvalidateNotes() {
   const qc = useQueryClient()
   return () => {
-    requestSync()
+    requestSync(FAST_SYNC_DELAY)
     notifyNotesChanged()
     return Promise.all([
       qc.invalidateQueries({ queryKey: keys.notes }),
@@ -288,9 +289,9 @@ export function useInvalidateNotes() {
 
 export function useSavedNote() {
   const qc = useQueryClient()
-  return (before: Note, saved: Note) => {
+  return (before: Note, saved: Note, opts?: { fastSync?: boolean }) => {
     cacheSavedNote(qc, before, saved)
-    requestSync()
+    requestSync(opts?.fastSync ? FAST_SYNC_DELAY : undefined)
     notifyNotesChanged()
   }
 }
@@ -324,9 +325,9 @@ export function useDeleteWithUndo() {
     clearFoldedPositions(id)
     invalidateIndexerNote(id)
     await invalidate()
-    // For notes in a shared folder, schedule a sync right after the 15 s Undo grace period
-    // so server deletion and comment_events cleanup propagate promptly.
-    if (before?.sharedId) requestSync(16_000)
+    // For notes in a shared folder, schedule a deferred follow-up sync right after the 15 s Undo
+    // grace period without delaying other pending syncs.
+    if (before?.sharedId) scheduleLaterSync(16_000)
     if (route.kind === 'note' && route.id === id) navBack()
     toast(i18n.t('note.deleted'), {
       action: {

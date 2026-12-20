@@ -152,6 +152,15 @@ export class CollabSession {
     return Math.max(1, this.awareness.getStates().size)
   }
 
+  /**
+   * Applies an update that arrived through sync (server storage) rather than local editing, so
+   * it merges into the live document without being re-broadcast back out to the room.
+   */
+  applyExternal(update: Uint8Array): void {
+    if (this.destroyed) return
+    Y.applyUpdate(this.doc, update, REMOTE)
+  }
+
   /** Sends what is waiting now (normally done every `batchMs`). */
   flush(): void {
     clearTimeout(this.flushTimer)

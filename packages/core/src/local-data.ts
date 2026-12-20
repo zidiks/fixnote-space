@@ -12,7 +12,8 @@ export async function unsyncedChanges(db: SqlDriver): Promise<number> {
           + (SELECT count(*) FROM folders WHERE dirty = 1 AND shared_id IS NULL)
           + (SELECT count(*) FROM attachments WHERE uploaded = 0)
           + (SELECT count(*) FROM kv WHERE key LIKE 'privacy.fragment.%' AND json_extract(value, '$.pending') = 1)
-          + (SELECT count(*) FROM shared_docs WHERE dirty = 1) AS n`,
+          + (SELECT count(*) FROM shared_docs WHERE dirty = 1)
+          + (SELECT count(*) FROM shared_folders WHERE layout_dirty = 1) AS n`,
   )
   return Number(row?.n ?? 0)
 }
@@ -46,6 +47,10 @@ export async function forgetLocalNotes(db: SqlDriver, blobs: BlobStore): Promise
       'shared_files',
       'image_text',
       'note_comments',
+      'note_revisions',
+      'note_folders',
+      'link_folder_items',
+      'link_folders',
       'skill_revisions',
       'skill_proposals',
       'skill_usage',

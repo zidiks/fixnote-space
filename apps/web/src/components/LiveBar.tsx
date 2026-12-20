@@ -39,7 +39,7 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void, isSk
       if (change) {
         toast(t(change.role === 'view' ? 'people.nowView' : 'people.nowEdit'))
         reopen()
-      } else if (report.pulled) void current.current?.refresh()
+      } else if (report.pulledIds.includes(sharedId)) void current.current?.refresh()
     })
   }, [sharedId, localOnly, t])
 

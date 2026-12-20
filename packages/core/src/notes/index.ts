@@ -1,5 +1,6 @@
 export * from './daily'
 export * from './diff'
+export * from './history'
 export * from './markdown'
 export * from './order'
 export * from './recurrence'

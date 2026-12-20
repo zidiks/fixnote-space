@@ -369,6 +369,19 @@ export const MIGRATIONS: readonly string[] = [
   ) WITHOUT ROWID;
   CREATE INDEX note_folders_folder ON note_folders(folder_id);
   `,
+  // 26: Local per-note revision history snapshots (manual edits, collab pulls, sync, AI, restores).
+  `
+  CREATE TABLE note_revisions (
+    id         TEXT PRIMARY KEY,
+    note_id    TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    content    TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT 'edit',
+    author     TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX note_revisions_note ON note_revisions(note_id, created_at DESC);
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

@@ -6,6 +6,7 @@ import { type ProtectionChange, receivedProtection, scrubProtectedCopies } from 
 import { parseSkill, SKILL_SQL } from '../skills'
 import { merge3, unionLines } from '../sync/merge'
 import { addTasks, type DailyTask, openTaskItems } from './daily'
+import { type NoteRevisionSource, recordRevision } from './history'
 import { deriveExcerpt, deriveTitle, taskProgress, toPlainText } from './markdown'
 import { applyTaskRule, dueRecurringTasks, type Recurrence } from './recurrence'
 import { buildFtsQuery } from './search'
@@ -354,6 +355,8 @@ export class NotesRepo {
       protect?: ProtectionChange
       protectedSharedState?: { sharedId: string; state: Uint8Array }
       fromAgent?: boolean
+      historySource?: NoteRevisionSource
+      historyAuthor?: string
     } & SharingWrite = {},
   ): Promise<Note> {
     if (!opts.fromSharing) {
@@ -361,8 +364,13 @@ export class NotesRepo {
     }
     let conflictCopy = false
     await this.db.transaction(async (tx) => {
-      const [row] = await tx.query<{ content: string; folder_id: string | null }>(
-        'SELECT content, folder_id FROM notes WHERE id = ? AND deleted_at IS NULL',
+      const [row] = await tx.query<{
+        content: string
+        folder_id: string | null
+        edited_at: number | null
+        updated_at: number
+      }>(
+        'SELECT content, folder_id, edited_at, updated_at FROM notes WHERE id = ? AND deleted_at IS NULL',
         [id],
       )
       if (!row) return
@@ -382,11 +390,23 @@ export class NotesRepo {
         }
       }
       if (next === row.content) return
+      const ts = this.now()
       await tx.execute(
         `UPDATE notes SET content = ?, title = ?, search_text = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
           WHERE id = ?`,
-        [next, deriveTitle(next), toPlainText(next), this.now(), id],
+        [next, deriveTitle(next), toPlainText(next), ts, id],
       )
+      await recordRevision(tx, {
+        noteId: id,
+        previousContent: row.content,
+        previousAt: Number(row.edited_at ?? row.updated_at),
+        content: next,
+        source:
+          opts.historySource ?? (opts.fromSharing ? 'collab' : opts.fromAgent ? 'ai' : 'edit'),
+        author: opts.historyAuthor,
+        now: opts.editedAt ?? ts,
+        newId: this.newId,
+      })
       if (opts.protect) await scrubProtectedCopies(tx, id, opts.protect)
       else if (opts.fromSharing && containsProtectedReference(next)) {
         for (const protection of receivedProtection(row.content, next)) {
@@ -1067,7 +1087,9 @@ export class NotesRepo {
     const clean = name.trim()
     if (!clean) throw new Error('Folder name is empty')
     await this.db.execute(
-      `UPDATE folders SET name = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1 WHERE id = ? AND name IS NOT ?`,
+      `UPDATE folders SET name = ?, updated_at = ?,
+              dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
+        WHERE id = ? AND name IS NOT ?`,
       [clean, this.now(), id, clean],
     )
   }
@@ -1191,23 +1213,45 @@ export class NotesRepo {
   }
 
   /**
-   * Removes a folder and its subfolders. Their notes are never deleted with them: they move back to
-   * Inbox, so nothing the user wrote disappears as a side effect of tidying.
+   * Removes a folder and its subfolders. Their notes are never deleted with them: for personal
+   * folders they move back to Inbox; for a subfolder inside a shared folder they move up to its
+   * parent folder so they stay shared with the team.
    */
   async deleteFolder(id: string): Promise<void> {
     const ts = this.now()
+    const [folder] = await this.db.query<{ parent_id: string | null }>(
+      'SELECT parent_id FROM folders WHERE id = ? AND deleted_at IS NULL',
+      [id],
+    )
+    const [isRootShared] = await this.db.query<{ shared_id: string }>(
+      'SELECT shared_id FROM shared_folders WHERE folder_id = ?',
+      [id],
+    )
+    let fallbackFolderId: string | null = null
+    if (folder?.parent_id && !isRootShared) {
+      const [ancestorShared] = await this.db.query<{ shared_id: string }>(
+        `WITH RECURSIVE up(id, parent_id) AS (
+            SELECT id, parent_id FROM folders WHERE id = ?
+            UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+          SELECT s.shared_id FROM shared_folders s JOIN up ON s.folder_id = up.id LIMIT 1`,
+        [folder.parent_id],
+      )
+      if (ancestorShared) fallbackFolderId = folder.parent_id
+    }
     await this.db.transaction(async (tx) => {
       const subtree = `WITH RECURSIVE sub(id) AS (
           SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)
         SELECT id FROM sub`
       await tx.execute(
-        `UPDATE notes SET folder_id = NULL, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+        `UPDATE notes SET folder_id = ?, updated_at = ?,
+                dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE dirty END, local_rev = local_rev + 1
           WHERE folder_id IN (${subtree})`,
-        [ts, id],
+        [fallbackFolderId, ts, id],
       )
       await tx.execute(`DELETE FROM note_folders WHERE folder_id IN (${subtree})`, [id])
       await tx.execute(
-        `UPDATE folders SET deleted_at = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+        `UPDATE folders SET deleted_at = ?, updated_at = ?,
+                dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
           WHERE id IN (${subtree}) AND deleted_at IS NULL`,
         [ts, ts, id],
       )

@@ -839,7 +839,7 @@ export function CommentsLayer({
               <aside
                 aria-label={t('comments.title')}
                 className={cn(
-                  'mt-1 mr-2 mb-2 ml-1.5 flex min-h-0 w-[340px] shrink-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground',
+                  'mt-1 mr-3 mb-3 ml-1.5 flex min-h-0 w-[340px] shrink-0 flex-col overflow-hidden rounded-lg border bg-card text-card-foreground',
                   overlay && 'shadow-float',
                   'max-sm:m-0 max-sm:w-full max-sm:rounded-none max-sm:border-0',
                 )}

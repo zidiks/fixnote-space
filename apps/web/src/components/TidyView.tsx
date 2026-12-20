@@ -846,7 +846,7 @@ export function TidyView() {
 
       {/* Right-side Preview or History panel (340px docked on desktop, overlay on narrow viewports) */}
       {rightPanelOpen ? (
-        <div className="max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-30 max-lg:shadow-xl">
+        <div className="flex h-full shrink-0 max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-30">
           {activePreview ? (
             <TidyPreviewPanel
               suggestion={activePreview}

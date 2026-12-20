@@ -1,10 +1,15 @@
-import { CollabSession, noteKeyBytes, type ProtectionChange } from '@fixnote/core'
+import {
+  CollabSession,
+  type NoteRevisionSource,
+  noteKeyBytes,
+  type ProtectionChange,
+} from '@fixnote/core'
 import * as Y from 'yjs'
 import { requestSync, sharedContext } from '../account/account'
 import { assignColors, colorFor, type LiveUser } from './people'
 
 /** How long typing in a shared note pauses before its server copy is saved. */
-const SAVE_PAUSE = 4000
+const SAVE_PAUSE = 1500
 
 /** A shared note open in the editor: its live room, and how this person shows up to the others. */
 export interface LiveEditing {
@@ -17,10 +22,17 @@ export interface LiveEditing {
    * Stores the document and the Markdown the editor shows for it (into the note too), and asks
    * sync to send it. An edit made to the note outside the editor meanwhile (MCP, Telegram) comes
    * into the document. `taken`: the editor already shows the note's text (the assistant's change).
+   * `state`: optional Yjs snapshot captured synchronously alongside `markdown`.
    */
   persist(
     markdown: string,
-    opts?: { taken?: boolean; onlyIfOutside?: boolean; immediate?: boolean },
+    opts?: {
+      taken?: boolean
+      onlyIfOutside?: boolean
+      immediate?: boolean
+      state?: Uint8Array
+      historySource?: NoteRevisionSource
+    },
   ): Promise<void>
   persistProtection(
     markdown: string,
@@ -59,6 +71,9 @@ export async function openShared(sharedId: string, isSkill = false): Promise<Liv
     transport: ctx.backend.collab(sharedId),
     doc,
     listenOnly: readOnly,
+    // Keep the Y.Doc readable for an in-flight unmount flush from NoteEditor after NoteView's
+    // effect cleanup closes the room transport.
+    destroyDoc: false,
   })
   const user: LiveUser = {
     name: ctx.email.split('@')[0] || ctx.email,
@@ -80,31 +95,31 @@ export async function openShared(sharedId: string, isSkill = false): Promise<Liv
     session.awareness.setLocalStateField('user', { ...user })
   }
   session.awareness.on('change', recolor)
-  // Offline nobody can answer: the note opens from this device's copy right away, and the room
-  // catches up both ways when the network is back (the session asks again on reconnecting).
-  if (!readOnly && navigator.onLine) await session.whenSynced(1200)
+  // Open immediately from this device's stored state instead of blocking on a 1.2s peer timeout:
+  // if another person is in the room, their HELLO/UPDATE arrives live and merges smoothly.
   return {
     session,
     user,
     sharedId,
     readOnly,
     persist: async (markdown, opts) => {
-      const outside = await ctx.shared.saveDoc(sharedId, Y.encodeStateAsUpdate(doc), markdown, opts)
+      const snapshot = opts?.state ?? Y.encodeStateAsUpdate(doc)
+      const outside = await ctx.shared.saveDoc(sharedId, snapshot, markdown, opts)
       if (outside && !doc.isDestroyed) Y.applyUpdate(doc, outside, 'stored')
       if (opts?.onlyIfOutside && !outside) return
-      // People in the note get each keystroke live; the server copy can wait for a pause unless
-      // an immediate sync was requested (e.g. a new comment with notifications).
+      // People in the note get each keystroke live; the server copy can wait for a short pause
+      // unless an immediate sync was requested (e.g. a new comment with notifications).
       requestSync(opts?.immediate ? 150 : SAVE_PAUSE)
     },
     persistProtection: async (markdown, state, base, protect) => {
       await ctx.shared.saveDoc(sharedId, state, markdown, { taken: true, base, protect })
       // Apply only after the vault and note are durable. This update contains references only.
       if (!doc.isDestroyed) Y.applyUpdate(doc, state, 'privacy')
-      requestSync()
+      requestSync(150)
     },
     refresh: async () => {
       const now = await ctx.shared.doc(sharedId)
-      if (now?.state && !doc.isDestroyed) Y.applyUpdate(doc, now.state, 'stored')
+      if (now?.state && !doc.isDestroyed) session.applyExternal(now.state)
     },
   }
 }

@@ -89,11 +89,20 @@ export function recordLocalChanges(doc: Y.Doc, real: Reality, projected: Layout)
         folders.delete(id)
         changed = true
       }
-    for (const [id, at] of Object.entries(real.layout.places))
-      if (!(id in projected.places) || projected.places[id] !== at) {
+    for (const [id, at] of Object.entries(real.layout.places)) {
+      if (id in projected.places) {
+        if (projected.places[id] !== at) {
+          places.set(id, at)
+          changed = true
+        }
+      } else if (at !== null && !places.has(id)) {
+        // A note newly placed inside a subfolder: record its subfolder. Never write `null` (root)
+        // for a note absent from `projected.places`: `link()` puts incoming notes in root before
+        // `applyLayout` moves them, and writing `null` would clobber the creator's subfolder.
         places.set(id, at)
         changed = true
       }
+    }
     // A note that is gone from the folder altogether (deleted, or moved out by the owner).
     const known = new Set(real.notes.map((n) => n.sharedId))
     for (const id of Object.keys(projected.places))
@@ -183,6 +192,7 @@ export async function applyLayout(
           WHERE folder_id = ?`,
         [rootId, id],
       )
+      await tx.execute('DELETE FROM note_folders WHERE folder_id = ?', [id])
       await tx.execute(
         `UPDATE folders SET deleted_at = ?, updated_at = ?,
                 dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
@@ -210,6 +220,12 @@ export async function applyLayout(
       } else target = place && layout.folders[place] ? place : rootId
       if (n.folder_id === target) continue
       await tx.execute('UPDATE notes SET folder_id = ? WHERE id = ?', [target, n.note_id])
+      if (n.folder_id) {
+        await tx.execute('DELETE FROM note_folders WHERE note_id = ? AND folder_id = ?', [
+          n.note_id,
+          n.folder_id,
+        ])
+      }
       changed = true
     }
   })

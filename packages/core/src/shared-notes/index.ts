@@ -17,6 +17,7 @@ import {
   sealSharedState,
   sealToPublicKey,
 } from '../crypto'
+import type { NoteRevisionSource } from '../notes/history'
 import { deriveTitle } from '../notes/markdown'
 import type { NotesRepo } from '../notes/repo'
 import type { SqlDriver, SqlRow } from '../platform'
@@ -247,7 +248,13 @@ export interface SharedSyncReport {
   invites: string[]
   /** Shared notes whose stored document changed (the server's edits, or edits made outside). */
   pulled: number
+  /** The `sharedId`s of notes pulled in this sync, so only open editors of those notes refresh. */
+  pulledIds: string[]
+  /** Local notes newly linked to a shared folder in this sync. */
+  linked: number
   pushed: number
+  /** True when editable shared docs or folder layouts remain dirty (e.g. contention retries). */
+  hasPending: boolean
   /**
    * Shared notes that could not be opened with any key this account has (sealed with another
    * key by a device that went wrong). The rest of the sync goes on; the owner's devices repair it.
@@ -508,7 +515,6 @@ export class SharedNotes {
     const note = await this.repo.getNote(noteId)
     if (!note) throw new Error(`Note ${noteId} not found`)
     if (note.sharedId) return note.sharedId
-    const state = this.projector.fromMarkdown(null, note.content)
     const wrapped = sealToPublicKey(publicKeyB64(this.keys), newNoteKey())
     // The server's copy is filled by the first push (it merges with one another device may have made).
     const sharedId = await this.remote.share(noteId, wrapped)
@@ -516,12 +522,26 @@ export class SharedNotes {
     // lost): its key is the note's, not the one made here.
     const mine = (await this.remote.memberships()).find((m) => m.sharedId === sharedId)
     const noteKey = openSealedBox(this.keys, mine?.wrappedKey ?? wrapped)
+    // If another device already pushed a Yjs doc for this note, start from it instead of creating
+    // a second independent Yjs doc (which would duplicate the note's text when merged).
+    const existingRemote =
+      mine && mine.wrappedKey !== wrapped ? await this.remote.state(sharedId) : null
     await this.locked(async () => {
+      const latest = (await this.repo.getNote(noteId)) ?? note
+      let state: Uint8Array
+      let version = 0
+      if (existingRemote?.state) {
+        const remoteState = openSharedState(noteKey, sharedId, existingRemote.state)
+        state = this.projector.fromMarkdown(remoteState, latest.content)
+        version = existingRemote.version
+      } else {
+        state = this.projector.fromMarkdown(null, latest.content)
+      }
       await this.db.execute(
         `INSERT OR REPLACE INTO shared_docs
            (shared_id, note_id, role, note_key, state, server_version, dirty, projected, created_by)
-         VALUES (?, ?, 'owner', ?, ?, 0, 1, ?, ?)`,
-        [sharedId, noteId, noteKey, state, note.content, this.userId],
+         VALUES (?, ?, 'owner', ?, ?, ?, 1, ?, ?)`,
+        [sharedId, noteId, noteKey, state, version, latest.content, this.userId],
       )
       await this.db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', [sharedId, noteId])
     })
@@ -785,6 +805,7 @@ export class SharedNotes {
       onlyIfOutside?: boolean
       protect?: ProtectionChange
       base?: string
+      historySource?: NoteRevisionSource
     } = {},
   ): Promise<Uint8Array | null> {
     return this.locked(async () => {
@@ -795,12 +816,13 @@ export class SharedNotes {
         if (opts.protect) throw new Error('Cannot edit this shared note')
         return null
       }
-      const outside = opts.taken ? null : await this.absorbOutsideEdits(doc)
+      const outside = opts.taken ? null : await this.absorbOutsideEdits(doc, markdown)
       if (opts.onlyIfOutside && !outside) return null
       const combined = merge(outside ?? doc.state, update)
       const text = outside ? this.projector.toMarkdown(combined) : markdown
       const state = compactProtectedState(combined, text, opts.protect?.values)
       await this.repo.updateContent(doc.noteId, text, {
+        ...(opts.historySource ? { historySource: opts.historySource } : {}),
         ...(opts.protect
           ? { protect: opts.protect, base: opts.base, protectedSharedState: { sharedId, state } }
           : {}),
@@ -836,7 +858,10 @@ export class SharedNotes {
       roles: [],
       invites: [],
       pulled: 0,
+      pulledIds: [],
+      linked: 0,
       pushed: 0,
+      hasPending: false,
       unreadable: [],
     }
     const [notes, allFolders] = await Promise.all([
@@ -926,9 +951,14 @@ export class SharedNotes {
       if (row.owner_id !== this.userId) report.removedFolders.push(row.folder_id)
     }
     // Then what changed in the folders here (after linking what the server has, so a note another
-    // device already put in a folder is linked, not put in again).
+    // device already put in a folder is linked, not put in again). Run removals/deletions across
+    // all folders before additions so moving a note from one shared folder to another finishes in
+    // a single sync.
     for (const f of settled) {
-      await this.sendFolderChanges(f, report)
+      await this.sendFolderRemovals(f, report)
+    }
+    for (const f of settled) {
+      await this.sendFolderAdditions(f, report)
       await this.syncLayout(f, report)
     }
 
@@ -941,7 +971,10 @@ export class SharedNotes {
       if (report.unreadable.includes(shared_id)) continue
       try {
         const server = versions.get(shared_id)
-        if (await this.pull(shared_id, server?.version ?? 0)) report.pulled++
+        if (await this.pull(shared_id, server?.version ?? 0)) {
+          report.pulled++
+          report.pulledIds.push(shared_id)
+        }
         if (await this.push(shared_id)) report.pushed++
         else if (server?.updatedAt) await this.settleTime(shared_id, server.updatedAt)
       } catch (err) {
@@ -949,6 +982,11 @@ export class SharedNotes {
         report.unreadable.push(shared_id)
       }
     }
+    const [pending] = await this.db.query<{ n: number }>(
+      `SELECT (SELECT count(*) FROM shared_docs WHERE dirty = 1 AND role IN ('owner', 'admin', 'edit'))
+            + (SELECT count(*) FROM shared_folders WHERE layout_dirty = 1 AND role IN ('owner', 'admin', 'edit')) AS n`,
+    )
+    report.hasPending = Number(pending?.n ?? 0) > 0
     return report
   }
 
@@ -1153,11 +1191,10 @@ export class SharedNotes {
   }
 
   /**
-   * Sends what changed in a shared folder on this device: notes put in it (or in its subfolders)
-   * join it, notes deleted in it are deleted for everyone, and the owner's notes moved out of it
-   * leave it.
+   * Sends deletions and owner move-outs for a shared folder before any additions run, so moving a
+   * note from one shared folder into another finishes in a single sync cycle.
    */
-  private async sendFolderChanges(
+  private async sendFolderRemovals(
     f: SharedFolderMembership,
     report: SharedSyncReport,
   ): Promise<void> {
@@ -1191,6 +1228,20 @@ export class SharedNotes {
         report.removed.push({ sharedId: d.shared_id, kept: true })
       }
     }
+  }
+
+  /** Notes newly placed in a shared folder (or its subfolders) join it. */
+  private async sendFolderAdditions(
+    f: SharedFolderMembership,
+    report: SharedSyncReport,
+  ): Promise<void> {
+    const [row] = await this.db.query<FolderRow>(
+      'SELECT * FROM shared_folders WHERE shared_id = ?',
+      [f.folderId],
+    )
+    if (!row || !canEdit(f.role)) return
+    const own = f.ownerId === this.userId
+    const subtree = new Set(await this.repo.folderSubtree(row.folder_id))
     const candidates = await this.db.query<{
       id: string
       content: string
@@ -1206,6 +1257,7 @@ export class SharedNotes {
         if (!n.content.trim()) continue
         try {
           await this.shareIntoFolder(row, n.id, n.content)
+          report.linked++
         } catch (err) {
           // Still shared with people on its own: it stays out of the folder rather than stopping
           // the sync of everything else.
@@ -1231,13 +1283,22 @@ export class SharedNotes {
 
   private async shareIntoFolder(folder: FolderRow, noteId: string, content: string) {
     const noteKey = newNoteKey()
-    const state = this.projector.fromMarkdown(null, content)
     const sharedId = await this.remote.shareInFolder(
       folder.shared_id,
       noteId,
       sealKeyForFolder(folder.folder_key, folder.shared_id, noteKey),
     )
     await this.locked(async () => {
+      // Another sync/device may have already linked this shared note while the RPC was in flight.
+      const existing = await this.doc(sharedId)
+      if (existing) {
+        await this.db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', [sharedId, noteId])
+        return
+      }
+      // Re-read the latest note content inside the lock so typing that happened while the
+      // `shareInFolder` RPC was in flight is included in the initial Yjs doc and `projected`.
+      const latestContent = (await this.repo.getNote(noteId))?.content ?? content
+      const state = this.projector.fromMarkdown(null, latestContent)
       await this.db.execute(
         `INSERT OR REPLACE INTO shared_docs
            (shared_id, note_id, role, note_key, state, server_version, dirty, projected,
@@ -1249,7 +1310,7 @@ export class SharedNotes {
           folder.owner_id === this.userId ? 'owner' : folder.role,
           noteKey,
           state,
-          content,
+          latestContent,
           folder.shared_id,
           this.userId,
         ],
@@ -1443,7 +1504,19 @@ export class SharedNotes {
         }
         version = remote.version
       }
-      if (!state) return false
+      let seeded = false
+      if (!state) {
+        // A note linked after an interrupted share/shareInFolder before its initial state reached
+        // the server: seed the Yjs document from its local Markdown so the first push uploads it.
+        if (canEdit(doc.role) && (!remote || (!remote.state && remote.version === 0))) {
+          const localNote = await this.repo.getNote(doc.noteId)
+          if (localNote?.content.trim()) {
+            state = this.projector.fromMarkdown(null, localNote.content)
+            seeded = true
+          }
+        }
+        if (!state) return false
+      }
       const { markdown, protectedValues } = await this.writeNote(
         doc.noteId,
         state,
@@ -1457,7 +1530,7 @@ export class SharedNotes {
           WHERE shared_id = ?`,
         // Only this device's own changes make it dirty: taking in the server's state does not (or
         // two devices would keep sending each other the same edits).
-        [state, version, markdown, absorbed || unreadable ? 1 : 0, sharedId],
+        [state, version, markdown, absorbed || unreadable || seeded ? 1 : 0, sharedId],
       )
       return Boolean(newer) || Boolean(absorbed)
     })
@@ -1524,8 +1597,13 @@ export class SharedNotes {
   /**
    * The note was changed outside the editor (MCP, AI, Telegram): that change brought into the
    * document, or null when there was none (or this account may not edit).
+   * When called from `saveDoc`, skips projection if `note.content` already matches the editor's
+   * `incomingMarkdown` so a solo→live handoff or concurrent save never synthesizes duplicate edits.
    */
-  private async absorbOutsideEdits(doc: SharedDoc): Promise<Uint8Array | null> {
+  private async absorbOutsideEdits(
+    doc: SharedDoc,
+    incomingMarkdown?: string,
+  ): Promise<Uint8Array | null> {
     const [row] = await this.db.query<DocRow>(
       'SELECT projected FROM shared_docs WHERE shared_id = ?',
       [doc.sharedId],
@@ -1534,7 +1612,10 @@ export class SharedNotes {
     const note = await this.repo.getNote(doc.noteId)
     if (!note || !canEdit(doc.role) || projected === null) return null
     const norm = (s: string) => s.replace(/\r\n?/g, '\n').trimEnd()
-    if (norm(projected) === norm(note.content)) return null
+    const normNote = norm(note.content)
+    if (norm(projected) === normNote) return null
+    if (incomingMarkdown !== undefined && norm(incomingMarkdown) === normNote) return null
+    if (doc.state && norm(this.projector.toMarkdown(doc.state)) === normNote) return null
     return this.projector.fromMarkdown(doc.state, note.content)
   }
 

@@ -1059,4 +1059,87 @@ describe('shared folders', () => {
       { kind: 'folder', sharedId: sharedFolderId, fromUserId: 'cara', recipientUserId: 'ann' },
     ])
   })
+
+  it('keeps newly created subfolder notes in their subfolder when teammates sync (no root bounce)', async () => {
+    const { ann, bob, id } = await setUp()
+    await bob.shared.acceptFolder(id)
+    const annHotels = (await ann.repo.listFolders()).find((f) => f.name === 'Hotels')
+    expect(annHotels).toBeDefined()
+
+    // 1. Ann creates a new note in Hotels and syncs completely; Bob syncs after.
+    await ann.repo.createNote({ content: '# Flights\nBook tickets', folderId: annHotels?.id })
+    await ann.shared.sync()
+    await bob.shared.sync()
+    await ann.shared.sync()
+    for (const d of [ann, bob]) {
+      expect(await where(d)).toMatchObject({
+        Plan: 'Trip',
+        'Hotel Roma': 'Hotels',
+        Flights: 'Hotels',
+      })
+    }
+
+    // 2. Race window: Bob creates a note in Hotels, server gets the note BEFORE Bob saves layout,
+    //    Ann syncs in between, then Bob finishes syncing layout. Note must still end up in Hotels.
+    const bobHotels = (await bob.repo.listFolders()).find((f) => f.name === 'Hotels')
+    const packing = await bob.repo.createNote({
+      content: '# Packing\nPassport',
+      folderId: bobHotels?.id,
+    })
+    // Simulate Bob calling shareInFolder before syncLayout reaches the server.
+    const [bobFolderRow] = await bob.db.query<{ folder_key: string }>(
+      'SELECT folder_key FROM shared_folders WHERE shared_id = ?',
+      [id],
+    )
+    expect(bobFolderRow).toBeDefined()
+    const rawKey = newNoteKey()
+    await server
+      .remoteFor('bob')
+      .shareInFolder(
+        id,
+        packing.id,
+        sealKeyForFolder(bobFolderRow?.folder_key as string, id, rawKey),
+      )
+
+    // Ann syncs while layout does NOT mention `packing` yet: she must not write `places[id] = null`.
+    await ann.shared.sync()
+    // Now Bob syncs his layout (placing `packing` in Hotels) and Ann syncs again.
+    await bob.shared.sync()
+    await ann.shared.sync()
+    for (const d of [ann, bob]) {
+      expect(await where(d)).toMatchObject({
+        Packing: 'Hotels',
+        Flights: 'Hotels',
+        'Hotel Roma': 'Hotels',
+      })
+    }
+
+    // 3. Explicit move from subfolder to root still propagates to everyone.
+    const bobFlights = (await bob.repo.listNotes()).items.find((n) => n.title === 'Flights')
+    const bobTrip = (await bob.repo.listFolders()).find((f) => f.name === 'Trip')
+    await bob.repo.moveNote(bobFlights?.id as string, bobTrip?.id as string)
+    await bob.shared.sync()
+    await ann.shared.sync()
+    for (const d of [ann, bob]) {
+      expect(await where(d)).toMatchObject({ Flights: 'Trip', Packing: 'Hotels' })
+    }
+    // Stale note_folders row from Hotels was cleaned up on Ann so Flights no longer appears in Hotels.
+    const annHotelsNotes = (
+      await ann.repo.listNotes({ filter: { folderId: annHotels?.id } })
+    ).items.map((n) => n.title)
+    expect(annHotelsNotes).not.toContain('Flights')
+  })
+
+  it('owner deleting a subfolder keeps its notes shared in the parent folder', async () => {
+    const { ann, bob, id } = await setUp()
+    await bob.shared.acceptFolder(id)
+    const annHotels = (await ann.repo.listFolders()).find((f) => f.name === 'Hotels')
+    await ann.repo.deleteFolder(annHotels?.id as string)
+    await ann.shared.sync()
+    await bob.shared.sync()
+    for (const d of [ann, bob]) {
+      expect(await tree(d)).toEqual(['Trip'])
+      expect(await where(d)).toMatchObject({ Plan: 'Trip', 'Hotel Roma': 'Trip' })
+    }
+  })
 })

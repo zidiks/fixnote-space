@@ -69,7 +69,17 @@ export const projector: DocProjector = {
     const editor = schemaEditor()
     const doc = new Y.Doc()
     try {
-      if (state) Y.applyUpdate(doc, state)
+      if (state) {
+        Y.applyUpdate(doc, state)
+        const currentJson = yXmlFragmentToProsemirrorJSON(doc.getXmlFragment(LIVE_FIELD))
+        const currentBody = editor.markdown?.serialize(currentJson) ?? ''
+        const currentMeta = readSkillMeta(doc)
+        const currentMd = currentMeta
+          ? formatSkillMarkdown(currentMeta, stripMangledFrontmatter(currentBody))
+          : currentBody
+        const norm = (s: string) => s.replace(/\r\n?/g, '\n').trimEnd()
+        if (norm(currentMd) === norm(markdown)) return state
+      }
       const skill = parseSkill(markdown)
       const body = skill ? stripMangledFrontmatter(skill.body) : markdown
       const json = editor.markdown?.parse(body) ?? { type: 'doc', content: [] }
