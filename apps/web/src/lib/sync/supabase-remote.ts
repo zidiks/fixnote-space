@@ -1,9 +1,11 @@
 import type {
+  NoteRevisionSource,
   NoteType,
   PushResult,
   RemoteFolder,
   RemoteFolderWrite,
   RemoteNote,
+  RemoteNoteRevision,
   RemoteNoteWrite,
   SyncRemote,
 } from '@fixnote/core'
@@ -144,6 +146,51 @@ export function supabaseRemote(client: SupabaseClient): SyncRemote {
       })
       if (error) throw toError(error)
       return unwrap(data as PushResponse<FolderRow>, toFolder)
+    },
+    async pushRevision(row: RemoteNoteRevision) {
+      const { error } = await client.rpc('push_note_revision', {
+        p_row: {
+          id: row.id,
+          note_id: row.noteId,
+          wrapped_key: row.wrappedKey,
+          ciphertext: row.ciphertext,
+          source: row.source,
+          author: row.author,
+          created_at: row.createdAt,
+        },
+      })
+      // Older server without note_revisions migration yet: fail softly so sync stays healthy.
+      if (error && error.code !== '42883' && error.code !== 'PGRST202') throw toError(error)
+    },
+    async pullRevisions(noteId: string, limit = 50): Promise<RemoteNoteRevision[]> {
+      const { data, error } = await client
+        .from('note_revisions')
+        .select('id, note_id, wrapped_key, ciphertext, source, author, created_at')
+        .eq('note_id', noteId)
+        .order('created_at', { ascending: false })
+        .limit(limit)
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return []
+        throw toError(error)
+      }
+      type RevRow = {
+        id: string
+        note_id: string
+        wrapped_key: string
+        ciphertext: string
+        source: NoteRevisionSource
+        author: string
+        created_at: number | string
+      }
+      return ((data ?? []) as RevRow[]).map((r) => ({
+        id: r.id,
+        noteId: r.note_id,
+        wrappedKey: r.wrapped_key,
+        ciphertext: r.ciphertext,
+        source: r.source,
+        author: r.author ?? '',
+        createdAt: Number(r.created_at),
+      }))
     },
   }
 }

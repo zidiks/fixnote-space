@@ -957,6 +957,27 @@ export function sharedContext() {
   return { backend: b, shared, userId: session.userId, email: session.email }
 }
 
+/**
+ * Fetches cloud E2EE revision history for a note (shared or personal) on demand and merges it
+ * into local SQLite. Fails softly offline or on older servers.
+ */
+export async function fetchCloudNoteHistory(
+  noteId: string,
+  sharedId: string | null,
+): Promise<number> {
+  if (isLocalOnlyMode() || !navigator.onLine) return 0
+  try {
+    if (sharedId && shared) return await shared.fetchRevisions(sharedId)
+    if (engine) {
+      const push = usePlan.getState().info?.plan !== 'free'
+      return await engine.fetchRevisions(noteId, { push })
+    }
+  } catch {
+    // Offline or older server without revision tables: local history still shows.
+  }
+  return 0
+}
+
 /** Reads a page for a link card or bookmark enrichment through the server, or null when signed out. */
 export async function fetchPageViaServer(url: string, opts?: { includeBody?: boolean }) {
   if (isLocalOnlyMode()) return null

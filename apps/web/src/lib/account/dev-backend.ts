@@ -13,6 +13,7 @@ import {
   type RemoteFolder,
   type RemoteFolderWrite,
   type RemoteNote,
+  type RemoteNoteRevision,
   type RemoteNoteWrite,
   type SyncRemote,
   sealToPublicKey,
@@ -50,6 +51,7 @@ interface ServerState {
   seq: number
   notes: Record<string, RemoteNote>
   folders: Record<string, RemoteFolder>
+  revisions?: Record<string, RemoteNoteRevision[]>
   keys: Record<string, UserKeysRow>
   session: Session | null
 }
@@ -196,6 +198,23 @@ const remote: SyncRemote = {
   pushFolder: async (row: RemoteFolderWrite, base) => {
     devRequirePro()
     return write<RemoteFolder>('folders', row, base)
+  },
+  pushRevision: async (row: RemoteNoteRevision) => {
+    devRequirePro()
+    const s = load()
+    const map = s.revisions ?? {}
+    const list = map[row.noteId] ?? []
+    const idx = list.findIndex((r) => r.id === row.id)
+    if (idx >= 0) list[idx] = row
+    else list.push(row)
+    list.sort((a, b) => b.createdAt - a.createdAt)
+    map[row.noteId] = list.slice(0, 50)
+    s.revisions = map
+    save(s)
+  },
+  pullRevisions: async (noteId: string, limit = 50) => {
+    const s = load()
+    return (s.revisions?.[noteId] ?? []).slice(0, limit)
   },
 }
 

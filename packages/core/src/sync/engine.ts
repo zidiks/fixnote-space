@@ -2,11 +2,18 @@ import {
   type AccountKeys,
   decryptFolderName,
   decryptNote,
+  decryptNoteRevision,
   encryptFolderName,
   encryptNote,
+  encryptNoteRevision,
 } from '../crypto'
 import { mergeDailyNotes } from '../notes/daily'
-import { recordRevision } from '../notes/history'
+import {
+  MAX_REVISIONS_PER_NOTE,
+  NoteHistory,
+  type NoteRevisionSource,
+  recordRevision,
+} from '../notes/history'
 import { deriveTitle, toPlainText } from '../notes/markdown'
 import type { NoteType } from '../notes/types'
 import type { SqlDriver, SqlRow } from '../platform'
@@ -143,6 +150,7 @@ export class SyncEngine {
     if (push) {
       await this.pushFolders(report)
       await this.pushNotes(report)
+      await this.pushRevisions()
     }
     return report
   }
@@ -533,6 +541,90 @@ export class SyncEngine {
         )
       }
     }
+  }
+
+  /** Uploads dirty local revision snapshots of personal notes, E2EE per revision. */
+  private async pushRevisions(noteId?: string) {
+    if (!this.remote.pushRevision) return
+    const rows = await this.db.query<{
+      id: string
+      note_id: string
+      content: string
+      source: string
+      author: string
+      created_at: number
+    }>(
+      noteId
+        ? `SELECT r.id, r.note_id, r.content, r.source, r.author, r.created_at
+             FROM note_revisions r
+             JOIN notes n ON n.id = r.note_id
+            WHERE r.dirty = 1 AND r.note_id = ? AND n.shared_id IS NULL
+            ORDER BY r.created_at ASC LIMIT 50`
+        : `SELECT r.id, r.note_id, r.content, r.source, r.author, r.created_at
+             FROM note_revisions r
+             JOIN notes n ON n.id = r.note_id
+            WHERE r.dirty = 1 AND n.shared_id IS NULL
+            ORDER BY r.created_at ASC LIMIT 50`,
+      noteId ? [noteId] : [],
+    )
+    for (const r of rows) {
+      const sealed = encryptNoteRevision(this.keys, r.note_id, r.id, r.content)
+      try {
+        await this.remote.pushRevision({
+          id: r.id,
+          noteId: r.note_id,
+          wrappedKey: sealed.wrappedKey,
+          ciphertext: sealed.ciphertext,
+          source: r.source as NoteRevisionSource,
+          author: r.author,
+          createdAt: Number(r.created_at),
+        })
+      } catch {
+        // Non-fatal: a missing server table or transient error retries on the next sync.
+        break
+      }
+      // Clear dirty only if the coalesced revision was not updated again while uploading.
+      await this.db.execute('UPDATE note_revisions SET dirty = 0 WHERE id = ? AND created_at = ?', [
+        r.id,
+        Number(r.created_at),
+      ])
+    }
+  }
+
+  /**
+   * Pulls a personal note's cloud E2EE revision history on demand (when opening the History panel)
+   * and caches it in local SQLite. Pushes any local dirty revisions of this note first if allowed.
+   */
+  async fetchRevisions(noteId: string, opts: { push?: boolean } = {}): Promise<number> {
+    if (opts.push) await this.pushRevisions(noteId).catch(() => undefined)
+    if (!this.remote.pullRevisions) return 0
+    const remote = await this.remote.pullRevisions(noteId, MAX_REVISIONS_PER_NOTE)
+    const decrypted: {
+      id: string
+      content: string
+      source: NoteRevisionSource
+      author: string
+      createdAt: number
+    }[] = []
+    for (const r of remote) {
+      try {
+        const content = decryptNoteRevision(this.keys, r.noteId, r.id, {
+          wrappedKey: r.wrappedKey,
+          ciphertext: r.ciphertext,
+        })
+        decrypted.push({
+          id: r.id,
+          content,
+          source: r.source,
+          author: r.author,
+          createdAt: r.createdAt,
+        })
+      } catch {
+        // Skip unreadable revisions without breaking the rest of the history list.
+      }
+    }
+    await new NoteHistory(this.db).mergeRemote(noteId, decrypted)
+    return decrypted.length
   }
 
   /** Rows waiting to be pushed, for the sync status indicator. */

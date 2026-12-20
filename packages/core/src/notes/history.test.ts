@@ -1,9 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { cryptoReady, deriveKeys, newRecoverySecret } from '../crypto'
 import { prepareDatabase } from '../db/migrate'
 import { forgetLocalNotes } from '../local-data'
+import { SyncEngine } from '../sync/engine'
+import type { RemoteFolder, RemoteNote, RemoteNoteRevision, SyncRemote } from '../sync/types'
 import { createMemoryDriver } from '../testing/memory-driver'
 import { NoteHistory } from './history'
 import { NotesRepo } from './repo'
+
+beforeAll(cryptoReady)
 
 describe('NoteHistory', () => {
   it('records baseline, coalesces rapid edits, and keeps distinct checkpoints', async () => {
@@ -55,5 +60,85 @@ describe('NoteHistory', () => {
       delete: async () => undefined,
     })
     expect(await history.list(note.id)).toEqual([])
+  })
+
+  it('syncs E2EE personal note revisions across devices on demand', async () => {
+    const keys = deriveKeys(newRecoverySecret())
+    let seq = 0
+    const notes = new Map<string, RemoteNote>()
+    const folders = new Map<string, RemoteFolder>()
+    const revisions = new Map<string, RemoteNoteRevision[]>()
+
+    const remote: SyncRemote = {
+      pullFolders: async (after, limit) =>
+        [...folders.values()]
+          .filter((f) => f.seq > after)
+          .sort((a, b) => a.seq - b.seq)
+          .slice(0, limit),
+      pullNotes: async (after, limit) =>
+        [...notes.values()]
+          .filter((n) => n.seq > after)
+          .sort((a, b) => a.seq - b.seq)
+          .slice(0, limit),
+      pushFolder: async (row, base) => {
+        const cur = folders.get(row.id)
+        if (cur && cur.version !== base) return { ok: false, current: cur }
+        const next = { ...row, version: base + 1, seq: ++seq }
+        folders.set(row.id, next)
+        return { ok: true, version: next.version, seq: next.seq }
+      },
+      pushNote: async (row, base) => {
+        const cur = notes.get(row.id)
+        if (cur && cur.version !== base) return { ok: false, current: cur }
+        const next = { ...row, version: base + 1, seq: ++seq }
+        notes.set(row.id, next)
+        return { ok: true, version: next.version, seq: next.seq }
+      },
+      pushRevision: async (row) => {
+        const list = revisions.get(row.noteId) ?? []
+        const idx = list.findIndex((r) => r.id === row.id)
+        if (idx >= 0) list[idx] = row
+        else list.push(row)
+        list.sort((a, b) => b.createdAt - a.createdAt)
+        revisions.set(row.noteId, list.slice(0, 50))
+      },
+      pullRevisions: async (noteId, limit = 50) => (revisions.get(noteId) ?? []).slice(0, limit),
+    }
+
+    const dbA = await createMemoryDriver()
+    const dbB = await createMemoryDriver()
+    await prepareDatabase(dbA)
+    await prepareDatabase(dbB)
+    let ts = 2_000_000
+    const repoA = new NotesRepo(dbA, { now: () => ts })
+    const engineA = new SyncEngine(dbA, remote, keys, { now: () => ts })
+    const engineB = new SyncEngine(dbB, remote, keys, { now: () => ts })
+
+    const note = await repoA.createNote({ content: '# Secret Plan\nVersion one' })
+    ts += 10_000
+    await repoA.updateContent(note.id, '# Secret Plan\nVersion two')
+    ts += 180_000
+    await repoA.updateContent(note.id, '# Secret Plan\nVersion three')
+    await engineA.sync()
+
+    // Server stores ciphertext only (never plaintext).
+    const storedRemote = revisions.get(note.id) ?? []
+    expect(storedRemote).toHaveLength(3)
+    for (const r of storedRemote) {
+      expect(r.ciphertext).not.toContain('Secret Plan')
+      expect(r.ciphertext).not.toContain('Version')
+    }
+
+    // Fresh Device B pulls the note, then fetches revision history on demand.
+    await engineB.sync()
+    expect(await new NoteHistory(dbB).list(note.id)).toEqual([])
+    const fetched = await engineB.fetchRevisions(note.id)
+    expect(fetched).toBe(3)
+    const listB = await new NoteHistory(dbB).list(note.id)
+    expect(listB.map((r) => r.content)).toEqual([
+      '# Secret Plan\nVersion three',
+      '# Secret Plan\nVersion two',
+      '# Secret Plan\nVersion one',
+    ])
   })
 })

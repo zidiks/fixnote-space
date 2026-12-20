@@ -2,6 +2,8 @@ import type {
   CommentEventKind,
   CommentNotification,
   FolderNote,
+  NoteRevisionSource,
+  RemoteSharedRevision,
   SaveResult,
   SharedFolderMembership,
   SharedMember,
@@ -340,6 +342,46 @@ export function supabaseSharedRemote(client: SupabaseClient, userId: string): Sh
       } catch {
         // Best-effort email notification: never fail the invite itself.
       }
+    },
+    async pushSharedRevision(row) {
+      const { error } = await client.rpc('push_shared_revision', {
+        p_id: row.id,
+        p_shared: row.sharedId,
+        p_ciphertext: row.ciphertext,
+        p_source: row.source,
+        p_created_at: row.createdAt,
+      })
+      if (error && error.code !== '42883' && error.code !== 'PGRST202') throw toError(error)
+    },
+    async sharedRevisions(sharedId, limit = 50): Promise<RemoteSharedRevision[]> {
+      const { data, error } = await client
+        .from('shared_note_revisions')
+        .select('id, shared_id, ciphertext, source, author_id, author_email, created_at')
+        .eq('shared_id', sharedId)
+        .order('created_at', { ascending: false })
+        .limit(limit)
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return []
+        throw toError(error)
+      }
+      type Row = {
+        id: string
+        shared_id: string
+        ciphertext: string
+        source: NoteRevisionSource
+        author_id: string
+        author_email: string
+        created_at: number | string
+      }
+      return ((data ?? []) as Row[]).map((r) => ({
+        id: r.id,
+        sharedId: r.shared_id,
+        ciphertext: r.ciphertext,
+        source: r.source,
+        authorId: r.author_id,
+        authorEmail: r.author_email ?? '',
+        createdAt: Number(r.created_at),
+      }))
     },
   }
 }

@@ -1,6 +1,7 @@
 import {
   type AiAction,
   diffLines,
+  emailDisplayName,
   type Note,
   NoteHistory,
   type NoteRevision,
@@ -23,6 +24,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { docking, useUi } from '../app/store'
+import { fetchCloudNoteHistory, useAccount } from '../lib/account/account'
 import { useDb } from '../lib/db'
 import { useBackLayer } from '../lib/nav-history'
 import { DiffView } from './editor/AiEdit'
@@ -99,6 +101,8 @@ export function NoteHistoryPanel({
   const [filter, setFilter] = useState<FilterKind>('all')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [syncingCloud, setSyncingCloud] = useState(false)
+  const accountPhase = useAccount((s) => s.phase)
 
   const narrow = useUi((s) => s.narrow)
   const width = useUi((s) => s.width)
@@ -115,6 +119,23 @@ export function NoteHistoryPanel({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose])
+
+  // Pull cloud E2EE revisions on demand when the panel opens or switches notes.
+  useEffect(() => {
+    if (accountPhase !== 'ready') return
+    let alive = true
+    setSyncingCloud(true)
+    void fetchCloudNoteHistory(note.id, note.sharedId)
+      .then((count) => {
+        if (alive && count > 0) void qc.invalidateQueries({ queryKey: ['note-history', note.id] })
+      })
+      .finally(() => {
+        if (alive) setSyncingCloud(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [accountPhase, note.id, note.sharedId, qc])
 
   const history = useQuery({
     queryKey: ['note-history', note.id, note.updatedAt],
@@ -147,14 +168,20 @@ export function NoteHistoryPanel({
       }
     }
 
+    const allEmails = revisions.map((r) => r.author).filter((a) => a.includes('@'))
     const revEntries: HistoryEntry[] = revisions.map((rev, idx) => {
       const older = revisions[idx + 1]
+      const authorLabel = rev.author
+        ? rev.author.includes('@')
+          ? emailDisplayName(rev.author, allEmails)
+          : rev.author
+        : ''
       return {
         id: `rev:${rev.id}`,
         category: rev.source === 'ai' ? 'ai' : 'edits',
         source: rev.source,
-        heading: rev.author ? rev.author : sourceLabel(rev.source),
-        detail: rev.author ? sourceLabel(rev.source) : rev.title,
+        heading: authorLabel || sourceLabel(rev.source),
+        detail: authorLabel ? sourceLabel(rev.source) : rev.title,
         content: rev.content,
         previousContent: older?.content ?? null,
         createdAt: rev.createdAt,
@@ -262,7 +289,10 @@ export function NoteHistoryPanel({
     >
       {/* Header */}
       <div className="flex h-[52px] shrink-0 items-center justify-between px-4">
-        <h2 className="text-sm font-semibold">{t('note.historyTitle')}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold">{t('note.historyTitle')}</h2>
+          {syncingCloud ? <Spinner className="size-3 text-muted-foreground" /> : null}
+        </div>
         <Button variant="ghost" size="icon-sm" aria-label={t('window.close')} onClick={onClose}>
           <X className="size-4" />
         </Button>

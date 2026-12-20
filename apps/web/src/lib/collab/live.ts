@@ -104,7 +104,10 @@ export async function openShared(sharedId: string, isSkill = false): Promise<Liv
     readOnly,
     persist: async (markdown, opts) => {
       const snapshot = opts?.state ?? Y.encodeStateAsUpdate(doc)
-      const outside = await ctx.shared.saveDoc(sharedId, snapshot, markdown, opts)
+      const outside = await ctx.shared.saveDoc(sharedId, snapshot, markdown, {
+        ...opts,
+        historyAuthor: ctx.email,
+      })
       if (outside && !doc.isDestroyed) Y.applyUpdate(doc, outside, 'stored')
       if (opts?.onlyIfOutside && !outside) return
       // People in the note get each keystroke live; the server copy can wait for a short pause

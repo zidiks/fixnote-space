@@ -15,6 +15,7 @@ import {
   sealToPublicKey,
 } from '../crypto'
 import { prepareDatabase } from '../db/migrate'
+import { NoteHistory } from '../notes/history'
 import { NotesRepo, ReadOnlyError } from '../notes/repo'
 import type { BlobStore, SqlDriver } from '../platform'
 import { protectedReference } from '../privacy/reference'
@@ -1141,5 +1142,45 @@ describe('shared folders', () => {
       expect(await tree(d)).toEqual(['Trip'])
       expect(await where(d)).toMatchObject({ Plan: 'Trip', 'Hotel Roma': 'Trip' })
     }
+  })
+
+  it('syncs E2EE shared note revisions with author attribution across team members', async () => {
+    const { ann, bob, cat, id } = await setUp()
+    await bob.shared.acceptFolder(id)
+    await cat.shared.acceptFolder(id)
+
+    const annPlan = (await ann.repo.listNotes()).items.find((n) => n.title === 'Plan')
+    const sharedId = annPlan?.sharedId as string
+    expect(sharedId).toBeTruthy()
+
+    // Ann edits and syncs; Bob edits later and syncs.
+    await typeInEditor(ann, sharedId, (t) => t.insert(t.length, '\nAnn added agenda'))
+    await ann.shared.sync()
+    await bob.shared.sync()
+
+    offset += 180_000
+    await typeInEditor(bob, sharedId, (t) => t.insert(t.length, '\nBob added budget'))
+    await bob.shared.sync()
+
+    // Server stores only ciphertext (never plaintext).
+    const remoteRevs = server.revisions.get(sharedId) ?? []
+    expect(remoteRevs.length).toBeGreaterThanOrEqual(2)
+    for (const r of remoteRevs) {
+      expect(r.ciphertext).not.toContain('agenda')
+      expect(r.ciphertext).not.toContain('budget')
+    }
+
+    // Viewer Cat fetches cloud revision history on demand and sees both authors' edits.
+    await cat.shared.sync()
+    const catDoc = await cat.shared.doc(sharedId)
+    const count = await cat.shared.fetchRevisions(sharedId)
+    expect(count).toBeGreaterThanOrEqual(2)
+    const catHistory = await new NoteHistory(cat.db).list(catDoc?.noteId as string)
+    expect(catHistory.some((r) => r.author === 'ann@x.io' && r.content.includes('agenda'))).toBe(
+      true,
+    )
+    expect(catHistory.some((r) => r.author === 'bob@x.io' && r.content.includes('budget'))).toBe(
+      true,
+    )
   })
 })

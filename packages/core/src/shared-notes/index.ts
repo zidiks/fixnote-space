@@ -10,14 +10,16 @@ import {
   openFolderShareName,
   openKeyFromFolder,
   openSealedBox,
+  openSharedRevision,
   openSharedState,
   publicKeyB64,
   sealFolderShareName,
   sealKeyForFolder,
+  sealSharedRevision,
   sealSharedState,
   sealToPublicKey,
 } from '../crypto'
-import type { NoteRevisionSource } from '../notes/history'
+import { MAX_REVISIONS_PER_NOTE, NoteHistory, type NoteRevisionSource } from '../notes/history'
 import { deriveTitle } from '../notes/markdown'
 import type { NotesRepo } from '../notes/repo'
 import type { SqlDriver, SqlRow } from '../platform'
@@ -122,6 +124,17 @@ export type SaveResult =
   | { ok: true; version: number }
   | { ok: false; version: number; state: string | null }
 
+/** One revision of a shared note stored on the server, sealed with the note key. */
+export interface RemoteSharedRevision {
+  id: string
+  sharedId: string
+  ciphertext: string
+  source: NoteRevisionSource
+  authorId: string
+  authorEmail: string
+  createdAt: number
+}
+
 /** The server side (Supabase in the app, a fake in dev and tests). */
 export interface SharedRemote {
   memberships(): Promise<SharedMembership[]>
@@ -203,6 +216,16 @@ export interface SharedRemote {
   knownEmails?(): Promise<string[]>
   /** Best-effort email notification to an invited user (zero-knowledge: no titles or content). */
   notifyInvite?(kind: 'note' | 'folder', sharedId: string, recipientUserId: string): Promise<void>
+  /** Owner/admin/editors: upload an E2EE revision snapshot of a shared note. */
+  pushSharedRevision?(row: {
+    id: string
+    sharedId: string
+    ciphertext: string
+    source: NoteRevisionSource
+    createdAt: number
+  }): Promise<void>
+  /** Accepted members: list cloud E2EE revision snapshots of a shared note (newest first). */
+  sharedRevisions?(sharedId: string, limit?: number): Promise<RemoteSharedRevision[]>
 }
 
 /** Markdown ⇄ the editor's Yjs document. Needs the editor schema, so the app provides it. */
@@ -481,6 +504,87 @@ export class SharedNotes {
 
   async getProtectedFragment(sharedId: string, fragmentId: string) {
     return (await this.doc(sharedId)) ? this.remote.getFile(sharedId, fragmentId) : null
+  }
+
+  /** Uploads dirty local revision snapshots of editable shared notes, sealed with each note key. */
+  private async pushRevisions(sharedId?: string) {
+    if (!this.remote.pushSharedRevision) return
+    const rows = await this.db.query<{
+      id: string
+      content: string
+      source: string
+      created_at: number
+      shared_id: string
+      note_key: string
+    }>(
+      sharedId
+        ? `SELECT r.id, r.content, r.source, r.created_at, d.shared_id, d.note_key
+             FROM note_revisions r
+             JOIN shared_docs d ON d.note_id = r.note_id
+            WHERE r.dirty = 1 AND d.shared_id = ? AND d.role IN ('owner', 'admin', 'edit')
+            ORDER BY r.created_at ASC LIMIT 50`
+        : `SELECT r.id, r.content, r.source, r.created_at, d.shared_id, d.note_key
+             FROM note_revisions r
+             JOIN shared_docs d ON d.note_id = r.note_id
+            WHERE r.dirty = 1 AND d.role IN ('owner', 'admin', 'edit')
+            ORDER BY r.created_at ASC LIMIT 50`,
+      sharedId ? [sharedId] : [],
+    )
+    for (const r of rows) {
+      const ciphertext = sealSharedRevision(r.note_key, r.shared_id, r.id, r.content)
+      try {
+        await this.remote.pushSharedRevision({
+          id: r.id,
+          sharedId: r.shared_id,
+          ciphertext,
+          source: r.source as NoteRevisionSource,
+          createdAt: Number(r.created_at),
+        })
+      } catch {
+        // Non-fatal: e.g. revoked permission, deleted note, or server not migrated yet.
+        continue
+      }
+      await this.db.execute('UPDATE note_revisions SET dirty = 0 WHERE id = ? AND created_at = ?', [
+        r.id,
+        Number(r.created_at),
+      ])
+    }
+  }
+
+  /**
+   * Pulls a shared note's cloud E2EE revision history on demand (with server-stamped author
+   * emails) and caches it in local SQLite. Uploads this device's dirty revisions for the note
+   * first if editable.
+   */
+  async fetchRevisions(sharedId: string): Promise<number> {
+    const doc = await this.doc(sharedId)
+    if (!doc) return 0
+    if (canEdit(doc.role)) await this.pushRevisions(sharedId).catch(() => undefined)
+    if (!this.remote.sharedRevisions) return 0
+    const remote = await this.remote.sharedRevisions(sharedId, MAX_REVISIONS_PER_NOTE)
+    const decrypted: {
+      id: string
+      content: string
+      source: NoteRevisionSource
+      author: string
+      createdAt: number
+    }[] = []
+    for (const r of remote) {
+      try {
+        const content = openSharedRevision(doc.noteKey, sharedId, r.id, r.ciphertext)
+        decrypted.push({
+          id: r.id,
+          content,
+          source: r.source,
+          author: r.authorEmail,
+          createdAt: r.createdAt,
+        })
+      } catch {
+        // Skip unreadable revisions without breaking the rest of the history list.
+      }
+    }
+    await new NoteHistory(this.db).mergeRemote(doc.noteId, decrypted)
+    return decrypted.length
   }
 
   /** The shared folder behind a local folder, if it is one. */
@@ -806,6 +910,7 @@ export class SharedNotes {
       protect?: ProtectionChange
       base?: string
       historySource?: NoteRevisionSource
+      historyAuthor?: string
     } = {},
   ): Promise<Uint8Array | null> {
     return this.locked(async () => {
@@ -823,6 +928,7 @@ export class SharedNotes {
       const state = compactProtectedState(combined, text, opts.protect?.values)
       await this.repo.updateContent(doc.noteId, text, {
         ...(opts.historySource ? { historySource: opts.historySource } : {}),
+        ...(opts.historyAuthor ? { historyAuthor: opts.historyAuthor } : {}),
         ...(opts.protect
           ? { protect: opts.protect, base: opts.base, protectedSharedState: { sharedId, state } }
           : {}),
@@ -982,6 +1088,7 @@ export class SharedNotes {
         report.unreadable.push(shared_id)
       }
     }
+    await this.pushRevisions()
     const [pending] = await this.db.query<{ n: number }>(
       `SELECT (SELECT count(*) FROM shared_docs WHERE dirty = 1 AND role IN ('owner', 'admin', 'edit'))
             + (SELECT count(*) FROM shared_folders WHERE layout_dirty = 1 AND role IN ('owner', 'admin', 'edit')) AS n`,

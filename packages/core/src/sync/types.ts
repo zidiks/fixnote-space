@@ -1,3 +1,4 @@
+import type { NoteRevisionSource } from '../notes/history'
 import type { NoteType } from '../notes/types'
 
 /** A note as the server stores it: metadata in the clear, content sealed. */
@@ -37,6 +38,16 @@ export interface RemoteFolder {
   seq: number
 }
 
+export interface RemoteNoteRevision {
+  id: string
+  noteId: string
+  wrappedKey: string
+  ciphertext: string
+  source: NoteRevisionSource
+  author: string
+  createdAt: number
+}
+
 export type RemoteNoteWrite = Omit<RemoteNote, 'version' | 'seq'>
 export type RemoteFolderWrite = Omit<RemoteFolder, 'version' | 'seq'>
 
@@ -51,6 +62,9 @@ export interface SyncRemote {
   pullNotes(afterSeq: number, limit: number): Promise<RemoteNote[]>
   pushFolder(row: RemoteFolderWrite, baseVersion: number): Promise<PushResult<RemoteFolder>>
   pushNote(row: RemoteNoteWrite, baseVersion: number): Promise<PushResult<RemoteNote>>
+  /** Cloud E2EE note revision snapshots (optional for older backends/tests). */
+  pushRevision?(row: RemoteNoteRevision): Promise<void>
+  pullRevisions?(noteId: string, limit?: number): Promise<RemoteNoteRevision[]>
 }
 
 export interface SyncReport {

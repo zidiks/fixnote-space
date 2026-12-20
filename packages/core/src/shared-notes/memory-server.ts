@@ -2,6 +2,7 @@ import type { CommentEventKind, CommentNotification } from '../comments'
 import {
   type FolderNote,
   INVITE_DAYS,
+  type RemoteSharedRevision,
   type SaveResult,
   type SharedFolderMembership,
   type SharedMember,
@@ -64,6 +65,8 @@ export class MemorySharedServer {
   readonly files = new Map<string, string>()
   /** Unread & read comment notifications (`comment_events`). */
   readonly commentEvents: StoredCommentEvent[] = []
+  /** E2EE revision snapshots per shared note (`shared_note_revisions`). */
+  readonly revisions = new Map<string, RemoteSharedRevision[]>()
   /** Best-effort invite email notifications recorded in memory (for tests). */
   readonly inviteNotifications: {
     kind: 'note' | 'folder'
@@ -97,6 +100,7 @@ export class MemorySharedServer {
       ]),
       files: [...this.files.entries()],
       commentEvents: this.commentEvents,
+      revisions: [...this.revisions.entries()],
     })
   }
 
@@ -111,6 +115,7 @@ export class MemorySharedServer {
       folders?: [string, Stored<FolderRow>][]
       files?: [string, string][]
       commentEvents?: StoredCommentEvent[]
+      revisions?: [string, RemoteSharedRevision[]][]
     }
     server.seq = data.seq ?? 0
     for (const [id, u] of data.users ?? []) server.users.set(id, u)
@@ -120,6 +125,7 @@ export class MemorySharedServer {
       server.folders.set(id, { ...f, members: new Map(f.members) })
     for (const [path, b64] of data.files ?? []) server.files.set(path, b64)
     for (const ev of data.commentEvents ?? []) server.commentEvents.push(ev)
+    for (const [id, list] of data.revisions ?? []) server.revisions.set(id, list)
     return server
   }
 
@@ -253,6 +259,7 @@ export class MemorySharedServer {
       unshare: async (id) => {
         must(role(id) === 'owner', 'not the owner')
         this.notes.delete(id)
+        this.revisions.delete(id)
       },
       members: async (id) => (role(id) ? list(this.notes.get(id)?.members ?? new Map()) : []),
 
@@ -545,6 +552,34 @@ export class MemorySharedServer {
       },
       notifyInvite: async (kind, sharedId, recipientUserId) => {
         this.inviteNotifications.push({ kind, sharedId, fromUserId: userId, recipientUserId })
+      },
+      pushSharedRevision: async (row) => {
+        const n = this.notes.get(row.sharedId)
+        must(Boolean(n) && !n?.deleted, 'deleted')
+        must(canWrite(active(row.sharedId)), 'read only')
+        const list = this.revisions.get(row.sharedId) ?? []
+        const existingIdx = list.findIndex((r) => r.id === row.id)
+        if (existingIdx >= 0 && list[existingIdx]?.authorId !== userId) {
+          throw new Error('forbidden')
+        }
+        const entry: RemoteSharedRevision = {
+          id: row.id,
+          sharedId: row.sharedId,
+          ciphertext: row.ciphertext,
+          source: row.source,
+          authorId: userId,
+          authorEmail: this.users.get(userId)?.email ?? '',
+          createdAt: row.createdAt,
+        }
+        if (existingIdx >= 0) list[existingIdx] = entry
+        else list.push(entry)
+        list.sort((a, b) => b.createdAt - a.createdAt)
+        this.revisions.set(row.sharedId, list.slice(0, 50))
+      },
+      sharedRevisions: async (sharedId, limit = 50) => {
+        const n = this.notes.get(sharedId)
+        if (!n || n.deleted || !active(sharedId)) return []
+        return (this.revisions.get(sharedId) ?? []).slice(0, limit)
       },
     }
   }

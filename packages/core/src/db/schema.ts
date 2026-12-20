@@ -382,6 +382,11 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX note_revisions_note ON note_revisions(note_id, created_at DESC);
   `,
+  // 27: Cloud sync bookkeeping for note_revisions (dirty = 1 needs upload; 0 = synced/pulled).
+  `
+  ALTER TABLE note_revisions ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+  CREATE INDEX note_revisions_dirty ON note_revisions(dirty) WHERE dirty = 1;
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

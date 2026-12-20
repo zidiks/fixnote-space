@@ -138,6 +138,37 @@ export function decryptNote(keys: AccountKeys, noteId: string, sealed: SealedNot
   return sodium.to_string(open(dataKey, sealed.ciphertext, `note:${noteId}`, `note ${noteId}`))
 }
 
+/** Seals a personal note's revision content with a fresh data key bound to note + revision id. */
+export function encryptNoteRevision(
+  keys: AccountKeys,
+  noteId: string,
+  revisionId: string,
+  plaintext: string,
+): SealedNote {
+  const dataKey = sodium.randombytes_buf(32)
+  return {
+    wrappedKey: seal(keys.wrapKey, dataKey, `rdk:${noteId}:${revisionId}`),
+    ciphertext: seal(dataKey, sodium.from_string(plaintext), `rev:${noteId}:${revisionId}`),
+  }
+}
+
+export function decryptNoteRevision(
+  keys: AccountKeys,
+  noteId: string,
+  revisionId: string,
+  sealed: SealedNote,
+): string {
+  const dataKey = open(
+    keys.wrapKey,
+    sealed.wrappedKey,
+    `rdk:${noteId}:${revisionId}`,
+    `revision ${revisionId} key`,
+  )
+  return sodium.to_string(
+    open(dataKey, sealed.ciphertext, `rev:${noteId}:${revisionId}`, `revision ${revisionId}`),
+  )
+}
+
 export function encryptFolderName(keys: AccountKeys, folderId: string, name: string): string {
   return seal(keys.folderKey, sodium.from_string(name), `folder:${folderId}`)
 }
@@ -443,6 +474,27 @@ export function sealSharedState(noteKey: string, sharedId: string, state: Uint8A
 
 export function openSharedState(noteKey: string, sharedId: string, sealed: string): Uint8Array {
   return open(unb64(noteKey), sealed, `shared:${sharedId}`, 'shared note')
+}
+
+/** A shared note's revision Markdown sealed with the note key, bound to note + revision id. */
+export function sealSharedRevision(
+  noteKey: string,
+  sharedId: string,
+  revisionId: string,
+  plaintext: string,
+): string {
+  return seal(unb64(noteKey), sodium.from_string(plaintext), `srev:${sharedId}:${revisionId}`)
+}
+
+export function openSharedRevision(
+  noteKey: string,
+  sharedId: string,
+  revisionId: string,
+  sealed: string,
+): string {
+  return sodium.to_string(
+    open(unb64(noteKey), sealed, `srev:${sharedId}:${revisionId}`, 'shared revision'),
+  )
 }
 
 // ── Shared folders ───────────────────────────────────────────────────────────

@@ -28,7 +28,7 @@ type Tx = Pick<SqlDriver, 'execute' | 'query'>
 /** Rapid local edits within this window coalesce into one revision unless the delta is large. */
 const COALESCE_MS = 2 * 60_000
 const LARGE_EDIT_CHARS = 200
-const MAX_REVISIONS_PER_NOTE = 50
+export const MAX_REVISIONS_PER_NOTE = 50
 
 const toRevision = (r: RevisionRow): NoteRevision => ({
   id: r.id,
@@ -41,12 +41,14 @@ const toRevision = (r: RevisionRow): NoteRevision => ({
 })
 
 /**
- * Records a local snapshot of a note's text inside an active transaction.
+ * Records a snapshot of a note's text inside an active transaction.
  * - Captures the prior non-empty content as an initial baseline if no revisions exist yet, so the
  *   user can always restore back to the state before the first tracked edit.
  * - Coalesces rapid local edits (`source === 'edit'`) within 2 minutes so typing does not spam
  *   rows, while always creating distinct checkpoints for remote collab/sync, AI edits, restores,
  *   and large edits.
+ * - Marks locally authored revisions `dirty = 1` for cloud upload; locally synthesized `sync` /
+ *   `collab` echoes default to `dirty = 0` so the originating device uploads the authoritative row.
  * - Keeps at most `MAX_REVISIONS_PER_NOTE` snapshots per note.
  */
 export async function recordRevision(
@@ -58,6 +60,7 @@ export async function recordRevision(
     content: string
     source: NoteRevisionSource
     author?: string
+    dirty?: boolean
     now: number
     newId?: () => string
   },
@@ -66,6 +69,7 @@ export async function recordRevision(
   if (!opts.content.trim() && !opts.previousContent.trim()) return
   const makeId = opts.newId ?? (() => crypto.randomUUID())
   const author = opts.author ?? ''
+  const dirty = (opts.dirty ?? (opts.source !== 'sync' && opts.source !== 'collab')) ? 1 : 0
 
   const [latest] = await tx.query<RevisionRow>(
     `SELECT id, note_id, content, title, source, author, created_at
@@ -79,9 +83,16 @@ export async function recordRevision(
   if (!latest && opts.previousContent.trim()) {
     const baselineAt = Math.min(opts.previousAt, Math.max(0, opts.now - 1))
     await tx.execute(
-      `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at)
-       VALUES (?, ?, ?, ?, 'edit', '', ?)`,
-      [makeId(), opts.noteId, opts.previousContent, deriveTitle(opts.previousContent), baselineAt],
+      `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at, dirty)
+       VALUES (?, ?, ?, ?, 'edit', '', ?, ?)`,
+      [
+        makeId(),
+        opts.noteId,
+        opts.previousContent,
+        deriveTitle(opts.previousContent),
+        baselineAt,
+        dirty,
+      ],
     )
   }
 
@@ -97,18 +108,31 @@ export async function recordRevision(
 
   if (canCoalesce) {
     await tx.execute(
-      'UPDATE note_revisions SET content = ?, title = ?, created_at = ? WHERE id = ?',
+      'UPDATE note_revisions SET content = ?, title = ?, created_at = ?, dirty = 1 WHERE id = ?',
       [opts.content, deriveTitle(opts.content), opts.now, latest.id],
     )
     return
   }
 
   await tx.execute(
-    `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [makeId(), opts.noteId, opts.content, deriveTitle(opts.content), opts.source, author, opts.now],
+    `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at, dirty)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      makeId(),
+      opts.noteId,
+      opts.content,
+      deriveTitle(opts.content),
+      opts.source,
+      author,
+      opts.now,
+      dirty,
+    ],
   )
 
+  await pruneRevisions(tx, opts.noteId)
+}
+
+async function pruneRevisions(tx: Tx, noteId: string) {
   await tx.execute(
     `DELETE FROM note_revisions
       WHERE note_id = ?
@@ -118,11 +142,11 @@ export async function recordRevision(
            ORDER BY created_at DESC, rowid DESC
            LIMIT ?
         )`,
-    [opts.noteId, opts.noteId, MAX_REVISIONS_PER_NOTE],
+    [noteId, noteId, MAX_REVISIONS_PER_NOTE],
   )
 }
 
-/** Reads per-note local change history snapshots (`note_revisions`). */
+/** Reads and caches per-note revision history snapshots (`note_revisions`). */
 export class NoteHistory {
   constructor(private readonly db: SqlDriver) {}
 
@@ -146,5 +170,60 @@ export class NoteHistory {
       [id],
     )
     return row ? toRevision(row) : null
+  }
+
+  /**
+   * Merges revisions pulled from the cloud into local SQLite (`dirty = 0`).
+   * Preserves any unpushed local dirty row with the same id, and cleans up redundant local
+   * `sync`/`collab` echo rows whose content matches an authoritative cloud revision.
+   */
+  async mergeRemote(
+    noteId: string,
+    revisions: readonly {
+      id: string
+      content: string
+      source: NoteRevisionSource
+      author: string
+      createdAt: number
+    }[],
+  ): Promise<void> {
+    if (!revisions.length) return
+    await this.db.transaction(async (tx) => {
+      for (const rev of revisions) {
+        const [existing] = await tx.query<{ dirty: number }>(
+          'SELECT dirty FROM note_revisions WHERE id = ?',
+          [rev.id],
+        )
+        if (existing?.dirty === 1) continue
+        await tx.execute(
+          `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at, dirty)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+           ON CONFLICT (id) DO UPDATE SET
+             content = excluded.content,
+             title = excluded.title,
+             source = excluded.source,
+             author = excluded.author,
+             created_at = excluded.created_at,
+             dirty = 0`,
+          [
+            rev.id,
+            noteId,
+            rev.content,
+            deriveTitle(rev.content),
+            rev.source,
+            rev.author,
+            rev.createdAt,
+          ],
+        )
+        // Drop redundant locally synthesized sync/collab echoes with identical text near this revision.
+        await tx.execute(
+          `DELETE FROM note_revisions
+            WHERE note_id = ? AND id != ? AND dirty = 0 AND author = ''
+              AND source IN ('sync', 'collab') AND content = ?`,
+          [noteId, rev.id, rev.content],
+        )
+      }
+      await pruneRevisions(tx, noteId)
+    })
   }
 }
