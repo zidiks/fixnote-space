@@ -1,9 +1,11 @@
 import {
   type AccountKeys,
   decryptFolderName,
+  decryptLinkFolderName,
   decryptNote,
   decryptNoteRevision,
   encryptFolderName,
+  encryptLinkFolderName,
   encryptNote,
   encryptNoteRevision,
 } from '../crypto'
@@ -24,7 +26,14 @@ import {
 } from '../privacy/reference'
 import { scrubProtectedCopies } from '../privacy/scrub'
 import { merge3 } from './merge'
-import type { RemoteFolder, RemoteNote, SyncRemote, SyncReport } from './types'
+import type {
+  RemoteFolder,
+  RemoteLinkFolder,
+  RemoteLinkFolderItem,
+  RemoteNote,
+  SyncRemote,
+  SyncReport,
+} from './types'
 
 type Tx = Pick<SqlDriver, 'execute' | 'query'>
 
@@ -32,6 +41,8 @@ const PAGE = 200
 const MAX_PUSH_ATTEMPTS = 3
 const CURSOR_NOTES = 'sync.notes.seq'
 const CURSOR_FOLDERS = 'sync.folders.seq'
+const CURSOR_LINK_FOLDERS = 'sync.link_folders.seq'
+const CURSOR_LINK_FOLDER_ITEMS = 'sync.link_folder_items.seq'
 
 interface LocalNote extends SqlRow {
   id: string
@@ -64,6 +75,27 @@ interface LocalFolder extends SqlRow {
   created_at: number
   updated_at: number
   deleted_at: number | null
+  sync_version: number
+  dirty: number
+  local_rev: number
+}
+
+interface LocalLinkFolder extends SqlRow {
+  id: string
+  name: string
+  sort: number
+  created_at: number
+  updated_at: number
+  deleted_at: number | null
+  sync_version: number
+  dirty: number
+  local_rev: number
+}
+
+interface LocalLinkFolderItem extends SqlRow {
+  note_id: string
+  link_folder_id: string | null
+  updated_at: number
   sync_version: number
   dirty: number
   local_rev: number
@@ -147,9 +179,13 @@ export class SyncEngine {
     }
     await this.pullFolders(report)
     await this.pullNotes(report)
+    await this.pullLinkFolders(report)
+    await this.pullLinkFolderItems(report)
     if (push) {
       await this.pushFolders(report)
       await this.pushNotes(report)
+      await this.pushLinkFolders(report)
+      await this.pushLinkFolderItems(report)
       await this.pushRevisions()
     }
     return report
@@ -194,6 +230,87 @@ export class SyncEngine {
          sort = excluded.sort, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
          sync_version = excluded.sync_version, dirty = 0`,
       [r.id, r.parentId, name, r.sort, r.createdAt, r.updatedAt, r.deletedAt, r.version],
+    )
+    return true
+  }
+
+  private async pullLinkFolders(report: SyncReport) {
+    if (!this.remote.pullLinkFolders) return
+    let cursor = await getCursor(this.db, CURSOR_LINK_FOLDERS)
+    const rows: RemoteLinkFolder[] = []
+    for (;;) {
+      const page = await this.remote.pullLinkFolders(cursor, PAGE)
+      if (!page.length) break
+      rows.push(...page)
+      cursor = Math.max(cursor, ...page.map((r) => r.seq))
+      if (page.length < PAGE) break
+    }
+    if (!rows.length) return
+    await this.db.transaction(async (tx) => {
+      for (const row of rows) if (await this.applyLinkFolder(tx, row)) report.pulled++
+      await setCursor(tx, CURSOR_LINK_FOLDERS, cursor)
+    })
+  }
+
+  private async applyLinkFolder(tx: Tx, r: RemoteLinkFolder): Promise<boolean> {
+    const [local] = await tx.query<LocalLinkFolder>('SELECT * FROM link_folders WHERE id = ?', [
+      r.id,
+    ])
+    if (local && r.version <= local.sync_version) return false
+    const name = decryptLinkFolderName(this.keys, r.id, r.nameSealed)
+    if (local?.dirty && local.updated_at >= r.updatedAt) {
+      await tx.execute('UPDATE link_folders SET sync_version = ? WHERE id = ?', [r.version, r.id])
+      return true
+    }
+    await tx.execute(
+      `INSERT INTO link_folders (id, name, sort, created_at, updated_at, deleted_at,
+                                 sync_version, dirty, local_rev)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1)
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, sort = excluded.sort,
+         updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
+         sync_version = excluded.sync_version, dirty = 0`,
+      [r.id, name, r.sort, r.createdAt, r.updatedAt, r.deletedAt, r.version],
+    )
+    return true
+  }
+
+  private async pullLinkFolderItems(report: SyncReport) {
+    if (!this.remote.pullLinkFolderItems) return
+    let cursor = await getCursor(this.db, CURSOR_LINK_FOLDER_ITEMS)
+    const rows: RemoteLinkFolderItem[] = []
+    for (;;) {
+      const page = await this.remote.pullLinkFolderItems(cursor, PAGE)
+      if (!page.length) break
+      rows.push(...page)
+      cursor = Math.max(cursor, ...page.map((r) => r.seq))
+      if (page.length < PAGE) break
+    }
+    if (!rows.length) return
+    await this.db.transaction(async (tx) => {
+      for (const row of rows) if (await this.applyLinkFolderItem(tx, row)) report.pulled++
+      await setCursor(tx, CURSOR_LINK_FOLDER_ITEMS, cursor)
+    })
+  }
+
+  private async applyLinkFolderItem(tx: Tx, r: RemoteLinkFolderItem): Promise<boolean> {
+    const [local] = await tx.query<LocalLinkFolderItem>(
+      'SELECT * FROM link_folder_items WHERE note_id = ?',
+      [r.noteId],
+    )
+    if (local && r.version <= local.sync_version) return false
+    if (local?.dirty && local.updated_at >= r.updatedAt) {
+      await tx.execute('UPDATE link_folder_items SET sync_version = ? WHERE note_id = ?', [
+        r.version,
+        r.noteId,
+      ])
+      return true
+    }
+    await tx.execute(
+      `INSERT INTO link_folder_items (note_id, link_folder_id, updated_at, sync_version, dirty, local_rev)
+       VALUES (?, ?, ?, ?, 0, 1)
+       ON CONFLICT (note_id) DO UPDATE SET link_folder_id = excluded.link_folder_id,
+         updated_at = excluded.updated_at, sync_version = excluded.sync_version, dirty = 0`,
+      [r.noteId, r.linkFolderId, r.updatedAt, r.version],
     )
     return true
   }
@@ -543,6 +660,79 @@ export class SyncEngine {
     }
   }
 
+  private async pushLinkFolders(report: SyncReport) {
+    if (!this.remote.pushLinkFolder) return
+    const rows = await this.db.query<LocalLinkFolder>('SELECT * FROM link_folders WHERE dirty = 1')
+    for (const row of rows) {
+      let local: LocalLinkFolder | undefined = row
+      for (let attempt = 0; local && attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+        const res = await this.remote.pushLinkFolder(
+          {
+            id: local.id,
+            nameSealed: encryptLinkFolderName(this.keys, local.id, local.name),
+            sort: Number(local.sort),
+            createdAt: Number(local.created_at),
+            updatedAt: Number(local.updated_at),
+            deletedAt: local.deleted_at === null ? null : Number(local.deleted_at),
+          },
+          Number(local.sync_version),
+        )
+        if (!res) return
+        if (res.ok) {
+          await this.db.execute(
+            `UPDATE link_folders
+                SET sync_version = ?, dirty = CASE WHEN local_rev = ? THEN 0 ELSE 1 END
+              WHERE id = ?`,
+            [res.version, local.local_rev, local.id],
+          )
+          report.pushed++
+          break
+        }
+        await this.db.transaction((tx) => this.applyLinkFolder(tx, res.current))
+        ;[local] = await this.db.query<LocalLinkFolder>(
+          'SELECT * FROM link_folders WHERE id = ? AND dirty = 1',
+          [row.id],
+        )
+      }
+    }
+  }
+
+  private async pushLinkFolderItems(report: SyncReport) {
+    if (!this.remote.pushLinkFolderItem) return
+    const rows = await this.db.query<LocalLinkFolderItem>(
+      'SELECT * FROM link_folder_items WHERE dirty = 1',
+    )
+    for (const row of rows) {
+      let local: LocalLinkFolderItem | undefined = row
+      for (let attempt = 0; local && attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+        const res = await this.remote.pushLinkFolderItem(
+          {
+            noteId: local.note_id,
+            linkFolderId: local.link_folder_id,
+            updatedAt: Number(local.updated_at),
+          },
+          Number(local.sync_version),
+        )
+        if (!res) return
+        if (res.ok) {
+          await this.db.execute(
+            `UPDATE link_folder_items
+                SET sync_version = ?, dirty = CASE WHEN local_rev = ? THEN 0 ELSE 1 END
+              WHERE note_id = ?`,
+            [res.version, local.local_rev, local.note_id],
+          )
+          report.pushed++
+          break
+        }
+        await this.db.transaction((tx) => this.applyLinkFolderItem(tx, res.current))
+        ;[local] = await this.db.query<LocalLinkFolderItem>(
+          'SELECT * FROM link_folder_items WHERE note_id = ? AND dirty = 1',
+          [row.note_id],
+        )
+      }
+    }
+  }
+
   /** Uploads dirty local revision snapshots of personal notes, E2EE per revision. */
   private async pushRevisions(noteId?: string) {
     if (!this.remote.pushRevision) return
@@ -631,7 +821,9 @@ export class SyncEngine {
   async pendingCount(): Promise<number> {
     const [row] = await this.db.query<{ n: number }>(
       `SELECT (SELECT count(*) FROM notes WHERE dirty = 1 AND shared_id IS NULL)
-            + (SELECT count(*) FROM folders WHERE dirty = 1 AND shared_id IS NULL) AS n`,
+            + (SELECT count(*) FROM folders WHERE dirty = 1 AND shared_id IS NULL)
+            + (SELECT count(*) FROM link_folders WHERE dirty = 1)
+            + (SELECT count(*) FROM link_folder_items WHERE dirty = 1) AS n`,
     )
     return Number(row?.n ?? 0)
   }

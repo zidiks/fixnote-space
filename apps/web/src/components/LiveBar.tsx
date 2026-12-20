@@ -77,6 +77,8 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void, isSk
 
 /** How many faces the stack shows before "+N". */
 const MAX_FACES = 4
+/** Grace period before showing "Offline" while joining a room or during a brief reconnect. */
+const OFFLINE_GRACE_MS = 2500
 
 /** Under the note header of a shared note/skill: that it is shared, and who is in it now. */
 export function LiveBar({
@@ -115,8 +117,33 @@ export function LiveBar({
       live.session.onConnection = undefined
     }
   }, [live])
+  const connected = live.session.connected
+  const [offlineSession, setOfflineSession] = useState<LiveEditing | null>(null)
+  useEffect(() => {
+    if (connected) {
+      setOfflineSession(null)
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setOfflineSession(live)
+      return
+    }
+    setOfflineSession(null)
+    const timer = setTimeout(() => setOfflineSession(live), OFFLINE_GRACE_MS)
+    const onBrowserOffline = () => {
+      clearTimeout(timer)
+      setOfflineSession(live)
+    }
+    window.addEventListener('offline', onBrowserOffline)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('offline', onBrowserOffline)
+    }
+  }, [live, connected])
   // Out of the room (no network): edits stay on this device and go out when it is back.
-  const offline = !live.session.connected
+  const offline =
+    !connected &&
+    (offlineSession === live || (typeof navigator !== 'undefined' && navigator.onLine === false))
 
   // Everyone in the note now, this person last (as the others see them).
   const people: (LiveUser & { clientId: number; self?: boolean })[] = [

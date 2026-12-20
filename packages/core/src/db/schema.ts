@@ -387,6 +387,31 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE note_revisions ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
   CREATE INDEX note_revisions_dirty ON note_revisions(dirty) WHERE dirty = 1;
   `,
+  // 28: Account-wide E2EE sync for personal link folders and link-to-folder assignments.
+  // Rebuilds link_folder_items so note_id stores the canonical sync key (shared_id for shared links,
+  // note.id for personal links) and link_folder_id is nullable (tombstone when moved back to Personal).
+  `
+  ALTER TABLE link_folders ADD COLUMN deleted_at INTEGER;
+  ALTER TABLE link_folders ADD COLUMN sync_version INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE link_folders ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE link_folders ADD COLUMN local_rev INTEGER NOT NULL DEFAULT 1;
+
+  CREATE TABLE link_folder_items_v2 (
+    note_id        TEXT PRIMARY KEY,
+    link_folder_id TEXT,
+    updated_at     INTEGER NOT NULL,
+    sync_version   INTEGER NOT NULL DEFAULT 0,
+    dirty          INTEGER NOT NULL DEFAULT 1,
+    local_rev      INTEGER NOT NULL DEFAULT 1
+  );
+  INSERT OR REPLACE INTO link_folder_items_v2 (note_id, link_folder_id, updated_at, sync_version, dirty, local_rev)
+  SELECT COALESCE(n.shared_id, lfi.note_id), lfi.link_folder_id, lfi.updated_at, 0, 1, 1
+    FROM link_folder_items lfi
+    LEFT JOIN notes n ON n.id = lfi.note_id;
+  DROP TABLE link_folder_items;
+  ALTER TABLE link_folder_items_v2 RENAME TO link_folder_items;
+  CREATE INDEX link_folder_items_folder ON link_folder_items(link_folder_id);
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

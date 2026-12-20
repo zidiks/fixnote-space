@@ -12,6 +12,10 @@ import {
   type PushResult,
   type RemoteFolder,
   type RemoteFolderWrite,
+  type RemoteLinkFolder,
+  type RemoteLinkFolderItem,
+  type RemoteLinkFolderItemWrite,
+  type RemoteLinkFolderWrite,
   type RemoteNote,
   type RemoteNoteRevision,
   type RemoteNoteWrite,
@@ -51,6 +55,8 @@ interface ServerState {
   seq: number
   notes: Record<string, RemoteNote>
   folders: Record<string, RemoteFolder>
+  linkFolders?: Record<string, RemoteLinkFolder>
+  linkFolderItems?: Record<string, RemoteLinkFolderItem>
   revisions?: Record<string, RemoteNoteRevision[]>
   keys: Record<string, UserKeysRow>
   session: Session | null
@@ -198,6 +204,32 @@ const remote: SyncRemote = {
   pushFolder: async (row: RemoteFolderWrite, base) => {
     devRequirePro()
     return write<RemoteFolder>('folders', row, base)
+  },
+  pullLinkFolders: async (after, limit) => read(load().linkFolders ?? {}, after, limit),
+  pushLinkFolder: async (row: RemoteLinkFolderWrite, base) => {
+    devRequirePro()
+    const s = load()
+    const map = s.linkFolders ?? {}
+    const current = map[row.id]
+    if ((current?.version ?? 0) !== base && current) return { ok: false, current }
+    const next: RemoteLinkFolder = { ...row, version: base + 1, seq: ++s.seq }
+    map[row.id] = next
+    s.linkFolders = map
+    save(s)
+    return { ok: true, version: next.version, seq: next.seq }
+  },
+  pullLinkFolderItems: async (after, limit) => read(load().linkFolderItems ?? {}, after, limit),
+  pushLinkFolderItem: async (row: RemoteLinkFolderItemWrite, base) => {
+    devRequirePro()
+    const s = load()
+    const map = s.linkFolderItems ?? {}
+    const current = map[row.noteId]
+    if ((current?.version ?? 0) !== base && current) return { ok: false, current }
+    const next: RemoteLinkFolderItem = { ...row, version: base + 1, seq: ++s.seq }
+    map[row.noteId] = next
+    s.linkFolderItems = map
+    save(s)
+    return { ok: true, version: next.version, seq: next.seq }
   },
   pushRevision: async (row: RemoteNoteRevision) => {
     devRequirePro()

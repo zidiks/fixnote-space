@@ -4,6 +4,10 @@ import type {
   PushResult,
   RemoteFolder,
   RemoteFolderWrite,
+  RemoteLinkFolder,
+  RemoteLinkFolderItem,
+  RemoteLinkFolderItemWrite,
+  RemoteLinkFolderWrite,
   RemoteNote,
   RemoteNoteRevision,
   RemoteNoteWrite,
@@ -43,12 +47,34 @@ interface FolderRow {
   seq: number
 }
 
+interface LinkFolderRow {
+  id: string
+  name_sealed: string
+  sort: number
+  created_at: number
+  updated_at: number
+  deleted_at: number | null
+  version: number
+  seq: number
+}
+
+interface LinkFolderItemRow {
+  note_id: string
+  link_folder_id: string | null
+  updated_at: number
+  version: number
+  seq: number
+}
+
 type PushResponse<Row> = { ok: true; version: number; seq: number } | { ok: false; current: Row }
 
 // All columns: a server without a newer column (pinned_at before its migration) still syncs.
 const NOTE_COLUMNS = '*'
 const FOLDER_COLUMNS =
   'id, parent_id, name_sealed, sort, created_at, updated_at, deleted_at, version, seq'
+const LINK_FOLDER_COLUMNS =
+  'id, name_sealed, sort, created_at, updated_at, deleted_at, version, seq'
+const LINK_FOLDER_ITEM_COLUMNS = 'note_id, link_folder_id, updated_at, version, seq'
 
 const n = (v: number | string | null) => (v === null ? null : Number(v))
 
@@ -77,6 +103,25 @@ const toFolder = (r: FolderRow): RemoteFolder => ({
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
   deletedAt: n(r.deleted_at),
+  version: Number(r.version),
+  seq: Number(r.seq),
+})
+
+const toLinkFolder = (r: LinkFolderRow): RemoteLinkFolder => ({
+  id: r.id,
+  nameSealed: r.name_sealed,
+  sort: Number(r.sort),
+  createdAt: Number(r.created_at),
+  updatedAt: Number(r.updated_at),
+  deletedAt: n(r.deleted_at),
+  version: Number(r.version),
+  seq: Number(r.seq),
+})
+
+const toLinkFolderItem = (r: LinkFolderItemRow): RemoteLinkFolderItem => ({
+  noteId: r.note_id,
+  linkFolderId: r.link_folder_id,
+  updatedAt: Number(r.updated_at),
   version: Number(r.version),
   seq: Number(r.seq),
 })
@@ -146,6 +191,65 @@ export function supabaseRemote(client: SupabaseClient): SyncRemote {
       })
       if (error) throw toError(error)
       return unwrap(data as PushResponse<FolderRow>, toFolder)
+    },
+    async pullLinkFolders(after, limit) {
+      const { data, error } = await client
+        .from('link_folders')
+        .select(LINK_FOLDER_COLUMNS)
+        .gt('seq', after)
+        .order('seq')
+        .limit(limit)
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return []
+        throw toError(error)
+      }
+      return (data as LinkFolderRow[]).map(toLinkFolder)
+    },
+    async pushLinkFolder(row: RemoteLinkFolderWrite, baseVersion) {
+      const { data, error } = await client.rpc('push_link_folder', {
+        p_row: {
+          id: row.id,
+          name_sealed: row.nameSealed,
+          sort: row.sort,
+          created_at: row.createdAt,
+          updated_at: row.updatedAt,
+          deleted_at: row.deletedAt,
+        },
+        p_base_version: baseVersion,
+      })
+      if (error) {
+        if (error.code === '42883' || error.code === 'PGRST202') return null
+        throw toError(error)
+      }
+      return unwrap(data as PushResponse<LinkFolderRow>, toLinkFolder)
+    },
+    async pullLinkFolderItems(after, limit) {
+      const { data, error } = await client
+        .from('link_folder_items')
+        .select(LINK_FOLDER_ITEM_COLUMNS)
+        .gt('seq', after)
+        .order('seq')
+        .limit(limit)
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return []
+        throw toError(error)
+      }
+      return (data as LinkFolderItemRow[]).map(toLinkFolderItem)
+    },
+    async pushLinkFolderItem(row: RemoteLinkFolderItemWrite, baseVersion) {
+      const { data, error } = await client.rpc('push_link_folder_item', {
+        p_row: {
+          note_id: row.noteId,
+          link_folder_id: row.linkFolderId,
+          updated_at: row.updatedAt,
+        },
+        p_base_version: baseVersion,
+      })
+      if (error) {
+        if (error.code === '42883' || error.code === 'PGRST202') return null
+        throw toError(error)
+      }
+      return unwrap(data as PushResponse<LinkFolderItemRow>, toLinkFolderItem)
     },
     async pushRevision(row: RemoteNoteRevision) {
       const { error } = await client.rpc('push_note_revision', {

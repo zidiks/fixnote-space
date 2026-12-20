@@ -648,6 +648,7 @@ export class SharedNotes {
         [sharedId, noteId, noteKey, state, version, latest.content, this.userId],
       )
       await this.db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', [sharedId, noteId])
+      await this.migrateLinkFolderItem(noteId, sharedId)
     })
     await this.push(sharedId)
     return sharedId
@@ -1400,6 +1401,7 @@ export class SharedNotes {
       const existing = await this.doc(sharedId)
       if (existing) {
         await this.db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', [sharedId, noteId])
+        await this.migrateLinkFolderItem(noteId, sharedId)
         return
       }
       // Re-read the latest note content inside the lock so typing that happened while the
@@ -1423,7 +1425,25 @@ export class SharedNotes {
         ],
       )
       await this.db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', [sharedId, noteId])
+      await this.migrateLinkFolderItem(noteId, sharedId)
     })
+  }
+
+  /** Copies any personal link-folder assignment to the shared note's canonical sync key. */
+  private async migrateLinkFolderItem(fromKey: string, toKey: string) {
+    const ts = this.now()
+    await this.db.execute(
+      `INSERT INTO link_folder_items (note_id, link_folder_id, updated_at, sync_version, dirty, local_rev)
+       SELECT ?, link_folder_id, ?, 0, 1, 1
+         FROM link_folder_items
+        WHERE note_id = ? AND link_folder_id IS NOT NULL
+       ON CONFLICT (note_id) DO UPDATE SET
+         link_folder_id = excluded.link_folder_id,
+         updated_at = excluded.updated_at,
+         dirty = 1,
+         local_rev = link_folder_items.local_rev + 1`,
+      [toKey, ts, fromKey],
+    )
   }
 
   /** Forgets a shared folder here: a member's copy is deleted, the owner's folder stays. */

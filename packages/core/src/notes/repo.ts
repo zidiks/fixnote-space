@@ -116,7 +116,10 @@ const SUMMARY_COLUMNS = `
   n.id, n.folder_id, n.type, n.daily_date, n.title, n.pinned_at, n.shared_id, n.created_at,
   n.edited_at AS updated_at,
   (SELECT group_concat(nf.folder_id, ',') FROM note_folders nf WHERE nf.note_id = n.id) AS extra_folder_ids,
-  (SELECT lfi.link_folder_id FROM link_folder_items lfi WHERE lfi.note_id = n.id) AS link_folder_id,
+  (SELECT lfi.link_folder_id
+     FROM link_folder_items lfi
+     JOIN link_folders lf ON lf.id = lfi.link_folder_id AND lf.deleted_at IS NULL
+    WHERE lfi.note_id = COALESCE(n.shared_id, n.id)) AS link_folder_id,
   (SELECT d.role FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_role,
   (SELECT d.folder_shared_id FROM shared_docs d WHERE d.shared_id = n.shared_id) AS shared_folder_id`
 
@@ -212,10 +215,16 @@ function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } 
     where.push(`NOT ${SKILL_SQL}`)
   }
   if (filter.linkFolderId === null) {
-    where.push('NOT EXISTS (SELECT 1 FROM link_folder_items lfi WHERE lfi.note_id = n.id)')
+    where.push(
+      `NOT EXISTS (SELECT 1 FROM link_folder_items lfi
+         JOIN link_folders lf ON lf.id = lfi.link_folder_id AND lf.deleted_at IS NULL
+        WHERE lfi.note_id = COALESCE(n.shared_id, n.id) AND lfi.link_folder_id IS NOT NULL)`,
+    )
   } else if (typeof filter.linkFolderId === 'string') {
     where.push(
-      'EXISTS (SELECT 1 FROM link_folder_items lfi WHERE lfi.note_id = n.id AND lfi.link_folder_id = ?)',
+      `EXISTS (SELECT 1 FROM link_folder_items lfi
+         JOIN link_folders lf ON lf.id = lfi.link_folder_id AND lf.deleted_at IS NULL
+        WHERE lfi.note_id = COALESCE(n.shared_id, n.id) AND lfi.link_folder_id = ?)`,
     )
     params.push(filter.linkFolderId)
   }
@@ -942,11 +951,12 @@ export class NotesRepo {
     }>(
       `SELECT lf.id, lf.name, lf.sort,
               (SELECT count(*) FROM link_folder_items lfi
-                 JOIN notes n ON n.id = lfi.note_id
+                 JOIN notes n ON COALESCE(n.shared_id, n.id) = lfi.note_id
                 WHERE lfi.link_folder_id = lf.id
                   AND n.deleted_at IS NULL
                   AND ${LINK_SQL} AND NOT ${SKILL_SQL}) AS link_count
          FROM link_folders lf
+        WHERE lf.deleted_at IS NULL
         ORDER BY lf.sort ASC, lf.name COLLATE NOCASE ASC`,
     )
     return rows.map((r) => ({
@@ -963,12 +973,12 @@ export class NotesRepo {
     const id = this.newId()
     const ts = this.now()
     const [max] = await this.db.query<{ m: number | null }>(
-      'SELECT max(sort) AS m FROM link_folders',
+      'SELECT max(sort) AS m FROM link_folders WHERE deleted_at IS NULL',
     )
     const sort = Number(max?.m ?? 0) + 1
     await this.db.execute(
-      `INSERT INTO link_folders (id, name, sort, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO link_folders (id, name, sort, created_at, updated_at, sync_version, dirty, local_rev)
+       VALUES (?, ?, ?, ?, ?, 0, 1, 1)`,
       [id, clean, sort, ts, ts],
     )
     return { id, name: clean, sort, linkCount: 0 }
@@ -978,7 +988,9 @@ export class NotesRepo {
     const clean = name.trim()
     if (!clean) throw new Error('Folder name is empty')
     await this.db.execute(
-      `UPDATE link_folders SET name = ?, updated_at = ? WHERE id = ? AND name IS NOT ?`,
+      `UPDATE link_folders
+          SET name = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+        WHERE id = ? AND deleted_at IS NULL AND name IS NOT ?`,
       [clean, this.now(), id, clean],
     )
   }
@@ -991,7 +1003,9 @@ export class NotesRepo {
         const id = orderedIds[i]
         if (!id) continue
         await tx.execute(
-          `UPDATE link_folders SET sort = ?, updated_at = ? WHERE id = ? AND sort IS NOT ?`,
+          `UPDATE link_folders
+              SET sort = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+            WHERE id = ? AND deleted_at IS NULL AND sort IS NOT ?`,
           [i + 1, ts, id, i + 1],
         )
       }
@@ -999,22 +1013,36 @@ export class NotesRepo {
   }
 
   async setNoteLinkFolder(noteId: string, linkFolderId: string | null): Promise<void> {
+    const [noteRow] = await this.db.query<{ key: string }>(
+      'SELECT COALESCE(shared_id, id) AS key FROM notes WHERE id = ?',
+      [noteId],
+    )
+    const key = noteRow?.key ?? noteId
+    const ts = this.now()
     if (!linkFolderId) {
-      await this.db.execute('DELETE FROM link_folder_items WHERE note_id = ?', [noteId])
+      await this.db.execute(
+        `UPDATE link_folder_items
+            SET link_folder_id = NULL, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+          WHERE note_id = ? AND link_folder_id IS NOT NULL`,
+        [ts, key],
+      )
       return
     }
-    const ts = this.now()
     await this.db.execute(
-      `INSERT INTO link_folder_items (note_id, link_folder_id, updated_at)
-       VALUES (?, ?, ?)
-       ON CONFLICT (note_id) DO UPDATE SET link_folder_id = excluded.link_folder_id, updated_at = excluded.updated_at`,
-      [noteId, linkFolderId, ts],
+      `INSERT INTO link_folder_items (note_id, link_folder_id, updated_at, sync_version, dirty, local_rev)
+       VALUES (?, ?, ?, 0, 1, 1)
+       ON CONFLICT (note_id) DO UPDATE SET
+         link_folder_id = excluded.link_folder_id,
+         updated_at = excluded.updated_at,
+         dirty = 1,
+         local_rev = link_folder_items.local_rev + 1`,
+      [key, linkFolderId, ts],
     )
   }
 
   /**
-   * Deletes a personal link folder and soft-deletes its writable links (view-only shared links are
-   * left untouched and fall back to Personal). Never touches sidebar workspace folders or notes.
+   * Soft-deletes a personal link folder and soft-deletes its writable links (view-only shared links
+   * are left untouched and fall back to Personal). Never touches sidebar workspace folders or notes.
    */
   async deleteLinkFolder(id: string): Promise<{ deletedLinks: number }> {
     const ts = this.now()
@@ -1022,7 +1050,7 @@ export class NotesRepo {
       const linkRows = await tx.query<{ id: string; role: string | null }>(
         `SELECT n.id, (SELECT d.role FROM shared_docs d WHERE d.shared_id = n.shared_id) AS role
            FROM link_folder_items lfi
-           JOIN notes n ON n.id = lfi.note_id
+           JOIN notes n ON COALESCE(n.shared_id, n.id) = lfi.note_id
           WHERE lfi.link_folder_id = ?
             AND n.deleted_at IS NULL
             AND ${LINK_SQL} AND NOT ${SKILL_SQL}`,
@@ -1039,8 +1067,18 @@ export class NotesRepo {
         await tx.execute('DELETE FROM chunks WHERE note_id = ?', [r.id])
         deletedLinks++
       }
-      await tx.execute('DELETE FROM link_folder_items WHERE link_folder_id = ?', [id])
-      await tx.execute('DELETE FROM link_folders WHERE id = ?', [id])
+      await tx.execute(
+        `UPDATE link_folder_items
+            SET link_folder_id = NULL, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+          WHERE link_folder_id = ?`,
+        [ts, id],
+      )
+      await tx.execute(
+        `UPDATE link_folders
+            SET deleted_at = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+          WHERE id = ? AND deleted_at IS NULL`,
+        [ts, ts, id],
+      )
       return { deletedLinks }
     })
   }

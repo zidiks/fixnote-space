@@ -282,7 +282,10 @@ export async function findLinkNote(db: SqlDriver, url: string): Promise<SavedLin
     head: string
   }>(
     `SELECT n.id, n.folder_id,
-            (SELECT lfi.link_folder_id FROM link_folder_items lfi WHERE lfi.note_id = n.id) AS link_folder_id,
+            (SELECT lfi.link_folder_id
+               FROM link_folder_items lfi
+               JOIN link_folders lf ON lf.id = lfi.link_folder_id AND lf.deleted_at IS NULL
+              WHERE lfi.note_id = COALESCE(n.shared_id, n.id)) AS link_folder_id,
             substr(n.content, 1, 2000) AS head
        FROM notes n
       WHERE n.deleted_at IS NULL AND ${LINK_SQL} AND instr(lower(substr(n.content, 1, 2000)), ?) > 0

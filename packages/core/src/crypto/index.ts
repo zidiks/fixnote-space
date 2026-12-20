@@ -177,6 +177,16 @@ export function decryptFolderName(keys: AccountKeys, folderId: string, sealed: s
   return sodium.to_string(open(keys.folderKey, sealed, `folder:${folderId}`, `folder ${folderId}`))
 }
 
+export function encryptLinkFolderName(keys: AccountKeys, folderId: string, name: string): string {
+  return seal(keys.folderKey, sodium.from_string(name), `link-folder:${folderId}`)
+}
+
+export function decryptLinkFolderName(keys: AccountKeys, folderId: string, sealed: string): string {
+  return sodium.to_string(
+    open(keys.folderKey, sealed, `link-folder:${folderId}`, `link folder ${folderId}`),
+  )
+}
+
 export interface ProtectedFragmentIdentity {
   readonly noteId: string
   readonly fragmentId: string

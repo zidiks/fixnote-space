@@ -48,8 +48,31 @@ export interface RemoteNoteRevision {
   createdAt: number
 }
 
+export interface RemoteLinkFolder {
+  id: string
+  nameSealed: string
+  sort: number
+  createdAt: number
+  updatedAt: number
+  deletedAt: number | null
+  version: number
+  seq: number
+}
+
+export interface RemoteLinkFolderItem {
+  /** Canonical link key: personal note.id, or shared_id for shared link notes. */
+  noteId: string
+  /** Personal link folder id, or null when unassigned back to the default Personal tab. */
+  linkFolderId: string | null
+  updatedAt: number
+  version: number
+  seq: number
+}
+
 export type RemoteNoteWrite = Omit<RemoteNote, 'version' | 'seq'>
 export type RemoteFolderWrite = Omit<RemoteFolder, 'version' | 'seq'>
+export type RemoteLinkFolderWrite = Omit<RemoteLinkFolder, 'version' | 'seq'>
+export type RemoteLinkFolderItemWrite = Omit<RemoteLinkFolderItem, 'version' | 'seq'>
 
 export type PushResult<T> = { ok: true; version: number; seq: number } | { ok: false; current: T }
 
@@ -62,6 +85,17 @@ export interface SyncRemote {
   pullNotes(afterSeq: number, limit: number): Promise<RemoteNote[]>
   pushFolder(row: RemoteFolderWrite, baseVersion: number): Promise<PushResult<RemoteFolder>>
   pushNote(row: RemoteNoteWrite, baseVersion: number): Promise<PushResult<RemoteNote>>
+  /** Account-wide E2EE personal link folders (optional for older backends/tests). */
+  pullLinkFolders?(afterSeq: number, limit: number): Promise<RemoteLinkFolder[]>
+  pushLinkFolder?(
+    row: RemoteLinkFolderWrite,
+    baseVersion: number,
+  ): Promise<PushResult<RemoteLinkFolder> | null>
+  pullLinkFolderItems?(afterSeq: number, limit: number): Promise<RemoteLinkFolderItem[]>
+  pushLinkFolderItem?(
+    row: RemoteLinkFolderItemWrite,
+    baseVersion: number,
+  ): Promise<PushResult<RemoteLinkFolderItem> | null>
   /** Cloud E2EE note revision snapshots (optional for older backends/tests). */
   pushRevision?(row: RemoteNoteRevision): Promise<void>
   pullRevisions?(noteId: string, limit?: number): Promise<RemoteNoteRevision[]>

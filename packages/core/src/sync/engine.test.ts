@@ -451,4 +451,56 @@ describe('SyncEngine', () => {
     expect(r1.pushed + r2.pushed).toBe(1)
     expect(remote.notes.size).toBe(1)
   })
+
+  it('syncs E2EE personal link folders, order, assignments, unassignments, and deletes across devices', async () => {
+    const a = await device('a')
+    const b = await device('b')
+
+    const design = await a.repo.createLinkFolder('Design')
+    const tools = await a.repo.createLinkFolder('Tools')
+    const link1 = await a.repo.createNote({ content: '# Figma\n\nhttps://figma.com\n' })
+    const link2 = await a.repo.createNote({ content: '# Linear\n\nhttps://linear.app\n' })
+    await a.repo.setNoteLinkFolder(link1.id, design.id)
+    await a.repo.reorderLinkFolders([tools.id, design.id])
+    await a.repo.renameLinkFolder(design.id, 'UI Design')
+
+    await a.engine.sync()
+    expect(await a.engine.pendingCount()).toBe(0)
+
+    // Server stores only sealed folder names (no plaintext leak).
+    const rawServer = JSON.stringify([...remote.linkFolders.values()])
+    expect(rawServer).not.toContain('Design')
+    expect(rawServer).not.toContain('Tools')
+
+    // Device B pulls folders, order, and link assignments.
+    await b.engine.sync()
+    expect(await b.engine.pendingCount()).toBe(0)
+    const foldersOnB = await b.repo.listLinkFolders()
+    expect(foldersOnB.map((f) => [f.id, f.name, f.linkCount])).toEqual([
+      [tools.id, 'Tools', 0],
+      [design.id, 'UI Design', 1],
+    ])
+    const designLinksOnB = await b.repo.listNotes({
+      filter: { links: true, linkFolderId: design.id },
+    })
+    expect(designLinksOnB.items.map((n) => n.id)).toEqual([link1.id])
+    const personalLinksOnB = await b.repo.listNotes({
+      filter: { links: true, linkFolderId: null },
+    })
+    expect(personalLinksOnB.items.map((n) => n.id)).toEqual([link2.id])
+
+    // Device B moves link1 back to Personal and deletes Tools; Device A syncs both changes.
+    await b.repo.setNoteLinkFolder(link1.id, null)
+    await b.repo.deleteLinkFolder(tools.id)
+    await b.engine.sync()
+    await a.engine.sync()
+
+    expect((await a.repo.listLinkFolders()).map((f) => [f.id, f.name, f.linkCount])).toEqual([
+      [design.id, 'UI Design', 0],
+    ])
+    const personalOnA = await a.repo.listNotes({ filter: { links: true, linkFolderId: null } })
+    expect(personalOnA.items.map((n) => n.id).sort()).toEqual([link1.id, link2.id].sort())
+    expect(await a.engine.pendingCount()).toBe(0)
+    expect(await b.engine.pendingCount()).toBe(0)
+  })
 })

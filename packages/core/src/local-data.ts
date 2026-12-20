@@ -10,6 +10,8 @@ export async function unsyncedChanges(db: SqlDriver): Promise<number> {
   const [row] = await db.query<{ n: number }>(
     `SELECT (SELECT count(*) FROM notes WHERE dirty = 1 AND shared_id IS NULL)
           + (SELECT count(*) FROM folders WHERE dirty = 1 AND shared_id IS NULL)
+          + (SELECT count(*) FROM link_folders WHERE dirty = 1)
+          + (SELECT count(*) FROM link_folder_items WHERE dirty = 1)
           + (SELECT count(*) FROM attachments WHERE uploaded = 0)
           + (SELECT count(*) FROM kv WHERE key LIKE 'privacy.fragment.%' AND json_extract(value, '$.pending') = 1)
           + (SELECT count(*) FROM shared_docs WHERE dirty = 1)
