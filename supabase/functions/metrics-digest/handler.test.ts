@@ -212,6 +212,9 @@ Deno.test('a message that did not go out can be sent again', async () => {
       if (fail) throw new Error('Telegram 502')
       photos.push({ bytes: photo.length, caption })
     },
+    send: async () => {
+      if (fail) throw new Error('Telegram 502')
+    },
   })
   assertEquals((await handle(post(), d)).status, 500)
   fail = false
