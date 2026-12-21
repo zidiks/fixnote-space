@@ -181,7 +181,7 @@ function OutlinePopoverItem({
   const checkClamped = () => {
     const el = textRef.current
     if (!el) return
-    setClamped(el.scrollHeight > el.clientHeight + 1)
+    setClamped(el.scrollWidth > el.clientWidth + 1)
   }
 
   const button = (
@@ -193,12 +193,12 @@ function OutlinePopoverItem({
       onFocus={checkClamped}
       aria-current={active ? 'location' : undefined}
       className={cn(
-        'flex w-full items-start rounded-md py-1.5 pr-2.5 text-left transition-colors',
+        'flex w-full items-center rounded-md py-1.5 pr-2.5 text-left transition-colors',
         ITEM_INDENT[relLevel],
         active ? 'text-foreground' : 'text-muted-foreground/55 hover:text-foreground',
       )}
     >
-      <span ref={textRef} className="line-clamp-2 break-words text-[12.5px] leading-[1.35]">
+      <span ref={textRef} className="block min-w-0 flex-1 truncate text-[12.5px] leading-[1.35]">
         {heading.text}
       </span>
     </button>
