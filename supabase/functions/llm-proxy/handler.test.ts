@@ -374,7 +374,8 @@ Deno.test('records estimated tokens when the upstream stream errors mid-read', a
 })
 
 Deno.test('rejects malformed tools and tool messages', async () => {
-  const bad = (body: unknown) => handle(post(body, auth('t2')), env()).then((r) => r.status)
+  const bad = (body: unknown) =>
+    handle(post(body, auth('t2')), env({ perMinute: 10 })).then((r) => r.status)
   assertEquals(await bad({ ...ok, tools: [{ type: 'function', function: { name: 'x y' } }] }), 400)
   assertEquals(await bad({ ...ok, tools: 'all' }), 400)
   assertEquals(await bad({ messages: [{ role: 'tool', content: 'no id' }] }), 400)

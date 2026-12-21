@@ -371,11 +371,18 @@ pub fn start(app: AppHandle, app_data_dir: &Path) -> Result<EmbedBridgeState, St
         .name("fixnote-embed-bridge".into())
         .spawn(move || {
             for mut incoming in listener.incoming().flatten() {
-                let acquired = active
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                        (n < MAX_CONCURRENT_CONNECTIONS).then_some(n + 1)
-                    })
-                    .is_ok();
+                let acquired = loop {
+                    let cur = active.load(Ordering::Acquire);
+                    if cur >= MAX_CONCURRENT_CONNECTIONS {
+                        break false;
+                    }
+                    if active
+                        .compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok()
+                    {
+                        break true;
+                    }
+                };
                 if !acquired {
                     send_http(
                         &mut incoming,
