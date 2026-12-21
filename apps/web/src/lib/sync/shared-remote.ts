@@ -353,6 +353,14 @@ export function supabaseSharedRemote(client: SupabaseClient, userId: string): Sh
       })
       if (error && error.code !== '42883' && error.code !== 'PGRST202') throw toError(error)
     },
+    async redactSharedRevision(sharedId, revisionId, ciphertext) {
+      const { error } = await client.rpc('redact_shared_revision', {
+        p_shared: sharedId,
+        p_id: revisionId,
+        p_ciphertext: ciphertext,
+      })
+      if (error && error.code !== '42883' && error.code !== 'PGRST202') throw toError(error)
+    },
     async sharedRevisions(sharedId, limit = 50): Promise<RemoteSharedRevision[]> {
       const { data, error } = await client
         .from('shared_note_revisions')

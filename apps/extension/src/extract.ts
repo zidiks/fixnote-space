@@ -180,8 +180,26 @@ export function readPage(): PageCapture {
     .slice(0, 601)
   if (!root) return page
   // Walk visible nodes only. Never copy form values, draft editors, dialogs or hidden text.
-  const skip =
-    'script,style,noscript,nav,footer,aside,form,input,textarea,select,iframe,svg,button,dialog,template,[contenteditable]:not([contenteditable="false"]),[aria-hidden="true"],[hidden],[inert],[role="navigation"],[role="dialog"],[role="banner"],[role="complementary"],#comments,.comments,.related-posts,.advertisement'
+  const skipTags = new Set([
+    'SCRIPT',
+    'STYLE',
+    'NOSCRIPT',
+    'NAV',
+    'FOOTER',
+    'ASIDE',
+    'FORM',
+    'INPUT',
+    'TEXTAREA',
+    'SELECT',
+    'IFRAME',
+    'SVG',
+    'BUTTON',
+    'DIALOG',
+    'TEMPLATE',
+  ])
+  const skipAttr =
+    '[contenteditable]:not([contenteditable="false"]),[aria-hidden="true"],[hidden],[inert],[role="navigation"],[role="dialog"],[role="banner"],[role="complementary"],#comments,.comments,.related-posts,.advertisement'
+  const skip = `script,style,noscript,nav,footer,aside,form,input,textarea,select,iframe,svg,button,dialog,template,${skipAttr}`
   if (
     root.closest(skip) ||
     root.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false
@@ -198,7 +216,8 @@ export function readPage(): PageCapture {
       parts.push(value)
       return
     }
-    if (!(node instanceof HTMLElement) || node.matches(skip)) return
+    if (!(node instanceof HTMLElement)) return
+    if (skipTags.has(node.tagName) || node.hidden || node.matches(skipAttr)) return
     const style = getComputedStyle(node)
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return
     const block = /^(P|DIV|LI|H[1-6]|BR|TR|PRE|BLOCKQUOTE|SECTION|HEADER|ARTICLE|DT|DD)$/.test(

@@ -182,8 +182,17 @@ export function isPrivateAddress(ip: string): boolean {
     }
     // 100::/64 (Discard-Only, RFC 6666)
     if (w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0) return true
-    // 2001:db8::/32 (Documentation)
-    if (w0 === 0x2001 && w1 === 0x0db8) return true
+    // 2001:0000::/32 (Teredo), 2001:2::/48 (Benchmarking), 2001:10::/28 & 2001:20::/28 (ORCHID), 2001:db8::/32 (Docs)
+    if (w0 === 0x2001) {
+      if (w1 === 0x0000 || w1 === 0x0db8) return true
+      if (w1 === 0x0002 && w2 === 0x0000) return true
+      if ((w1 & 0xfff0) === 0x0010 || (w1 & 0xfff0) === 0x0020) return true
+    }
+    // 2002::/16 (6to4 — can embed private IPv4 in w1..w2)
+    if (w0 === 0x2002) return true
+    // 3fff::/20 (Documentation, RFC 9637) and 5f00::/16 (SRv6)
+    if (w0 === 0x3fff && (w1 & 0xf000) === 0x0000) return true
+    if (w0 === 0x5f00) return true
     // fc00::/7 (Unique Local)
     if ((w0 & 0xfe00) === 0xfc00) return true
     // fe80::/10 (Link-Local) and fec0::/10 (Deprecated Site-Local)
@@ -272,7 +281,11 @@ export async function handle(req: Request, deps: UnfurlDeps, now = Date.now()): 
     const location = res.headers.get('location')
     if (res.status >= 300 && res.status < 400 && location) {
       await res.body?.cancel()
-      target = new URL(location, url).href
+      try {
+        target = new URL(location, url).href
+      } catch {
+        return jsonError(502, 'Invalid redirect URL')
+      }
       res = null
       continue
     }
@@ -290,19 +303,25 @@ export async function handle(req: Request, deps: UnfurlDeps, now = Date.now()): 
   if (/html/i.test(contentType) && res.body) {
     const limit = includeBody ? BODY_MAX_BYTES : MAX_BYTES
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
-    html = ''
+    const chunks: string[] = []
+    let totalLen = 0
+    let tail = ''
     try {
-      while (html.length < limit && (includeBody ? !hasBodyEnd(html) : !hasHeadEnd(html))) {
+      while (totalLen < limit) {
         const { value, done } = await reader.read()
         if (done) break
-        html += value
+        chunks.push(value)
+        totalLen += value.length
+        const window = tail + value
+        if (includeBody ? hasBodyEnd(window) : hasHeadEnd(window)) break
+        tail = window.slice(-16)
       }
     } catch {
       // timed out mid-page: use what arrived
     } finally {
       await reader.cancel().catch(() => undefined)
     }
-    html = html.slice(0, limit)
+    html = chunks.join('').slice(0, limit)
   } else {
     await res.body?.cancel()
   }

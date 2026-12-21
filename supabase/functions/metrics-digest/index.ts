@@ -309,9 +309,23 @@ async function sendPhoto(photo: Uint8Array, caption: string) {
   if (!res.ok) throw new Error(`Telegram photo ${res.status}`)
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 Deno.serve((req) => {
   const token = env('FIXNOTE_OVERVIEW_PROJECT_TOKEN')
   const deps: DigestDeps = {
+    async verifyTicket(ticket) {
+      if (!UUID_RE.test(ticket)) return false
+      const { data, error } = await db.rpc('consume_cron_ticket', {
+        p_job: 'metrics-digest',
+        p_ticket: ticket,
+      })
+      if (error) {
+        console.error('consume_cron_ticket failed', error.message)
+        return false
+      }
+      return data === true
+    },
     overview:
       token && env('POSTHOG_PROJECT_ID') === '381138'
         ? (day, stats, cohorts) => publishOverview(token, day, stats, cohorts)

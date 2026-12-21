@@ -116,15 +116,13 @@ class WatchfulIndexer extends Indexer {
       chunk_cnt: number
       indexed_notes: number
       max_idx: number
-      sum_idx: number
     }>(
       `SELECT
          (SELECT count(*) FROM chunks) AS chunk_cnt,
          (SELECT count(*) FROM notes WHERE deleted_at IS NULL AND indexed_at IS NOT NULL) AS indexed_notes,
-         (SELECT coalesce(max(indexed_at), 0) FROM notes WHERE deleted_at IS NULL) AS max_idx,
-         (SELECT coalesce(sum(indexed_at), 0) FROM notes WHERE deleted_at IS NULL) AS sum_idx`,
+         (SELECT coalesce(max(indexed_at), 0) FROM notes WHERE deleted_at IS NULL) AS max_idx`,
     )
-    return `${Number(row?.chunk_cnt ?? 0)}:${Number(row?.indexed_notes ?? 0)}:${Number(row?.max_idx ?? 0)}:${Number(row?.sum_idx ?? 0)}`
+    return `${Number(row?.chunk_cnt ?? 0)}:${Number(row?.indexed_notes ?? 0)}:${Number(row?.max_idx ?? 0)}`
   }
 
   override async all() {

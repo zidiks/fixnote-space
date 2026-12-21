@@ -35,6 +35,16 @@ const store: ExtensionStore = {
       expired: new Date(data.expires_at).getTime() < Date.now(),
     }
   },
+  async claimApprovedRequest(id, secretHash) {
+    const { data, error } = await db.rpc('claim_extension_request', {
+      p_id: id,
+      p_secret_hash: secretHash,
+    })
+    if (error || !Array.isArray(data) || !data.length) return null
+    const row = data[0] as { user_id?: string | null; label?: string | null }
+    if (!row.user_id) return null
+    return { userId: row.user_id, label: row.label ?? '' }
+  },
   async deleteRequest(id) {
     await db.from('extension_requests').delete().eq('id', id)
   },

@@ -202,6 +202,7 @@ interface NoteRow {
   title: string
   content: string
   updated_at: number
+  raw_updated_at: number
   indexed_at: number | null
 }
 
@@ -209,7 +210,7 @@ async function scopeNoteIds(db: SqlDriver, scope: ChatScope): Promise<Set<string
   if (scope.kind === 'all') return null
   if (scope.kind === 'note') return new Set([scope.id])
   const rows = await db.query<{ id: string }>(
-    `WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)
+    `WITH RECURSIVE sub(id) AS (SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)
      SELECT n.id FROM notes n WHERE n.deleted_at IS NULL AND n.folder_id IN (SELECT id FROM sub)`,
     [scope.id],
   )
@@ -416,11 +417,20 @@ export async function retrieve(
     const missing = ids.filter((id) => !notes.has(id))
     if (!missing.length) return
     const rows = await db.query<NoteRow & { [k: string]: string | number | null }>(
-      `SELECT id, title, content, edited_at AS updated_at, indexed_at FROM notes
+      `SELECT id, title, content, edited_at AS updated_at, updated_at AS raw_updated_at, indexed_at FROM notes
         WHERE deleted_at IS NULL AND id IN (${missing.map(() => '?').join(',')})`,
       missing,
     )
     for (const r of rows) notes.set(r.id, r)
+  }
+  const chunkCache = new Map<string, ReturnType<typeof chunkNote>>()
+  const chunksOf = (note: NoteRow) => {
+    let cached = chunkCache.get(note.id)
+    if (!cached) {
+      cached = chunkNote(note.content)
+      chunkCache.set(note.id, cached)
+    }
+    return cached
   }
 
   // Single note: everything in it is relevant context.
@@ -550,10 +560,16 @@ export async function retrieve(
         : Math.max(2, Math.ceil(primaryStems.length * 0.42))
 
   // Direct exact-ID SQL scan guarantees codes like `18210202000011000160` or `INV-2026-8841` never miss.
+  const folderScopeSql =
+    scope.kind === 'folder'
+      ? ` AND n.folder_id IN (WITH RECURSIVE sub(id) AS (SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id) SELECT id FROM sub)`
+      : ''
+  const folderScopeParams = scope.kind === 'folder' ? [scope.id] : []
+
   if (exactIds.length) {
     const exactRows = await db.query<{ id: string }>(
-      `SELECT id FROM notes WHERE deleted_at IS NULL AND (${exactIds.map(() => 'instr(lower(content), ?) > 0').join(' OR ')}) LIMIT 20`,
-      exactLowers,
+      `SELECT n.id FROM notes n WHERE n.deleted_at IS NULL${folderScopeSql} AND (${exactIds.map(() => 'instr(lower(n.content), ?) > 0').join(' OR ')}) LIMIT 20`,
+      [...folderScopeParams, ...exactLowers],
     )
     const ids = exactRows.map((r) => r.id).filter((id) => !allowed || allowed.has(id))
     await loadNotes(ids)
@@ -561,7 +577,7 @@ export async function retrieve(
     for (const id of ids) {
       const note = notes.get(id)
       if (!note || isSkillNote(note)) continue
-      const chunks = chunkNote(note.content)
+      const chunks = chunksOf(note)
       const best = chunks
         .map((c) => {
           const low = c.text.toLowerCase()
@@ -578,9 +594,9 @@ export async function retrieve(
   if (match) {
     const hits = await db.query<{ id: string }>(
       `SELECT n.id FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
-        WHERE notes_fts MATCH ? AND n.deleted_at IS NULL
+        WHERE notes_fts MATCH ? AND n.deleted_at IS NULL${folderScopeSql}
         ORDER BY bm25(notes_fts, 4.0, 1.0) LIMIT 50`,
-      [match],
+      [match, ...folderScopeParams],
     )
     const ids = hits.map((h) => h.id).filter((id) => !allowed || allowed.has(id))
     await loadNotes(ids)
@@ -603,7 +619,7 @@ export async function retrieve(
       const coverage = primaryStems.length ? matchedPrimary / primaryStems.length : 1
       const titleLower = note.title.toLowerCase()
       const titleHit = primaryStems.some((s) => stemMatches(titleLower, s))
-      const chunks = chunkNote(note.content)
+      const chunks = chunksOf(note)
       const allStems = [...new Set([...primaryStems, ...extraStems])]
       const best = chunks
         .map((c) => {
@@ -699,10 +715,10 @@ export async function retrieve(
           if (!note || isSkillNote(note)) continue
           let text = texts.get(`${t.noteId}:${t.ord}`)
           // Freshness + protected-fragment safety: if the note changed after indexing, re-chunk live.
-          const isStale =
-            note.indexed_at === null || Number(note.indexed_at) < Number(note.updated_at)
+          const latestTs = Math.max(Number(note.updated_at), Number(note.raw_updated_at ?? 0))
+          const isStale = note.indexed_at === null || Number(note.indexed_at) < latestTs
           if (text === undefined || isStale) {
-            const liveChunks = chunkNote(note.content)
+            const liveChunks = chunksOf(note)
             text = liveChunks[t.ord]?.text ?? liveChunks[0]?.text
           }
           if (!text) continue

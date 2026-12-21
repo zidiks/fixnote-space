@@ -291,11 +291,23 @@ export class AuditLog {
       const current = (await this.states([c.noteId])).get(c.noteId)
       if (current?.content !== c.before.content)
         await this.repo.updateContent(c.noteId, c.before.content)
-      if (current?.folderId !== c.before.folderId)
-        await this.repo.moveNote(c.noteId, c.before.folderId)
+      if (current?.folderId !== c.before.folderId) {
+        let targetFolder = c.before.folderId
+        if (targetFolder) {
+          const [exists] = await this.db.query<{ id: string }>(
+            'SELECT id FROM folders WHERE id = ? AND deleted_at IS NULL',
+            [targetFolder],
+          )
+          if (!exists) targetFolder = null
+        }
+        await this.repo.moveNote(c.noteId, targetFolder)
+      }
     }
     for (const c of folderChanges) if (!c.before) await this.repo.deleteFolder(c.folderId)
-    await this.db.execute('UPDATE ai_actions SET undone_at = ? WHERE id = ?', [this.now(), id])
+    await this.db.execute(
+      'UPDATE ai_actions SET undone_at = ? WHERE id = ? AND undone_at IS NULL',
+      [this.now(), id],
+    )
     return { ok: true }
   }
 }

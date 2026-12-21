@@ -31,10 +31,14 @@ pub fn system_audio_supported() -> bool {
 
 /// Starts recording (stopping one that runs); fails when it cannot start at all.
 #[tauri::command]
-pub fn system_audio_start(events: Channel<SystemAudioEvent>) -> Result<(), String> {
-    start(move |event| {
-        let _ = events.send(event);
+pub async fn system_audio_start(events: Channel<SystemAudioEvent>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        start(move |event| {
+            let _ = events.send(event);
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -135,8 +139,15 @@ struct Downsampler {
 
 impl Downsampler {
     fn new(from: u32, to: u32) -> Self {
-        let from = from.max(to);
-        let cutoff = (to as f64 / from as f64) * 0.94;
+        let from = from.max(1);
+        let to = to.max(1);
+        // Downsampling filters at `(to / from) * 0.94`; upsampling (e.g. 8 kHz Bluetooth HFP →
+        // 16 kHz) keeps up to `0.94` of the input Nyquist to suppress imaging while interpolating.
+        let cutoff = if from > to {
+            (to as f64 / from as f64) * 0.94
+        } else {
+            0.94
+        };
         let half = if from == to {
             0
         } else {
@@ -975,6 +986,23 @@ mod tests {
         let mut out = Vec::new();
         same.push(0.25, &mut out);
         assert_eq!(out, vec![0.25]);
+    }
+
+    #[test]
+    fn upsamples_8k_bluetooth_hfp_to_16k() {
+        let mut d = Downsampler::new(8_000, 16_000);
+        let mut dc = Vec::new();
+        for _ in 0..8_000 {
+            d.push(0.5, &mut dc);
+        }
+        assert!((15_900..=16_000).contains(&dc.len()));
+        assert!(dc[100..].iter().all(|v| (v - 0.5).abs() < 1e-3));
+
+        let mut d = Downsampler::new(8_000, 16_000);
+        let mut out = Vec::new();
+        tone(1000.0, 8_000, 1).for_each(|s| d.push(s, &mut out));
+        assert!((15_900..=16_000).contains(&out.len()));
+        assert!((rms(&out[200..]) - std::f32::consts::FRAC_1_SQRT_2).abs() < 0.02);
     }
 
     #[test]

@@ -2,6 +2,7 @@ import { deriveExcerpt, toPlainText } from '../notes/markdown'
 import type { NotesRepo } from '../notes/repo'
 import type { SqlDriver } from '../platform'
 import { containsProtectedReference } from '../privacy/reference'
+import { SKILL_SQL } from '../skills'
 import type { AuditLog } from './audit'
 
 /** One proposed change, waiting for Accept or Reject. */
@@ -157,10 +158,6 @@ export interface TidyLabels {
  * duplicates. Nothing changes until a suggestion is accepted; every accepted one is recorded in
  * the audit log and can be undone there.
  */
-/** Notes shared with this account to view only are never suggested for changes. */
-const WRITABLE = `NOT EXISTS (SELECT 1 FROM shared_docs d
-  WHERE d.shared_id = notes.shared_id AND d.role = 'view')`
-
 export class Tidy {
   constructor(
     private readonly db: SqlDriver,
@@ -177,15 +174,18 @@ export class Tidy {
     const limit = opts.limit ?? 40
     const rows = opts.noteIds?.length
       ? await this.db.query<NoteRow & Record<string, string | number | null>>(
-          `SELECT id, title, content, folder_id, updated_at FROM notes
-            WHERE deleted_at IS NULL AND type = 'text' AND ${WRITABLE}
-              AND id IN (${opts.noteIds.map(() => '?').join(',')})`,
+          `SELECT n.id, n.title, n.content, n.folder_id, n.updated_at FROM notes n
+            WHERE n.deleted_at IS NULL AND n.type = 'text' AND NOT ${SKILL_SQL}
+              AND NOT EXISTS (SELECT 1 FROM shared_docs d WHERE d.shared_id = n.shared_id AND d.role = 'view')
+              AND n.id IN (${opts.noteIds.map(() => '?').join(',')})`,
           opts.noteIds,
         )
       : await this.db.query<NoteRow & Record<string, string | number | null>>(
-          `SELECT id, title, content, folder_id, updated_at FROM notes
-            WHERE deleted_at IS NULL AND type = 'text' AND length(trim(content)) > 0 AND ${WRITABLE}
-            ORDER BY (folder_id IS NULL) DESC, updated_at DESC LIMIT ?`,
+          `SELECT n.id, n.title, n.content, n.folder_id, n.updated_at FROM notes n
+            WHERE n.deleted_at IS NULL AND n.type = 'text' AND length(trim(n.content)) > 0
+              AND NOT ${SKILL_SQL}
+              AND NOT EXISTS (SELECT 1 FROM shared_docs d WHERE d.shared_id = n.shared_id AND d.role = 'view')
+            ORDER BY (n.folder_id IS NULL) DESC, n.updated_at DESC LIMIT ?`,
           [limit * 3],
         )
     const decided = new Set(
@@ -221,8 +221,10 @@ export class Tidy {
   /** Duplicate pairs among all notes, as merge suggestions (no model needed). */
   async duplicateSuggestions(): Promise<NewTidySuggestion[]> {
     const rows = await this.db.query<NoteRow & Record<string, string | number | null>>(
-      `SELECT id, title, content, folder_id, updated_at FROM notes
-        WHERE deleted_at IS NULL AND type = 'text' ORDER BY updated_at DESC LIMIT 500`,
+      `SELECT n.id, n.title, n.content, n.folder_id, n.updated_at FROM notes n
+        WHERE n.deleted_at IS NULL AND n.type = 'text' AND NOT ${SKILL_SQL}
+          AND NOT EXISTS (SELECT 1 FROM shared_docs d WHERE d.shared_id = n.shared_id AND d.role = 'view')
+        ORDER BY n.updated_at DESC LIMIT 500`,
     )
     const byId = new Map(rows.map((r) => [r.id, r]))
     return findDuplicates(
@@ -379,7 +381,12 @@ export class Tidy {
   }
 
   async pendingCount(): Promise<number> {
-    return (await this.pending()).length
+    const [row] = await this.db.query<{ n: number }>(
+      `SELECT count(*) AS n FROM tidy_suggestions s
+         JOIN notes n ON n.id = s.note_id AND n.deleted_at IS NULL
+        WHERE s.status = 'pending'`,
+    )
+    return Number(row?.n ?? 0)
   }
 
   async reject(id: string): Promise<void> {
@@ -408,10 +415,13 @@ export class Tidy {
   /** Applies one suggestion; returns the audit action id (for Undo), or null if nothing changed. */
   async accept(s: TidySuggestion, provider: string, labels: TidyLabels): Promise<string | null> {
     const note = await this.repo.getNote(s.noteId)
-    await this.db.execute(`UPDATE tidy_suggestions SET status = 'accepted' WHERE id = ?`, [s.id])
-    if (!note) return null
+    if (!note) {
+      await this.db.execute(`UPDATE tidy_suggestions SET status = 'accepted' WHERE id = ?`, [s.id])
+      return null
+    }
     const title = note.title
     if (s.kind === 'move') {
+      const hasProtected = containsProtectedReference(note.content)
       const { action } = await this.audit.track(
         { kind: 'tidy.move', summary: labels.move(s.folderName, title), provider },
         [s.noteId],
@@ -421,16 +431,30 @@ export class Tidy {
             return {}
           }
           let folderId = s.folderId
+          const createdFolders: string[] = []
+          const folders = await this.repo.listFolders()
           if (s.newFolder || !folderId) {
-            const existing = (await this.repo.listFolders()).find(
+            const existing = folders.find(
               (f) => f.name.toLocaleLowerCase() === s.folderName.toLocaleLowerCase(),
             )
-            folderId = existing?.id ?? (await this.repo.createFolder(s.folderName)).id
+            if (existing) {
+              folderId = existing.id
+            } else {
+              folderId = (await this.repo.createFolder(s.folderName)).id
+              createdFolders.push(folderId)
+            }
+          }
+          if (hasProtected && folderId) {
+            const targetFolder = folders.find((f) => f.id === folderId)
+            if (targetFolder?.shared || targetFolder?.access) {
+              throw new Error('Cannot move a note with protected passages into a shared folder.')
+            }
           }
           await this.repo.moveNote(s.noteId, folderId)
-          return {}
+          return createdFolders.length ? { createdFolders } : {}
         },
       )
+      await this.db.execute(`UPDATE tidy_suggestions SET status = 'accepted' WHERE id = ?`, [s.id])
       return action.changes.length ? action.id : null
     }
     if (s.kind === 'title') {
@@ -442,6 +466,7 @@ export class Tidy {
           return {}
         },
       )
+      await this.db.execute(`UPDATE tidy_suggestions SET status = 'accepted' WHERE id = ?`, [s.id])
       return action.changes.length ? action.id : null
     }
     const other = await this.repo.getNote(s.otherId)
@@ -449,8 +474,10 @@ export class Tidy {
       !other ||
       containsProtectedReference(note.content) ||
       containsProtectedReference(other.content)
-    )
+    ) {
+      await this.db.execute(`UPDATE tidy_suggestions SET status = 'accepted' WHERE id = ?`, [s.id])
       return null
+    }
     const { action } = await this.audit.track(
       { kind: 'tidy.merge', summary: labels.merge(title, other.title), provider },
       [s.noteId, s.otherId],
@@ -460,6 +487,7 @@ export class Tidy {
         return {}
       },
     )
+    await this.db.execute(`UPDATE tidy_suggestions SET status = 'accepted' WHERE id = ?`, [s.id])
     return action.id
   }
 }

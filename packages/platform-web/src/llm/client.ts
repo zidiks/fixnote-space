@@ -333,10 +333,26 @@ export function createLocalLlm(): LocalLlm {
       }
       const messages = toLocal(body.messages)
       const encoder = new TextEncoder()
+      let closed = false
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
-          const send = (data: unknown) =>
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`))
+          const send = (data: unknown) => {
+            if (closed) return
+            try {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`))
+            } catch {
+              closed = true
+            }
+          }
+          const close = () => {
+            if (closed) return
+            closed = true
+            try {
+              controller.close()
+            } catch {
+              // Already closed/cancelled.
+            }
+          }
           afterBenchmark = false
           idle.begin()
           generateWithRecovery(
@@ -348,15 +364,24 @@ export function createLocalLlm(): LocalLlm {
           )
             .then(
               () => {
-                controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-                controller.close()
+                if (!closed) {
+                  try {
+                    controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+                  } catch {
+                    closed = true
+                  }
+                }
+                close()
               },
               (err: unknown) => {
                 send({ error: { message: err instanceof Error ? err.message : String(err) } })
-                controller.close()
+                close()
               },
             )
             .finally(() => idle.end(afterBenchmark ? IDLE_BENCHMARK_MS : undefined))
+        },
+        cancel() {
+          closed = true
         },
       })
       return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })

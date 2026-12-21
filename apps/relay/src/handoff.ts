@@ -40,14 +40,14 @@ export class ConsentHandoff extends DurableObject<HandoffEnv> {
     return this.box.consumeStaged(userId)
   }
 
-  async put(result: ConsentResult): Promise<'ok' | 'exists'> {
-    const r = await this.box.put(result)
+  async put(result: ConsentResult, pollToken?: string): Promise<'ok' | 'exists'> {
+    const r = await this.box.put(result, pollToken)
     if (r === 'ok') await this.ctx.storage.setAlarm(Date.now() + CONSENT_TTL_MS)
     return r
   }
 
-  take(): Promise<TakeResult> {
-    return this.box.take()
+  take(pollToken?: string): Promise<TakeResult> {
+    return this.box.take(pollToken)
   }
 
   override async alarm() {

@@ -1,6 +1,7 @@
 import { CHAT_CLEARED_KEY, CHAT_SUMMARY_KEY, voiceKeys } from './ai/chat'
 import { ASSISTANT_MEMORY_KEY } from './ai/memory'
 import type { BlobStore, SqlDriver } from './platform'
+import { parseProtectedReference, protectedReferenceMatches } from './privacy/reference'
 
 /**
  * Changes on this device the server does not have yet: notes, folders and files not pushed, and
@@ -13,6 +14,7 @@ export async function unsyncedChanges(db: SqlDriver): Promise<number> {
           + (SELECT count(*) FROM link_folders WHERE dirty = 1)
           + (SELECT count(*) FROM link_folder_items WHERE dirty = 1)
           + (SELECT count(*) FROM attachments WHERE uploaded = 0)
+          + (SELECT count(*) FROM note_revisions WHERE dirty = 1)
           + (SELECT count(*) FROM kv WHERE key LIKE 'privacy.fragment.%' AND json_extract(value, '$.pending') = 1)
           + (SELECT count(*) FROM shared_docs WHERE dirty = 1)
           + (SELECT count(*) FROM shared_folders WHERE layout_dirty = 1) AS n`,
@@ -29,9 +31,25 @@ export async function unsyncedChanges(db: SqlDriver): Promise<number> {
  */
 export async function forgetLocalNotes(db: SqlDriver, blobs: BlobStore): Promise<void> {
   const files = await db.query<{ id: string }>('SELECT id FROM attachments')
+  const protectedIds = new Set<string>()
   const protectedFiles = await db.query<{ key: string }>(
     "SELECT key FROM kv WHERE key LIKE 'privacy.fragment.%'",
   )
+  for (const { key } of protectedFiles) {
+    const id = key.slice('privacy.fragment.'.length)
+    if (/^[0-9a-f-]{36}$/.test(id)) protectedIds.add(id)
+  }
+  const refRows = await db.query<{ content: string }>(
+    `SELECT content FROM notes WHERE instr(content, '⟦fixnote-private:v1:') > 0
+     UNION ALL
+     SELECT content FROM note_revisions WHERE instr(content, '⟦fixnote-private:v1:') > 0`,
+  )
+  for (const { content } of refRows) {
+    for (const m of protectedReferenceMatches(content)) {
+      const ref = parseProtectedReference(m[0])
+      if (ref && /^[0-9a-f-]{36}$/.test(ref.fragmentId)) protectedIds.add(ref.fragmentId)
+    }
+  }
   const recordings = await voiceKeys(db)
   await db.transaction(async (tx) => {
     for (const table of [
@@ -41,6 +59,7 @@ export async function forgetLocalNotes(db: SqlDriver, blobs: BlobStore): Promise
       'chat_messages',
       'link_previews',
       'attachments',
+      'note_attachments',
       'ai_actions',
       'tidy_suggestions',
       'sync_conflicts',
@@ -59,15 +78,26 @@ export async function forgetLocalNotes(db: SqlDriver, blobs: BlobStore): Promise
     ])
       await tx.execute(`DELETE FROM ${table}`)
     await tx.execute(
-      `DELETE FROM kv WHERE key LIKE 'sync.%' OR key LIKE 'capture.%' OR key LIKE 'mcp.remote%' OR key LIKE 'privacy.%' OR key IN (?, ?, ?, ?)`,
+      `DELETE FROM kv
+        WHERE key LIKE 'sync.%'
+           OR key LIKE 'capture.%'
+           OR key LIKE 'mcp.remote%'
+           OR key LIKE 'mcp.savings.%'
+           OR key LIKE 'privacy.%'
+           OR key LIKE 'links.%'
+           OR key LIKE 'folder.%'
+           OR key IN (?, ?, ?, ?, ?)`,
       // What the assistant knows about the user is about this account, not the device.
-      ['mcp.scope', CHAT_SUMMARY_KEY, CHAT_CLEARED_KEY, ASSISTANT_MEMORY_KEY],
+      [
+        'mcp.scope',
+        'note_attachments.backfilled',
+        CHAT_SUMMARY_KEY,
+        CHAT_CLEARED_KEY,
+        ASSISTANT_MEMORY_KEY,
+      ],
     )
   })
   for (const { id } of files) await blobs.delete(`att/${id}`).catch(() => undefined)
-  for (const { key } of protectedFiles) {
-    const id = key.slice('privacy.fragment.'.length)
-    if (/^[0-9a-f-]{36}$/.test(id)) await blobs.delete(`protected/${id}`).catch(() => undefined)
-  }
+  for (const id of protectedIds) await blobs.delete(`protected/${id}`).catch(() => undefined)
   for (const key of recordings) await blobs.delete(key).catch(() => undefined)
 }

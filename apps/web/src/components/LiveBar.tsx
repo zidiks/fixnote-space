@@ -56,7 +56,7 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void, isSk
     void openShared(sharedId, isSkill)
       .then((l) => {
         if (!alive) {
-          l?.session.destroy()
+          l?.close()
           return
         }
         opened = l
@@ -67,7 +67,7 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void, isSk
       .finally(() => alive && setOpening(false))
     return () => {
       alive = false
-      opened?.session.destroy()
+      opened?.close()
       setLive(null)
     }
   }, [sharedId, phase, localOnly, generation, isSkill])

@@ -14,6 +14,8 @@ import {
   MAX_REVISIONS_PER_NOTE,
   NoteHistory,
   type NoteRevisionSource,
+  REVISION_FREEZE_IDLE_MS,
+  REVISION_FREEZE_SPAN_MS,
   recordRevision,
 } from '../notes/history'
 import { deriveTitle, toPlainText } from '../notes/markdown'
@@ -317,9 +319,27 @@ export class SyncEngine {
 
   private async pullNotes(report: SyncReport) {
     let cursor = await getCursor(this.db, CURSOR_NOTES)
+    let retriedFolders = false
     for (;;) {
       const page = await this.remote.pullNotes(cursor, PAGE)
       if (!page.length) break
+      // If a note references a folder created concurrently after pullFolders ran, pull folders once
+      // before applying this page so the note lands in its folder instead of dropping to Inbox.
+      if (!retriedFolders) {
+        const folderIds = [
+          ...new Set(page.map((r) => r.folderId).filter((id): id is string => Boolean(id))),
+        ]
+        if (folderIds.length) {
+          const present = await this.db.query<{ id: string }>(
+            `SELECT id FROM folders WHERE id IN (${folderIds.map(() => '?').join(',')})`,
+            folderIds,
+          )
+          if (present.length < folderIds.length) {
+            retriedFolders = true
+            await this.pullFolders(report)
+          }
+        }
+      }
       cursor = Math.max(cursor, ...page.map((r) => r.seq))
       await this.db.transaction(async (tx) => {
         for (const row of page) await this.applyNote(tx, row, report)
@@ -575,11 +595,14 @@ export class SyncEngine {
 
   private async pushFolders(report: SyncReport) {
     // Someone else's shared folder (its copy here) is theirs, not part of this account's folders.
-    const rows = await this.db.query<LocalFolder>(
-      'SELECT * FROM folders WHERE dirty = 1 AND shared_id IS NULL',
+    const ids = await this.db.query<{ id: string }>(
+      'SELECT id FROM folders WHERE dirty = 1 AND shared_id IS NULL',
     )
-    for (const row of rows) {
-      let local: LocalFolder | undefined = row
+    for (const { id } of ids) {
+      let [local] = await this.db.query<LocalFolder>(
+        'SELECT * FROM folders WHERE id = ? AND dirty = 1 AND shared_id IS NULL',
+        [id],
+      )
       for (let attempt = 0; local && attempt < MAX_PUSH_ATTEMPTS; attempt++) {
         const res = await this.remote.pushFolder(
           {
@@ -607,8 +630,8 @@ export class SyncEngine {
           await this.applyFolder(tx, res.current)
         })
         ;[local] = await this.db.query<LocalFolder>(
-          'SELECT * FROM folders WHERE id = ? AND dirty = 1',
-          [row.id],
+          'SELECT * FROM folders WHERE id = ? AND dirty = 1 AND shared_id IS NULL',
+          [id],
         )
       }
     }
@@ -616,11 +639,14 @@ export class SyncEngine {
 
   private async pushNotes(report: SyncReport) {
     // Shared notes sync as shared notes (SharedNotes), not as this account's personal ones.
-    const rows = await this.db.query<LocalNote>(
-      'SELECT * FROM notes WHERE dirty = 1 AND shared_id IS NULL',
+    const ids = await this.db.query<{ id: string }>(
+      'SELECT id FROM notes WHERE dirty = 1 AND shared_id IS NULL',
     )
-    for (const row of rows) {
-      let local: LocalNote | undefined = row
+    for (const { id } of ids) {
+      let [local] = await this.db.query<LocalNote>(
+        'SELECT * FROM notes WHERE id = ? AND dirty = 1 AND shared_id IS NULL',
+        [id],
+      )
       for (let attempt = 0; local && attempt < MAX_PUSH_ATTEMPTS; attempt++) {
         const sealed = encryptNote(this.keys, local.id, local.content)
         const res = await this.remote.pushNote(
@@ -653,8 +679,8 @@ export class SyncEngine {
         }
         await this.db.transaction((tx) => this.applyNote(tx, res.current, report))
         ;[local] = await this.db.query<LocalNote>(
-          'SELECT * FROM notes WHERE id = ? AND dirty = 1',
-          [row.id],
+          'SELECT * FROM notes WHERE id = ? AND dirty = 1 AND shared_id IS NULL',
+          [id],
         )
       }
     }
@@ -662,9 +688,12 @@ export class SyncEngine {
 
   private async pushLinkFolders(report: SyncReport) {
     if (!this.remote.pushLinkFolder) return
-    const rows = await this.db.query<LocalLinkFolder>('SELECT * FROM link_folders WHERE dirty = 1')
-    for (const row of rows) {
-      let local: LocalLinkFolder | undefined = row
+    const ids = await this.db.query<{ id: string }>('SELECT id FROM link_folders WHERE dirty = 1')
+    for (const { id } of ids) {
+      let [local] = await this.db.query<LocalLinkFolder>(
+        'SELECT * FROM link_folders WHERE id = ? AND dirty = 1',
+        [id],
+      )
       for (let attempt = 0; local && attempt < MAX_PUSH_ATTEMPTS; attempt++) {
         const res = await this.remote.pushLinkFolder(
           {
@@ -691,7 +720,7 @@ export class SyncEngine {
         await this.db.transaction((tx) => this.applyLinkFolder(tx, res.current))
         ;[local] = await this.db.query<LocalLinkFolder>(
           'SELECT * FROM link_folders WHERE id = ? AND dirty = 1',
-          [row.id],
+          [id],
         )
       }
     }
@@ -699,11 +728,14 @@ export class SyncEngine {
 
   private async pushLinkFolderItems(report: SyncReport) {
     if (!this.remote.pushLinkFolderItem) return
-    const rows = await this.db.query<LocalLinkFolderItem>(
-      'SELECT * FROM link_folder_items WHERE dirty = 1',
+    const ids = await this.db.query<{ note_id: string }>(
+      'SELECT note_id FROM link_folder_items WHERE dirty = 1',
     )
-    for (const row of rows) {
-      let local: LocalLinkFolderItem | undefined = row
+    for (const { note_id } of ids) {
+      let [local] = await this.db.query<LocalLinkFolderItem>(
+        'SELECT * FROM link_folder_items WHERE note_id = ? AND dirty = 1',
+        [note_id],
+      )
       for (let attempt = 0; local && attempt < MAX_PUSH_ATTEMPTS; attempt++) {
         const res = await this.remote.pushLinkFolderItem(
           {
@@ -727,7 +759,7 @@ export class SyncEngine {
         await this.db.transaction((tx) => this.applyLinkFolderItem(tx, res.current))
         ;[local] = await this.db.query<LocalLinkFolderItem>(
           'SELECT * FROM link_folder_items WHERE note_id = ? AND dirty = 1',
-          [row.note_id],
+          [note_id],
         )
       }
     }
@@ -743,21 +775,35 @@ export class SyncEngine {
       source: string
       author: string
       created_at: number
+      started_at: number | null
+      local_rev: number
     }>(
       noteId
-        ? `SELECT r.id, r.note_id, r.content, r.source, r.author, r.created_at
+        ? `SELECT r.id, r.note_id, r.content, r.source, r.author, r.created_at, r.started_at, r.local_rev
              FROM note_revisions r
              JOIN notes n ON n.id = r.note_id
             WHERE r.dirty = 1 AND r.note_id = ? AND n.shared_id IS NULL
             ORDER BY r.created_at ASC LIMIT 50`
-        : `SELECT r.id, r.note_id, r.content, r.source, r.author, r.created_at
+        : `SELECT r.id, r.note_id, r.content, r.source, r.author, r.created_at, r.started_at, r.local_rev
              FROM note_revisions r
              JOIN notes n ON n.id = r.note_id
             WHERE r.dirty = 1 AND n.shared_id IS NULL
             ORDER BY r.created_at ASC LIMIT 50`,
       noteId ? [noteId] : [],
     )
+    const now = this.now()
     for (const r of rows) {
+      // Freeze-before-push: wait until an active local edit bucket closes before uploading in background sync.
+      if (!noteId && r.source === 'edit') {
+        const createdAt = Number(r.created_at)
+        const startedAt = Number(r.started_at ?? createdAt)
+        if (
+          now - createdAt < REVISION_FREEZE_IDLE_MS &&
+          now - startedAt < REVISION_FREEZE_SPAN_MS
+        ) {
+          continue
+        }
+      }
       const sealed = encryptNoteRevision(this.keys, r.note_id, r.id, r.content)
       try {
         await this.remote.pushRevision({
@@ -770,13 +816,13 @@ export class SyncEngine {
           createdAt: Number(r.created_at),
         })
       } catch {
-        // Non-fatal: a missing server table or transient error retries on the next sync.
-        break
+        // Non-fatal: skip this revision so one failing row never blocks all remaining revisions.
+        continue
       }
       // Clear dirty only if the coalesced revision was not updated again while uploading.
-      await this.db.execute('UPDATE note_revisions SET dirty = 0 WHERE id = ? AND created_at = ?', [
+      await this.db.execute('UPDATE note_revisions SET dirty = 0 WHERE id = ? AND local_rev = ?', [
         r.id,
-        Number(r.created_at),
+        Number(r.local_rev),
       ])
     }
   }
@@ -789,6 +835,26 @@ export class SyncEngine {
     if (opts.push) await this.pushRevisions(noteId).catch(() => undefined)
     if (!this.remote.pullRevisions) return 0
     const remote = await this.remote.pullRevisions(noteId, MAX_REVISIONS_PER_NOTE)
+    // Scrub pulled revisions against any protected fragment values currently referenced by the note.
+    const scrubs: { reference: string; values: readonly string[] }[] = []
+    if (this.readProtectedValues) {
+      const [local] = await this.db.query<{ content: string }>(
+        'SELECT content FROM notes WHERE id = ?',
+        [noteId],
+      )
+      if (local) {
+        const seen = new Set<string>()
+        for (const match of protectedReferenceMatches(local.content)) {
+          const reference = match[0]
+          if (seen.has(reference)) continue
+          seen.add(reference)
+          const ref = parseProtectedReference(reference)
+          if (!ref) continue
+          const values = await this.readProtectedValues(ref).catch(() => [])
+          if (values.length) scrubs.push({ reference, values })
+        }
+      }
+    }
     const decrypted: {
       id: string
       content: string
@@ -798,10 +864,15 @@ export class SyncEngine {
     }[] = []
     for (const r of remote) {
       try {
-        const content = decryptNoteRevision(this.keys, r.noteId, r.id, {
+        let content = decryptNoteRevision(this.keys, r.noteId, r.id, {
           wrappedKey: r.wrappedKey,
           ciphertext: r.ciphertext,
         })
+        for (const s of scrubs) {
+          for (const v of s.values) {
+            if (v) content = content.replaceAll(v, s.reference)
+          }
+        }
         decrypted.push({
           id: r.id,
           content,

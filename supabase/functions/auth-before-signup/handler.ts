@@ -18,6 +18,8 @@ export interface SignupCheckResult {
 
 export interface BeforeSignupDeps {
   hookSecret: string
+  /** Optional DB-backed disposable domain check (`is_disposable_domain` RPC). */
+  isDisposableDomain?(domain: string): Promise<boolean>
   checkSignup(params: {
     emailHash: string
     canonHash: string
@@ -45,6 +47,16 @@ interface BeforeSignupPayload {
   }
 }
 
+function waitUntil(p: Promise<unknown>): void {
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (task: Promise<unknown>) => void } })
+    .EdgeRuntime
+  if (typeof rt?.waitUntil === 'function') {
+    rt.waitUntil(p.catch(() => undefined))
+  } else {
+    void p.catch(() => undefined)
+  }
+}
+
 export async function handle(req: Request, deps: BeforeSignupDeps): Promise<Response> {
   if (req.method !== 'POST') return reject(405, 'method_not_allowed')
 
@@ -64,10 +76,13 @@ export async function handle(req: Request, deps: BeforeSignupDeps): Promise<Resp
   if (!email) return json({})
 
   const norm = normalizeEmail(email)
-  const [emailHash, canonHash, domainHash] = await Promise.all([
+  const [emailHash, canonHash, domainHash, dbDisposable] = await Promise.all([
     sha256Hex(norm.lower),
     sha256Hex(norm.canonical),
     norm.domain ? sha256Hex(norm.domain) : Promise.resolve(''),
+    norm.domain && deps.isDisposableDomain
+      ? deps.isDisposableDomain(norm.domain).catch(() => false)
+      : Promise.resolve(false),
   ])
 
   const check = await deps.checkSignup({
@@ -75,13 +90,15 @@ export async function handle(req: Request, deps: BeforeSignupDeps): Promise<Resp
     canonHash,
     domainHash,
     isMajorProvider: isMajorProvider(norm.domain),
-    isDisposable: isDisposableDomain(norm.domain),
+    isDisposable: isDisposableDomain(norm.domain) || dbDisposable,
   })
 
   if (check.stats?.should_alert && deps.alert) {
-    await deps
-      .alert(formatAuthAnomalyAlert(check.reason ?? 'signup_blocked', check.stats))
-      .catch(() => undefined)
+    waitUntil(
+      deps
+        .alert(formatAuthAnomalyAlert(check.reason ?? 'signup_blocked', check.stats))
+        .catch(() => undefined),
+    )
   }
 
   if (!check.allowed) {

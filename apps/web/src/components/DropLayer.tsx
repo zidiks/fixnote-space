@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { useDb, useRepo } from '../lib/db'
-import { droppedMarkdown, dropSink, isExternalDrag } from '../lib/drop'
+import { droppedMarkdown, dropSink, isExternalDrag, snapshotDrop } from '../lib/drop'
 import { listedFolderId } from '../lib/layout'
 import { useInvalidateNotes, writableFolder } from '../lib/queries'
 import { tryImportSkillFile } from './SkillDialogs'
@@ -81,8 +81,9 @@ export function DropLayer() {
       const at = { x: e.clientX, y: e.clientY }
       const target = dropSink()
       const { attachments: files, repo: notes, invalidate: refresh, t: tr } = deps.current
-      // Intercept dropped `SKILL.md` or skill `.zip` archives as dedicated Agent Skills.
-      const droppedFiles = [...data.files]
+      // Snapshot DataTransfer synchronously before any await (browsers clear it after drop returns).
+      const snap = snapshotDrop(data)
+      const droppedFiles = snap.files
       const maybeSkill =
         droppedFiles.length === 1 &&
         droppedFiles[0] &&
@@ -100,7 +101,7 @@ export function DropLayer() {
             toast(tr('skills.imported', { name: imported.skill?.name || imported.title }))
             return
           }
-          const { markdown, failed } = await droppedMarkdown(data, files)
+          const { markdown, failed } = await droppedMarkdown(snap, files)
           for (const reason of failed) toast.error(reason)
           if (!markdown) return
           if (target) {
@@ -114,7 +115,7 @@ export function DropLayer() {
         })()
         return
       }
-      void droppedMarkdown(data, files).then(async ({ markdown, failed }) => {
+      void droppedMarkdown(snap, files).then(async ({ markdown, failed }) => {
         for (const reason of failed) toast.error(reason)
         if (!markdown) return
         if (target) {

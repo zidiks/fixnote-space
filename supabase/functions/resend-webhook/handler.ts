@@ -9,6 +9,8 @@ import { verifyStandardWebhook } from '../_shared/webhook.ts'
 
 export interface ResendWebhookDeps {
   webhookSecret: string
+  /** Returns true if this svix-id has not been processed before (optional in unit tests). */
+  claimEvent?(svixId: string): Promise<boolean>
   recordSuppression(
     emailHash: string,
     reason: 'bounce' | 'complaint',
@@ -31,6 +33,11 @@ const json = (body: Record<string, unknown>, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   })
 
+function extractEmailAddress(raw: string): string {
+  const angle = raw.match(/<([^<>]+)>/)
+  return (angle ? angle[1] : raw).trim()
+}
+
 export async function handle(req: Request, deps: ResendWebhookDeps): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
@@ -38,6 +45,12 @@ export async function handle(req: Request, deps: ResendWebhookDeps): Promise<Res
   const rawBody = await req.text()
   const valid = await verifyStandardWebhook(rawBody, req.headers, deps.webhookSecret, now)
   if (!valid) return json({ error: 'Invalid signature' }, 401)
+
+  const svixId = (req.headers.get('svix-id') ?? req.headers.get('webhook-id') ?? '').trim()
+  if (deps.claimEvent && svixId) {
+    const claimed = await deps.claimEvent(svixId)
+    if (!claimed) return json({ ok: true, duplicate: true })
+  }
 
   let event: ResendEvent
   try {
@@ -64,12 +77,18 @@ export async function handle(req: Request, deps: ResendWebhookDeps): Promise<Res
   const reason: 'bounce' | 'complaint' = type === 'email.complained' ? 'complaint' : 'bounce'
 
   let alertStats: HourlyAuthStats | null = null
-  for (const addr of recipients) {
+  for (const rawAddr of recipients) {
+    const addr = extractEmailAddress(rawAddr)
     const norm = normalizeEmail(addr)
     if (!norm.lower || !norm.domain) continue
-    const hash = await sha256Hex(norm.lower)
-    const res = await deps.recordSuppression(hash, reason)
+    const lowerHash = await sha256Hex(norm.lower)
+    const res = await deps.recordSuppression(lowerHash, reason)
     if (res.stats?.should_alert) alertStats = res.stats
+    if (norm.canonical && norm.canonical !== norm.lower) {
+      const canonHash = await sha256Hex(norm.canonical)
+      const cres = await deps.recordSuppression(canonHash, reason)
+      if (cres.stats?.should_alert) alertStats = cres.stats
+    }
   }
 
   if (alertStats && deps.alert) {

@@ -111,11 +111,30 @@ pub fn sync_visibility(app: &AppHandle) {
     };
 
     if should_show {
-        if let Ok(win) = ensure_window(app) {
+        if let Some(win) = app.get_webview_window(LABEL) {
             let _ = win.emit("call-pill-state", &snap);
             if !win.is_visible().unwrap_or(false) {
                 let _ = win.show();
             }
+        } else {
+            let app_handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(win) = ensure_window(&app_handle) {
+                    let latest = app_handle.try_state::<CallPillState>().and_then(|s| {
+                        s.0.lock()
+                            .ok()
+                            .map(|g| (g.active && !g.dismissed, g.snapshot()))
+                    });
+                    if let Some((still_active, latest_snap)) = latest {
+                        if still_active && main_is_hidden(&app_handle) {
+                            let _ = win.emit("call-pill-state", &latest_snap);
+                            if !win.is_visible().unwrap_or(false) {
+                                let _ = win.show();
+                            }
+                        }
+                    }
+                }
+            });
         }
     } else if let Some(win) = app.get_webview_window(LABEL) {
         if win.is_visible().unwrap_or(false) {

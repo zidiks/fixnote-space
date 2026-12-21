@@ -44,6 +44,23 @@ export interface CapturedLink {
 const str = (v: unknown, max: number) =>
   typeof v === 'string' && v.trim() ? { ok: true as const, v: v.slice(0, max) } : null
 
+export type ParseCaptureResult =
+  | { kind: 'ok'; payload: CapturePayload }
+  | { kind: 'future_version' }
+  | { kind: 'invalid' }
+
+export function parseCapturePayloadDetailed(json: string): ParseCaptureResult {
+  let p: Record<string, unknown>
+  try {
+    p = JSON.parse(json) as Record<string, unknown>
+  } catch {
+    return { kind: 'invalid' }
+  }
+  if (typeof p.v === 'number' && p.v > 1) return { kind: 'future_version' }
+  const payload = parseCapturePayload(json)
+  return payload ? { kind: 'ok', payload } : { kind: 'invalid' }
+}
+
 export function parseCapturePayload(json: string): CapturePayload | null {
   let p: Record<string, unknown>
   try {
@@ -157,56 +174,67 @@ export async function importInbox(opts: {
       await db.execute('DELETE FROM kv WHERE key = ?', [DONE_PREFIX + item.id])
       continue
     }
-    let payload: CapturePayload | null
+    let parsed: ParseCaptureResult
     try {
-      payload = parseCapturePayload((opts.open ?? openSealedBox)(keys, item.sealed))
+      parsed = parseCapturePayloadDetailed((opts.open ?? openSealedBox)(keys, item.sealed))
     } catch (err) {
       if (!(err instanceof DecryptionError)) throw err
-      payload = null
+      parsed = { kind: 'invalid' }
     }
-    if (!payload) {
+    if (parsed.kind === 'future_version') {
+      // Leave newer payload versions on the server so an updated client can import them.
+      continue
+    }
+    if (parsed.kind === 'invalid') {
       // Sealed to another key or malformed: it can never be read, so it should not pile up.
       await remote.remove(item.id)
       failed++
       continue
     }
+    const payload = parsed.payload
 
-    // A message that is only a URL is a link to keep, like one saved from the browser.
-    const bare = payload.kind === 'text' ? standaloneUrl(payload.text) : null
-    let link: CapturedLink | null = bare ? { url: bare } : null
-    if (payload.kind === 'link') {
-      const { v: _v, kind: _k, receivedAt: _r, ...rest } = payload
-      link = rest
-    }
+    try {
+      // A message that is only a URL is a link to keep, like one saved from the browser.
+      const bare = payload.kind === 'text' ? standaloneUrl(payload.text) : null
+      let link: CapturedLink | null = bare ? { url: bare } : null
+      if (payload.kind === 'link') {
+        const { v: _v, kind: _k, receivedAt: _r, ...rest } = payload
+        link = rest
+      }
 
-    let content: string
-    if (link && opts.saveLink) {
-      await opts.saveLink(link, payload.receivedAt, item.channel)
-      content = ''
-    } else if (payload.kind === 'link' && payload.clip === 'note') {
-      content = clipMarkdown(payload)
-    } else if (payload.kind === 'link') {
-      content = [payload.title ? `# ${payload.title}` : '', payload.url, payload.selection ?? '']
-        .filter(Boolean)
-        .join('\n\n')
-    } else if (payload.kind === 'text') content = payload.text.trim()
-    else if (payload.kind === 'photo') {
-      const blob = new Blob([bytes(payload.image) as BlobPart], { type: payload.mime })
-      const a = await attachments.add(blob, payload.mime)
-      content = [`![](${attachmentUrl(a.id)})`, payload.caption?.trim()]
-        .filter(Boolean)
-        .join('\n\n')
-    } else {
-      const blob = new Blob([bytes(payload.audio) as BlobPart], { type: payload.mime })
-      const a = await attachments.add(blob, payload.mime)
-      const transcript = await opts.transcribe?.(blob).catch(() => '')
-      content = [payload.caption?.trim(), transcript?.trim(), `![](${attachmentUrl(a.id)})`]
-        .filter(Boolean)
-        .join('\n\n')
-    }
-    if (content) {
-      if (opts.save) await opts.save(content, payload.receivedAt, item.channel)
-      else await repo.createNote({ content, createdAt: payload.receivedAt })
+      let content: string
+      if (link && opts.saveLink) {
+        await opts.saveLink(link, payload.receivedAt, item.channel)
+        content = ''
+      } else if (payload.kind === 'link' && payload.clip === 'note') {
+        content = clipMarkdown(payload)
+      } else if (payload.kind === 'link') {
+        content = [payload.title ? `# ${payload.title}` : '', payload.url, payload.selection ?? '']
+          .filter(Boolean)
+          .join('\n\n')
+      } else if (payload.kind === 'text') content = payload.text.trim()
+      else if (payload.kind === 'photo') {
+        const blob = new Blob([bytes(payload.image) as BlobPart], { type: payload.mime })
+        const a = await attachments.add(blob, payload.mime)
+        content = [`![](${attachmentUrl(a.id)})`, payload.caption?.trim()]
+          .filter(Boolean)
+          .join('\n\n')
+      } else {
+        const blob = new Blob([bytes(payload.audio) as BlobPart], { type: payload.mime })
+        const a = await attachments.add(blob, payload.mime)
+        const transcript = await opts.transcribe?.(blob).catch(() => '')
+        content = [payload.caption?.trim(), transcript?.trim(), `![](${attachmentUrl(a.id)})`]
+          .filter(Boolean)
+          .join('\n\n')
+      }
+      if (content) {
+        if (opts.save) await opts.save(content, payload.receivedAt, item.channel)
+        else await repo.createNote({ content, createdAt: payload.receivedAt })
+      }
+    } catch {
+      // Never let one corrupted item block the rest of the inbox queue.
+      failed++
+      continue
     }
     await db.execute(
       'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',

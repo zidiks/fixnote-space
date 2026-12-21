@@ -168,11 +168,8 @@ const INIT_SCRIPT: &str = r#"
 "#;
 
 fn parse_http_url(url: &str) -> Result<Url, String> {
-    let parsed = Url::parse(url).map_err(|e| format!("invalid url: {e}"))?;
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return Err("only http/https URLs can be previewed".into());
-    }
-    Ok(parsed)
+    crate::links::validate_url_str(url)?;
+    Url::parse(url).map_err(|e| format!("invalid url: {e}"))
 }
 
 fn destroy_all_windows(app: &AppHandle) {
@@ -358,8 +355,8 @@ fn hide_peek_window(_app: &AppHandle, win: &WebviewWindow) {
 /// if the frontend did not explicitly call `link_peek_dispose`.
 fn arm_idle_watchdog(app: AppHandle) {
     let token = WATCHDOG_TOKEN.fetch_add(1, Ordering::SeqCst) + 1;
-    std::thread::spawn(move || {
-        std::thread::sleep(IDLE_DISPOSE);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(IDLE_DISPOSE).await;
         if WATCHDOG_TOKEN.load(Ordering::SeqCst) != token {
             return;
         }
@@ -398,6 +395,12 @@ fn create_peek_window(
         .focused(false)
         .focusable(false)
         .visible(visible)
+        .incognito(true)
+        .on_navigation(|url| {
+            url.as_str() == "about:blank" || crate::links::validate_url_str(url.as_str()).is_ok()
+        })
+        .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
+        .on_download(|_webview, _event| false)
         .initialization_script(INIT_SCRIPT)
         .on_page_load(move |_win, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {

@@ -1,10 +1,44 @@
 //! Attachment bytes in the app-data folder (`blobs/`), one file per key. The database keeps the
 //! metadata; this is just storage the webview cannot reach on its own.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::Manager;
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn is_windows_reserved_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name);
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
 
 /// "att/<id>" → "att_<id>": flat, and never a path outside the folder.
 fn file_name(key: &str) -> Result<String, String> {
@@ -23,7 +57,7 @@ fn file_name(key: &str) -> Result<String, String> {
         .collect::<String>()
         .trim_start_matches('.')
         .to_owned();
-    if name.is_empty() {
+    if name.is_empty() || is_windows_reserved_name(&name) {
         return Err("bad blob key".into());
     }
     Ok(name)
@@ -59,9 +93,19 @@ pub async fn blob_put(app: tauri::AppHandle, request: Request<'_>) -> Result<(),
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let target = dir.join(name);
         // Write then rename, so a crash never leaves half a file under the real name.
-        let tmp = target.with_extension("part");
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(tmp, target).map_err(|e| e.to_string())
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let mut tmp_name = OsString::from(target.as_os_str());
+        tmp_name.push(format!(".{}.{seq}.part", std::process::id()));
+        let tmp = PathBuf::from(tmp_name);
+        if let Err(e) = std::fs::write(&tmp, bytes) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
+        if let Err(e) = std::fs::rename(&tmp, &target) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -102,5 +146,9 @@ mod tests {
         assert_eq!(file_name("../../etc/passwd").unwrap(), "_.._etc_passwd");
         assert!(file_name("..").is_err());
         assert!(file_name("").is_err());
+        assert!(file_name("CON").is_err());
+        assert!(file_name("nul.txt").is_err());
+        assert!(file_name("com1").is_err());
+        assert!(file_name("LPT9.bin").is_err());
     }
 }

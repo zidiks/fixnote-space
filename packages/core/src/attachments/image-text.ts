@@ -1,5 +1,6 @@
 import { buildFtsQuery } from '../notes/search'
 import type { SqlDriver } from '../platform'
+import { attachmentIds } from './index'
 
 /** Images too small to hold text worth reading (icons, stickers). */
 const MIN_BYTES = 8 * 1024
@@ -19,6 +20,7 @@ const INDEXABLE_MIMES = [
 ] as const
 
 const INDEXABLE_PLACEHOLDERS = INDEXABLE_MIMES.map(() => '?').join(', ')
+const BACKFILL_KEY = 'note_attachments.backfilled'
 
 /**
  * Text read from images (OCR) and document attachments (PDFs, Word, spreadsheets, text) on this
@@ -30,6 +32,32 @@ export class ImageTexts {
     private readonly db: SqlDriver,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** Populates `note_attachments` once for pre-migration notes so joins avoid full table scans. */
+  private async ensureBackfilled(): Promise<void> {
+    const [flag] = await this.db.query<{ value: string }>('SELECT value FROM kv WHERE key = ?', [
+      BACKFILL_KEY,
+    ])
+    if (flag?.value === '1') return
+    const rows = await this.db.query<{ id: string; content: string }>(
+      "SELECT id, content FROM notes WHERE instr(content, 'attachment:') > 0",
+    )
+    if (!rows.length) return
+    await this.db.transaction(async (tx) => {
+      for (const r of rows) {
+        for (const attId of attachmentIds(r.content)) {
+          await tx.execute(
+            'INSERT OR IGNORE INTO note_attachments (note_id, attachment_id) VALUES (?, ?)',
+            [r.id, attId],
+          )
+        }
+      }
+      await tx.execute(
+        'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+        [BACKFILL_KEY, '1'],
+      )
+    })
+  }
 
   /** The text of an attachment: '' when it has none, null when it was not read yet. */
   async get(attachmentId: string): Promise<string | null> {
@@ -50,6 +78,7 @@ export class ImageTexts {
 
   /** Images and indexable documents on this device, in notes, not read yet: newest first. */
   async pending(limit = 20): Promise<string[]> {
+    await this.ensureBackfilled()
     const rows = await this.db.query<{ id: string }>(
       `SELECT a.id FROM attachments a
         WHERE (
@@ -58,8 +87,9 @@ export class ImageTexts {
             OR a.mime IN (${INDEXABLE_PLACEHOLDERS})
           )
           AND NOT EXISTS (SELECT 1 FROM image_text t WHERE t.attachment_id = a.id)
-          AND EXISTS (SELECT 1 FROM notes n
-                       WHERE n.deleted_at IS NULL AND instr(n.content, 'attachment:' || a.id) > 0)
+          AND EXISTS (SELECT 1 FROM note_attachments na
+                        JOIN notes n ON n.id = na.note_id
+                       WHERE na.attachment_id = a.id AND n.deleted_at IS NULL)
         ORDER BY a.created_at DESC LIMIT ?`,
       [MIN_BYTES, ...INDEXABLE_MIMES, limit],
     )
@@ -74,6 +104,7 @@ export class ImageTexts {
     match: string,
     opts: { limit?: number; mark?: [string, string] } = {},
   ): Promise<{ noteId: string; attachmentId: string; snippet: string; text: string }[]> {
+    await this.ensureBackfilled()
     const [open, close] = opts.mark ?? ['', '']
     const hits = await this.db.query<{
       attachment_id: string
@@ -91,9 +122,11 @@ export class ImageTexts {
     const seen = new Set<string>()
     for (const h of hits) {
       const notes = await this.db.query<{ id: string }>(
-        `SELECT id FROM notes WHERE deleted_at IS NULL AND instr(content, ?) > 0
-          ORDER BY edited_at DESC`,
-        [`attachment:${h.attachment_id}`],
+        `SELECT n.id FROM note_attachments na
+           JOIN notes n ON n.id = na.note_id
+          WHERE na.attachment_id = ? AND n.deleted_at IS NULL
+          ORDER BY n.edited_at DESC`,
+        [h.attachment_id],
       )
       for (const n of notes) {
         if (seen.has(n.id)) continue

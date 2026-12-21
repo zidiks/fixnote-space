@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import {
   basename,
@@ -179,21 +179,27 @@ export class NotesTools extends NoteTools {
     let bytes: Uint8Array
     let name = file.name?.trim() ?? ''
     if (file.path) {
+      if (file.path.includes('\0') || isUncOrDevicePath(file.path)) {
+        throw new AccessError(RESTRICTED_PATH)
+      }
       if (!isAbsolute(file.path)) throw new Error('Give the full path to the file.')
       if (isRestrictedPath(file.path, this.blockedDirs)) throw new AccessError(RESTRICTED_PATH)
       let resolved: string
       try {
-        resolved = realpathSync(file.path)
+        resolved = (realpathSync.native ?? realpathSync)(file.path)
       } catch {
         throw new Error(`No file at ${file.path}.`)
       }
-      if (isRestrictedPath(resolved, this.blockedDirs)) throw new AccessError(RESTRICTED_PATH)
-      const stat = statSync(resolved, { throwIfNoEntry: false })
-      if (!stat?.isFile()) throw new Error(`No file at ${file.path}.`)
-      if (stat.size > MAX_ATTACHMENT_BYTES) throw new Error(tooBig(stat.size))
-      bytes = new Uint8Array(readFileSync(resolved))
+      if (isUncOrDevicePath(resolved) || isRestrictedPath(resolved, this.blockedDirs)) {
+        throw new AccessError(RESTRICTED_PATH)
+      }
+      bytes = readBoundedRegularFile(resolved, file.path, MAX_ATTACHMENT_BYTES)
       name ||= basename(file.path)
     } else if (file.data) {
+      const approxBytes = Math.ceil((file.data.length * 3) / 4)
+      if (approxBytes > MAX_ATTACHMENT_BYTES + 4) {
+        throw new Error(tooBig(approxBytes))
+      }
       bytes = new Uint8Array(Buffer.from(file.data, 'base64'))
       if (!name) throw new Error('Give the file a `name` (like "plan.pdf").')
     } else {
@@ -215,9 +221,47 @@ const RESTRICTED_PATH =
 const BLOCKED_SEGMENTS = new Set(['appdata', 'programdata', 'windows', 'system32', 'syswow64'])
 const BLOCKED_ROOTS = new Set(['etc', 'proc', 'sys'])
 
+function isUncOrDevicePath(p: string): boolean {
+  const trimmed = p.trim()
+  // Block Windows UNC shares (\\server\share, //server/share), Win32 device namespaces (\\?\, \\.\),
+  // and POSIX /dev/ paths before any filesystem syscall runs.
+  if (trimmed.startsWith('\\\\') || trimmed.startsWith('//')) return true
+  if (/^\/dev(?:\/|$)/i.test(trimmed)) return true
+  return false
+}
+
+function readBoundedRegularFile(
+  resolved: string,
+  originalPath: string,
+  maxBytes: number,
+): Uint8Array {
+  let fd: number
+  try {
+    fd = openSync(resolved, 'r')
+  } catch {
+    throw new Error(`No file at ${originalPath}.`)
+  }
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) throw new Error(`No file at ${originalPath}.`)
+    if (stat.size > maxBytes) throw new Error(tooBig(stat.size))
+    const buf = Buffer.allocUnsafe(stat.size + 1)
+    let offset = 0
+    while (offset < buf.length) {
+      const n = readSync(fd, buf, offset, buf.length - offset, null)
+      if (n === 0) break
+      offset += n
+      if (offset > maxBytes) throw new Error(tooBig(offset))
+    }
+    return new Uint8Array(buf.buffer, buf.byteOffset, offset)
+  } finally {
+    closeSync(fd)
+  }
+}
+
 function safeRealpath(p: string): string | null {
   try {
-    return realpathSync(p)
+    return (realpathSync.native ?? realpathSync)(p)
   } catch {
     return null
   }
@@ -253,9 +297,12 @@ function isRestrictedPath(candidate: string, blockedDirs: readonly string[]): bo
   const rootSegments = pathSegments(normCandidate)
   let segmentsToCheck = rootSegments
   if (process.platform === 'win32') {
-    const tmp = safeRealpath(tmpdir()) ?? resolve(tmpdir())
-    if (isInsideDir(normCandidate, tmp)) {
-      const rel = relative(tmp.toLowerCase(), normCandidate.toLowerCase())
+    const tmpCandidates = [resolve(tmpdir()), safeRealpath(tmpdir())].filter((v): v is string =>
+      Boolean(v),
+    )
+    const matchedTmp = tmpCandidates.find((t) => isInsideDir(normCandidate, t))
+    if (matchedTmp) {
+      const rel = relative(matchedTmp.toLowerCase(), normCandidate.toLowerCase())
       segmentsToCheck = rel ? rel.split(/[\\/]+/).filter(Boolean) : []
     }
   }
@@ -270,10 +317,7 @@ function isRestrictedPath(candidate: string, blockedDirs: readonly string[]): bo
     const low = lower[i] as string
     if (seg.startsWith('.')) return true
     if (BLOCKED_SEGMENTS.has(low)) return true
-    if (low === 'library') {
-      const next = lower[i + 1]
-      if (next === 'keychains' || next === 'application support') return true
-    }
+    if (low === 'library') return true
   }
   return false
 }

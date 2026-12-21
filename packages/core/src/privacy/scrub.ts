@@ -42,9 +42,24 @@ export async function scrubProtectedCopies(
       `UPDATE note_revisions
           SET content = replace(content, ?, ?),
               title = replace(title, ?, ?),
-              dirty = CASE WHEN instr(content, ?) > 0 OR instr(title, ?) > 0 THEN 1 ELSE dirty END
+              dirty = CASE WHEN instr(content, ?) > 0 OR instr(title, ?) > 0 THEN 1 ELSE dirty END,
+              local_rev = CASE WHEN instr(content, ?) > 0 OR instr(title, ?) > 0 THEN local_rev + 1 ELSE local_rev END
         WHERE note_id = ?`,
-      [value, change.reference, value, replacement, value, value, noteId],
+      [value, change.reference, value, replacement, value, value, value, value, noteId],
+    )
+    await tx.execute(
+      `UPDATE skill_revisions
+          SET content = replace(content, ?, ?),
+              summary = replace(summary, ?, ?)
+        WHERE note_id = ? OR instr(content, ?) > 0 OR instr(summary, ?) > 0`,
+      [value, change.reference, value, replacement, noteId, value, value],
+    )
+    await tx.execute(
+      `UPDATE skill_proposals
+          SET proposed_content = replace(proposed_content, ?, ?),
+              reason = replace(reason, ?, ?)
+        WHERE note_id = ? OR instr(proposed_content, ?) > 0 OR instr(reason, ?) > 0`,
+      [value, change.reference, value, replacement, noteId, value, value],
     )
     await tx.execute(
       'DELETE FROM ai_actions WHERE instr(changes, ?) OR instr(summary, ?) OR instr(memory, ?)',
@@ -65,6 +80,13 @@ export async function scrubProtectedCopies(
       value,
       encodeURIComponent(value),
     ])
+    await tx.execute(
+      `UPDATE link_previews
+          SET title = replace(title, ?, ?),
+              description = replace(description, ?, ?)
+        WHERE instr(title, ?) > 0 OR instr(description, ?) > 0`,
+      [value, replacement, value, replacement, value, value],
+    )
   }
   if (uniqueValues.length) {
     const scrubText = (text: string): string => {
@@ -137,23 +159,64 @@ export async function scrubProtectedCopies(
   }
 }
 
-/** A received protection normally changes one exact range while preserving its surroundings. */
+/**
+ * Extracts newly added protected references and the plaintext ranges they replaced by aligning
+ * surrounding unchanged anchor segments in `before` and `after` (works for 1 or N added fragments).
+ */
 export function receivedProtection(before: string, after: string): ProtectionChange[] {
   const previous = new Set(protectedReferenceMatches(before).map((match) => match[0]))
   const added = protectedReferenceMatches(after).filter((match) => !previous.has(match[0]))
-  return added.flatMap((match) => {
+  if (!added.length) return []
+
+  // Build non-reference anchor spans around the added references in `after`.
+  const anchors: string[] = []
+  let pos = 0
+  for (const m of added) {
+    anchors.push(after.slice(pos, m.index))
+    pos = m.index + m[0].length
+  }
+  anchors.push(after.slice(pos))
+
+  // Locate each anchor monotonically in `before` to recover the replaced plaintext between anchors.
+  const anchorPositions: { start: number; end: number }[] = []
+  let cursor = 0
+  let aligned = true
+  for (let i = 0; i < anchors.length; i++) {
+    const seg = anchors[i]!
+    if (i === 0) {
+      if (!before.startsWith(seg)) {
+        aligned = false
+        break
+      }
+      anchorPositions.push({ start: 0, end: seg.length })
+      cursor = seg.length
+    } else if (i === anchors.length - 1) {
+      if (before.length - seg.length < cursor || !before.endsWith(seg)) {
+        aligned = false
+        break
+      }
+      anchorPositions.push({ start: before.length - seg.length, end: before.length })
+    } else {
+      const idx = seg ? before.indexOf(seg, cursor) : -1
+      if (idx < 0) {
+        aligned = false
+        break
+      }
+      anchorPositions.push({ start: idx, end: idx + seg.length })
+      cursor = idx + seg.length
+    }
+  }
+
+  return added.flatMap((match, i) => {
     const ref = parseProtectedReference(match[0])
     if (!ref) return []
-    let values: string[] = []
-    if (added.length === 1) {
-      const prefix = after.slice(0, match.index)
-      const suffix = after.slice(match.index + match[0].length)
-      if (
-        before.length >= prefix.length + suffix.length &&
-        before.startsWith(prefix) &&
-        before.endsWith(suffix)
-      ) {
-        values = [before.slice(prefix.length, before.length - suffix.length)]
+    const values: string[] = []
+    if (aligned) {
+      const left = anchorPositions[i]!
+      const right = anchorPositions[i + 1]!
+      if (right.start > left.end) {
+        const replaced = before.slice(left.end, right.start)
+        if (replaced) values.push(replaced)
       }
     }
     return [{ fragmentId: ref.fragmentId, reference: match[0], values }]

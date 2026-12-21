@@ -22,8 +22,13 @@ export const opfsBlobStore: BlobStore = {
   async put(key, data) {
     const handle = await (await blobsDir()).getFileHandle(fileName(key), { create: true })
     const writable = await handle.createWritable()
-    await writable.write(data)
-    await writable.close()
+    try {
+      await writable.write(data)
+      await writable.close()
+    } catch (err) {
+      await writable.abort().catch(() => undefined)
+      throw err
+    }
   },
   async get(key) {
     try {

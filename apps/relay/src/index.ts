@@ -15,7 +15,14 @@ import {
   supabaseConsentVerifier,
 } from './consent'
 import type { HandoffEnv } from './handoff'
-import { answerBody, MAX_MCP_BODY_BYTES, readLimitedText, SERVER_VERSION } from './mcp'
+import { RateLimiter } from './hub'
+import {
+  answerBody,
+  MAX_BATCH_SIZE,
+  MAX_MCP_BODY_BYTES,
+  readLimitedText,
+  SERVER_VERSION,
+} from './mcp'
 import type { RelayEnv } from './relay'
 
 export { DemoDevice } from './demo'
@@ -38,9 +45,29 @@ const isDemo = (env: Env, userId: string) =>
   (env.DEMO_ACCOUNTS ?? '')
     .split(',')
     .map((id) => id.trim())
+    .filter(Boolean)
     .includes(userId)
 
 const cache = new TokenCache()
+
+/** Worker-level per-IP rate limit for GET /consent/<id> (before instantiating ConsentHandoff DO). */
+const consentLimiters = new Map<string, RateLimiter>()
+const CONSENT_IP_LIMIT = 120
+const CONSENT_IP_WINDOW_MS = 60_000
+const MAX_CONSENT_IPS = 500
+
+function allowConsentPoll(ip: string): boolean {
+  let limiter = consentLimiters.get(ip)
+  if (!limiter) {
+    if (consentLimiters.size >= MAX_CONSENT_IPS) {
+      const oldest = consentLimiters.keys().next().value
+      if (oldest !== undefined) consentLimiters.delete(oldest)
+    }
+    limiter = new RateLimiter(CONSENT_IP_LIMIT, CONSENT_IP_WINDOW_MS)
+    consentLimiters.set(ip, limiter)
+  }
+  return limiter.allow(Date.now())
+}
 
 const PRO_MESSAGE =
   'Remote access to Fixnote needs Fixnote Pro: it goes through our server. Open Fixnote → Settings → Plan.'
@@ -72,14 +99,19 @@ const deps = () => ({
   cache,
 })
 
+function allowedOrigins(env: Env): string[] {
+  return env.APP_ORIGINS.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+}
+
 function appCors(req: Request, env: Env): Record<string, string> {
   const origin = req.headers.get('Origin') ?? ''
-  const allowed = env.APP_ORIGINS.split(',').map((o) => o.trim())
-  return allowed.includes(origin)
+  return allowedOrigins(env).includes(origin)
     ? {
         'Access-Control-Allow-Origin': origin,
         'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'authorization, content-type',
+        'Access-Control-Allow-Headers': 'authorization, content-type, x-consent-token',
         Vary: 'Origin',
       }
     : {}
@@ -103,17 +135,6 @@ async function mcp(req: Request, env: Env): Promise<Response> {
   if (!token) return unauthorized()
   const caller = await checkToken(token, 'client', env, deps())
   if (!caller.ok) return unauthorized(caller.reason)
-  const clientId = caller.clientId as string
-  const relay = stub(env, caller.userId)
-  if (await relay.revokedSince(clientId, caller.issuedAt)) {
-    return unauthorized('Access was revoked in Fixnote')
-  }
-  if (!(await relay.allowRequest())) {
-    return json(
-      { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Too many requests' } },
-      { status: 429, headers: { ...MCP_CORS, 'Retry-After': '60' } },
-    )
-  }
   const raw = await readLimitedText(req, MAX_MCP_BODY_BYTES)
   if (raw === null) {
     return json(
@@ -130,9 +151,22 @@ async function mcp(req: Request, env: Env): Promise<Response> {
       { status: 400, headers: MCP_CORS },
     )
   }
+  const clientId = caller.clientId as string
+  const relay = stub(env, caller.userId)
+  const cost = Array.isArray(body) ? Math.max(1, Math.min(body.length, MAX_BATCH_SIZE)) : 1
+  const pre = await relay.preflight(clientId, caller.issuedAt, cost)
+  if (pre.revoked) {
+    return unauthorized('Access was revoked in Fixnote')
+  }
+  if (!pre.allowed) {
+    return json(
+      { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Too many requests' } },
+      { status: 429, headers: { ...MCP_CORS, 'Retry-After': '60' } },
+    )
+  }
   const out = await answerBody(body, {
     hello: (name) => relay.hello(clientId, name),
-    access: () => relay.access(),
+    access: () => pre.access,
     call: async (tool, args) =>
       caller.pro
         ? relay.call(clientId, tool, args, isDemo(env, caller.userId) ? caller.userId : null)
@@ -146,6 +180,10 @@ async function mcp(req: Request, env: Env): Promise<Response> {
 async function device(req: Request, env: Env): Promise<Response> {
   if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
     return new Response('Expected a WebSocket', { status: 426 })
+  }
+  const origin = req.headers.get('Origin')
+  if (origin && !allowedOrigins(env).includes(origin)) {
+    return new Response('Forbidden origin', { status: 403 })
   }
   const offered = (req.headers.get('Sec-WebSocket-Protocol') ?? '').split(',').map((p) => p.trim())
   const token = offered
@@ -204,7 +242,13 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
   }
   const revoke = path.match(/^\/api\/clients\/([^/]+)$/)
   if (revoke?.[1] && req.method === 'DELETE') {
-    await relay.revoke(decodeURIComponent(revoke[1]))
+    let clientId: string
+    try {
+      clientId = decodeURIComponent(revoke[1])
+    } catch {
+      return json({ error: 'bad_request' }, { status: 400, headers: cors })
+    }
+    await relay.revoke(clientId)
     return new Response(null, { status: 204, headers: cors })
   }
   return json({ error: 'not_found' }, { status: 404, headers: cors })
@@ -212,7 +256,8 @@ async function api(req: Request, env: Env, path: string): Promise<Response> {
 
 /**
  * GET /consent/<authorization id>: the connect page waits for the app's answer (see consent.ts).
- * No auth: the id is the handle. The page asks every 1.5 s for at most 3 minutes.
+ * Guarded by UUID format, Origin check, Worker-level rate limit, and optional X-Consent-Token
+ * before instantiating the ConsentHandoff Durable Object.
  */
 async function consentGet(req: Request, env: Env, path: string): Promise<Response> {
   const cors = appCors(req, env)
@@ -221,7 +266,20 @@ async function consentGet(req: Request, env: Env, path: string): Promise<Respons
   if (req.method !== 'GET' || !isConsentId(id)) {
     return json({ error: 'bad_request' }, { status: 400, headers: cors })
   }
-  return consentPoll(handoff(env, id), cors)
+  const origin = req.headers.get('Origin') ?? ''
+  if (!allowedOrigins(env).includes(origin)) {
+    return json({ error: 'forbidden' }, { status: 403, headers: cors })
+  }
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown'
+  if (!allowConsentPoll(ip)) {
+    return json(
+      { error: 'too_many_requests' },
+      { status: 429, headers: { ...cors, 'Retry-After': '60' } },
+    )
+  }
+  const pollToken =
+    req.headers.get('X-Consent-Token') ?? new URL(req.url).searchParams.get('token') ?? undefined
+  return consentPoll(handoff(env, id), cors, pollToken)
 }
 
 /** Older MCP clients look for the authorization server on the MCP origin: hand them Supabase's. */

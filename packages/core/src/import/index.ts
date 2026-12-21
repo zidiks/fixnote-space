@@ -66,24 +66,50 @@ const mimeOf = (path: string) => {
 }
 export const importMime = mimeOf
 
+const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
+const MAX_ARCHIVE_ENTRIES = 10_000
+const planFileCache = new WeakMap<ImportPlan, Map<string, ImportFile>>()
+
+function sanitizeArchivePath(raw: string): string {
+  return raw
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .join('/')
+}
+
 /** Unpacks .zip / .bear2bk (and archives inside them, like Notion's parts), drops OS clutter. */
-export function expandArchives(files: ImportFile[], depth = 0): ImportFile[] {
+export function expandArchives(
+  files: ImportFile[],
+  depth = 0,
+  budget: { bytes: number; entries: number } = { bytes: 0, entries: 0 },
+): ImportFile[] {
   const out: ImportFile[] = []
   for (const f of files) {
-    const path = f.path.replace(/\\/g, '/').replace(/^\/+/, '')
-    if (/(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db)(\/|$)/.test(path)) continue
+    const path = sanitizeArchivePath(f.path)
+    if (!path || /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db)(\/|$)/.test(path)) continue
     if (/\.(zip|bear2bk)$/i.test(path) && depth < 2) {
       let entries: Record<string, Uint8Array>
       try {
-        entries = unzipSync(f.data)
+        entries = unzipSync(f.data, {
+          filter: (info) => {
+            if (info.name.endsWith('/')) return false
+            if (budget.entries >= MAX_ARCHIVE_ENTRIES) return false
+            if (budget.bytes + info.originalSize > MAX_ARCHIVE_BYTES) return false
+            budget.entries++
+            budget.bytes += info.originalSize
+            return true
+          },
+        })
       } catch {
         out.push({ ...f, path })
         continue
       }
       const inner = Object.entries(entries)
         .filter(([name]) => !name.endsWith('/'))
-        .map(([name, data]) => ({ path: name, data }))
-      out.push(...expandArchives(inner, depth + 1))
+        .map(([name, data]) => ({ path: sanitizeArchivePath(name), data }))
+        .filter((e) => e.path)
+      out.push(...expandArchives(inner, depth + 1, budget))
       continue
     }
     out.push({ ...f, path })
@@ -252,9 +278,13 @@ function linkImages(
 /** Reads what the files hold, without changing anything yet. */
 export function planImport(input: ImportFile[]): ImportPlan {
   const files = stripCommonRoot(expandArchives(input))
-  const source = detectSource(files)
-  if (source === 'fixnote') return planFixnote(files)
   const map = new Map(files.map((f) => [f.path, f]))
+  const source = detectSource(files)
+  if (source === 'fixnote') {
+    const plan = planFixnote(files)
+    planFileCache.set(plan, map)
+    return plan
+  }
   const byName = new Map<string, string>()
   for (const f of files) byName.set((f.path.split('/').pop() ?? '').toLowerCase(), f.path)
 
@@ -299,7 +329,9 @@ export function planImport(input: ImportFile[]): ImportPlan {
       images: linked.images,
     })
   }
-  return summarize(source, notes, files, used)
+  const plan = summarize(source, notes, files, used)
+  planFileCache.set(plan, map)
+  return plan
 }
 
 function summarize(
@@ -357,9 +389,10 @@ function planFixnote(files: ImportFile[]): ImportPlan {
   const notes: PlannedNote[] = data.notes.map((n) => {
     const images: PlannedImage[] = []
     for (const m of n.content.matchAll(/!\[([^\]]*)\]\(attachment:([\w-]+)\)/g)) {
-      const file = attachmentFiles[m[2] as string]
+      const attKey = m[2] as string
+      const file = Object.hasOwn(attachmentFiles, attKey) ? attachmentFiles[attKey] : undefined
       if (file) {
-        images.push({ match: m[0], alt: m[1] ?? '', file: root + file, key: m[2] as string })
+        images.push({ match: m[0], alt: m[1] ?? '', file: root + file, key: attKey })
         used.add(root + file)
       }
     }
@@ -410,7 +443,9 @@ export async function runImport(
     onProgress?: (done: number, total: number) => void
   },
 ): Promise<ImportResult> {
-  const files = new Map(stripCommonRoot(expandArchives(input)).map((f) => [f.path, f]))
+  const files =
+    planFileCache.get(plan) ??
+    new Map(stripCommonRoot(expandArchives(input)).map((f) => [f.path, f]))
   const { repo } = deps
   const existing = new Set((await repo.allContents()).map(masked))
   const folderIds = new Map<string, string>()

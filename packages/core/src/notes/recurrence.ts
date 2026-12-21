@@ -65,7 +65,8 @@ const dayNumber = (date: string) => {
   return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000)
 }
 
-export const weekdayOf = (date: string): Weekday => DAYS[(dayNumber(date) + 4) % 7] as Weekday
+export const weekdayOf = (date: string): Weekday =>
+  DAYS[(((dayNumber(date) + 4) % 7) + 7) % 7] as Weekday
 
 /** Whether a task with this rule is due on `date` (YYYY-MM-DD). */
 export function recursOn(r: Recurrence, date: string): boolean {
@@ -93,6 +94,23 @@ export function recursOn(r: Recurrence, date: string): boolean {
 
 const TASK = /^(\s*[-*+] \[(?: |x|X)\]\s+)(.*\S)\s*$/
 const MARK = new RegExp(`\\s*${RECUR_MARK}\\s*(\\S+)$`)
+const FENCE = /^[ \t]*(`{3,}|~{3,})/
+
+function stepFence(
+  line: string,
+  fence: { char: string; len: number } | null,
+): { fence: { char: string; len: number } | null; inside: boolean } {
+  if (!fence) {
+    const m = line.match(FENCE)
+    if (m?.[1]) return { fence: { char: m[1][0] as string, len: m[1].length }, inside: true }
+    return { fence: null, inside: false }
+  }
+  const trimmed = line.trim()
+  if (trimmed.length >= fence.len && [...trimmed].every((ch) => ch === fence.char)) {
+    return { fence: null, inside: true }
+  }
+  return { fence, inside: true }
+}
 
 /** A task's text without its rule, and the rule if it has a valid one. */
 export function splitRecurrence(taskText: string): { text: string; rule: Recurrence | null } {
@@ -104,7 +122,11 @@ export function splitRecurrence(taskText: string): { text: string; rule: Recurre
 /** Every task of a note (done or not) with its rule, keyed by its text without the rule. */
 export function noteTasks(markdown: string): { text: string; rule: Recurrence | null }[] {
   const out: { text: string; rule: Recurrence | null }[] = []
+  let fence: { char: string; len: number } | null = null
   for (const line of markdown.split('\n')) {
+    const st = stepFence(line, fence)
+    fence = st.fence
+    if (st.inside) continue
     const m = line.match(TASK)
     if (m) out.push(splitRecurrence(m[2] as string))
   }
@@ -130,9 +152,13 @@ export function dueRecurringTasks(earlierNewestFirst: readonly string[], date: s
 
 /** The note with the rule of the task `text` set, changed or (null) removed. */
 export function setTaskRecurrence(markdown: string, text: string, rule: Recurrence | null): string {
+  let fence: { char: string; len: number } | null = null
   return markdown
     .split('\n')
     .map((line) => {
+      const st = stepFence(line, fence)
+      fence = st.fence
+      if (st.inside) return line
       const m = line.match(TASK)
       if (!m || splitRecurrence(m[2] as string).text !== text) return line
       return `${m[1]}${text}${rule ? ` ${RECUR_MARK} ${formatRecurrence(rule)}` : ''}`
@@ -156,7 +182,14 @@ export function applyTaskRule(
   const marked = rule ? `${text} ${RECUR_MARK} ${formatRecurrence(rule)}` : text
   let found = false
   const lines: string[] = []
+  let fence: { char: string; len: number } | null = null
   for (const line of markdown.split('\n')) {
+    const st = stepFence(line, fence)
+    fence = st.fence
+    if (st.inside) {
+      lines.push(line)
+      continue
+    }
     const m = line.match(TASK)
     const task = m ? splitRecurrence(m[2] as string) : null
     if (!m || task?.text !== text) {

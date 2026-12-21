@@ -412,6 +412,31 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE link_folder_items_v2 RENAME TO link_folder_items;
   CREATE INDEX link_folder_items_folder ON link_folder_items(link_folder_id);
   `,
+  // 29: Revision history Option A metadata (local_rev, fixed bucket start, precomputed diff counts),
+  // missing hot-path indexes, and normalized note_attachments join table for fast OCR/search lookups.
+  `
+  ALTER TABLE note_revisions ADD COLUMN local_rev INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE note_revisions ADD COLUMN started_at INTEGER;
+  ALTER TABLE note_revisions ADD COLUMN added_lines INTEGER;
+  ALTER TABLE note_revisions ADD COLUMN removed_lines INTEGER;
+
+  CREATE INDEX IF NOT EXISTS notes_shared ON notes(shared_id) WHERE shared_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS shared_folders_folder ON shared_folders(folder_id);
+  CREATE INDEX IF NOT EXISTS shared_docs_note ON shared_docs(note_id);
+  CREATE INDEX IF NOT EXISTS shared_docs_folder ON shared_docs(folder_shared_id);
+  CREATE INDEX IF NOT EXISTS shared_docs_dirty ON shared_docs(dirty) WHERE dirty = 1;
+  CREATE INDEX IF NOT EXISTS attachments_pending ON attachments(uploaded) WHERE uploaded = 0;
+  CREATE INDEX IF NOT EXISTS link_folders_dirty ON link_folders(dirty) WHERE dirty = 1;
+  CREATE INDEX IF NOT EXISTS link_folder_items_dirty ON link_folder_items(dirty) WHERE dirty = 1;
+  CREATE INDEX IF NOT EXISTS chunks_model ON chunks(model);
+
+  CREATE TABLE IF NOT EXISTS note_attachments (
+    note_id       TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    attachment_id TEXT NOT NULL,
+    PRIMARY KEY (note_id, attachment_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS note_attachments_att ON note_attachments(attachment_id);
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

@@ -61,18 +61,26 @@ const SMALL_WINDOW_PROMPT_TOKENS = 16_000
 export const KEEP_INTACT = 2
 
 /**
- * Roughly how many tokens a text takes, accounting for Cyrillic (more tokens per char than Latin)
- * and code/JSON density.
+ * Roughly how many tokens a text takes, accounting for Cyrillic, CJK (more tokens per char than
+ * Latin), and code/JSON density.
  */
 export const estimateTokens = (text: string): number => {
   if (!text) return 0
   let cyrillic = 0
+  let cjk = 0
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i)
     if (c >= 0x0400 && c <= 0x04ff) cyrillic++
+    else if (
+      (c >= 0x3000 && c <= 0x9fff) ||
+      (c >= 0xac00 && c <= 0xd7af) ||
+      (c >= 0xf900 && c <= 0xfaff)
+    ) {
+      cjk++
+    }
   }
-  const other = text.length - cyrillic
-  return Math.ceil(cyrillic / 2.1 + other / 3.5)
+  const other = text.length - cyrillic - cjk
+  return Math.ceil(cjk / 1.4 + cyrillic / 2.1 + other / 3.5)
 }
 
 export function messagesTokens(messages: readonly AgentMessage[]): number {
@@ -134,23 +142,33 @@ export function historyQuestion(turn: PastTurn): string {
     .join('; ')})`
 }
 
-/** Tool arguments with long texts (a whole note) cut short, still valid JSON. */
+function shrinkValue(v: unknown, depth = 0): unknown {
+  if (typeof v === 'string') return v.length > 200 ? `${v.slice(0, 80)}${CLEARED_ARG}` : v
+  if (depth >= 6 || v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map((item) => shrinkValue(item, depth + 1))
+  const out: Record<string, unknown> = {}
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    out[k] = shrinkValue(x, depth + 1)
+  }
+  return out
+}
+
+/** Tool arguments with long texts (including nested edits/arrays) cut short, still valid JSON. */
 function shrinkArgs(args: string): string {
   try {
     const v = JSON.parse(args) as unknown
     if (!v || typeof v !== 'object' || Array.isArray(v)) return '{}'
-    const out: Record<string, unknown> = {}
-    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = typeof x === 'string' && x.length > 200 ? `${x.slice(0, 80)}${CLEARED_ARG}` : x
-    }
-    return JSON.stringify(out)
+    return JSON.stringify(shrinkValue(v))
   } catch {
     return '{}'
   }
 }
 
 /** Ids the same on every turn (the prompt's start stays cacheable) and unique in the thread. */
-const callId = (turn: PastTurn, step: number, i: number) => `h${turn.at.toString(36)}_${step}_${i}`
+const callId = (turn: PastTurn, step: number, i: number, turnIdx?: number) =>
+  turnIdx === undefined
+    ? `h${turn.at.toString(36)}_${step}_${i}`
+    : `h${turn.at.toString(36)}_${turnIdx}_${step}_${i}`
 
 const toolSteps = (turn: PastTurn): ChatTraceStep[] =>
   (turn.trace?.steps ?? []).filter((s) => s.calls.length)
@@ -162,7 +180,7 @@ const toolSteps = (turn: PastTurn): ChatTraceStep[] =>
  */
 export function turnMessages(
   turn: PastTurn,
-  opts: { cleared: boolean; reasoning: boolean; prefix?: string },
+  opts: { cleared: boolean; reasoning: boolean; prefix?: string; turnIndex?: number },
 ): AgentMessage[] {
   const out: AgentMessage[] = [
     { role: 'user', content: `${opts.prefix ?? ''}${historyQuestion(turn)}` },
@@ -172,7 +190,7 @@ export function turnMessages(
       role: 'assistant',
       content: step.text?.trim() || null,
       tool_calls: step.calls.map((c, i) => ({
-        id: callId(turn, s, i),
+        id: callId(turn, s, i, opts.turnIndex),
         type: 'function',
         function: { name: c.name, arguments: opts.cleared ? shrinkArgs(c.arguments) : c.arguments },
       })),
@@ -181,7 +199,7 @@ export function turnMessages(
     for (const [i, c] of step.calls.entries()) {
       out.push({
         role: 'tool',
-        tool_call_id: callId(turn, s, i),
+        tool_call_id: callId(turn, s, i, opts.turnIndex),
         content: opts.cleared ? CLEARED_RESULT : c.result,
       })
     }
@@ -209,6 +227,7 @@ export function historyMessages(turns: readonly PastTurn[], opts: HistoryOptions
     turnMessages(t, {
       cleared: i < intactFrom && t.at <= opts.clearedUpTo,
       reasoning: opts.reasoning,
+      turnIndex: i,
       ...(i === 0 && opts.prefix ? { prefix: opts.prefix } : {}),
     }),
   )
@@ -291,18 +310,21 @@ export function overflow(
   turns: readonly PastTurn[],
   opts: { fixed: number; prompt: number; clearedUpTo: number; reasoning: boolean },
 ): number {
+  const limit = CONTEXT_SHARES.fit * opts.prompt
+  const intactFrom = turns.length - KEEP_INTACT
+  const perTurn = turns.map((t, i) =>
+    messagesTokens(
+      turnMessages(t, {
+        cleared: i < intactFrom && t.at <= opts.clearedUpTo,
+        reasoning: opts.reasoning,
+        turnIndex: i,
+      }),
+    ),
+  )
+  let totalHistory = perTurn.reduce((a, b) => a + b, 0)
   let skip = 0
-  while (
-    skip < turns.length - 1 &&
-    opts.fixed +
-      messagesTokens(
-        historyMessages(turns.slice(skip), {
-          clearedUpTo: opts.clearedUpTo,
-          reasoning: opts.reasoning,
-        }),
-      ) >
-      CONTEXT_SHARES.fit * opts.prompt
-  ) {
+  while (skip < turns.length && opts.fixed + totalHistory > limit) {
+    totalHistory -= perTurn[skip]!
     skip++
   }
   return skip

@@ -41,7 +41,7 @@ export async function readReality(
 ): Promise<Reality> {
   const rows = await db.query<{ id: string; parent_id: string | null; name: string }>(
     `WITH RECURSIVE sub(id) AS (
-        SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+        SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
           WHERE f.deleted_at IS NULL)
       SELECT f.id, f.parent_id, f.name FROM folders f JOIN sub ON f.id = sub.id WHERE f.id != ?`,
     [rootId, rootId],
@@ -149,37 +149,54 @@ export async function applyLayout(
   const wanted = Object.keys(layout.folders).sort((a, b) => depth(a) - depth(b))
 
   await db.transaction(async (tx) => {
+    const existingSubtreeRows = await tx.query<{ id: string }>(
+      `WITH RECURSIVE sub(id) AS (
+          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)
+        SELECT id FROM sub WHERE id != ?`,
+      [rootId, rootId],
+    )
+    const allowedExisting = new Set(existingSubtreeRows.map((r) => r.id))
+
     for (const id of wanted) {
+      if (id === rootId) continue
       const f = layout.folders[id]
       if (!f) continue
       const parent = parentOf(id) ?? rootId
+      if (parent === id) continue
       const [row] = await tx.query<{
         parent_id: string | null
         name: string
         deleted_at: number | null
-      }>('SELECT parent_id, name, deleted_at FROM folders WHERE id = ?', [id])
+        shared_id: string | null
+      }>('SELECT parent_id, name, deleted_at, shared_id FROM folders WHERE id = ?', [id])
       if (!row) {
         await tx.execute(
           `INSERT INTO folders (id, parent_id, name, sort, created_at, updated_at, shared_id, dirty)
            VALUES (?, ?, ?, 0, ?, ?, ?, ?)`,
           [id, parent, f.name, now, now, sharedId, sharedId ? 0 : 1],
         )
+        allowedExisting.add(id)
         changed = true
-      } else if (row.parent_id !== parent || row.name !== f.name || row.deleted_at !== null) {
-        await tx.execute(
-          `UPDATE folders SET parent_id = ?, name = ?, deleted_at = NULL, updated_at = ?,
-                  dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
-            WHERE id = ?`,
-          [parent, f.name, now, id],
-        )
-        changed = true
+      } else {
+        // Never allow a remote shared folder layout to hijack folders outside this shared subtree.
+        if (!allowedExisting.has(id)) continue
+        if (opts.member && row.shared_id !== opts.folderSharedId) continue
+        if (row.parent_id !== parent || row.name !== f.name || row.deleted_at !== null) {
+          await tx.execute(
+            `UPDATE folders SET parent_id = ?, name = ?, deleted_at = NULL, updated_at = ?,
+                    dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
+              WHERE id = ?`,
+            [parent, f.name, now, id],
+          )
+          changed = true
+        }
       }
     }
 
     // Subfolders no longer in the layout: their notes go up to the shared folder.
     const current = await tx.query<{ id: string }>(
       `WITH RECURSIVE sub(id) AS (
-          SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
             WHERE f.deleted_at IS NULL)
         SELECT id FROM sub WHERE id != ?`,
       [rootId, rootId],

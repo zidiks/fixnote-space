@@ -8,7 +8,7 @@
  * Without both secrets the function does nothing. Any other email or code: the same 401.
  */
 
-import { CORS, jsonError, rateLimiter } from '../_shared/auth.ts'
+import { CORS, jsonError, rateLimiter, timingSafeEqual } from '../_shared/auth.ts'
 
 export interface ReviewDeps {
   accounts: string[]
@@ -52,35 +52,37 @@ export function depsFromDeno(): ReviewDeps {
 /** A review code: 8 to 10 digits (the app's code field takes up to 10 digits). */
 export const isReviewCode = (code: string) => /^\d{8,10}$/.test(code)
 
-/** Compares without leaking how much of the code was right through timing. */
-function same(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return diff === 0
-}
-
+const MAX_BODY = 2048
+const MAX_EMAIL = 320
 const allow = rateLimiter()
 
 export async function handle(req: Request, deps: ReviewDeps): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
   if (req.method !== 'POST') return jsonError(405, 'POST only')
   if (!deps.accounts.length || !isReviewCode(deps.code)) return jsonError(404, 'Not found')
+  const clHeader = req.headers.get('content-length')
+  if (clHeader !== null) {
+    const cl = Number(clHeader)
+    if (Number.isFinite(cl) && cl > MAX_BODY) return jsonError(413, 'Request too large')
+  }
   let email = ''
   let code = ''
   try {
-    const body = (await req.json()) as { email?: unknown; code?: unknown }
+    const raw = await req.text()
+    if (raw.length > MAX_BODY) return jsonError(413, 'Request too large')
+    const body = JSON.parse(raw) as { email?: unknown; code?: unknown }
     email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
     code = typeof body.code === 'string' ? body.code.trim() : ''
   } catch {
     return jsonError(400, 'Bad request')
   }
+  if (email.length > MAX_EMAIL) return jsonError(400, 'Bad request')
   const now = (deps.now ?? Date.now)()
-  // Per email and overall: guessing a 10-digit code at this pace takes centuries.
-  if (!allow(`email:${email}`, deps.perMinute, now) || !allow('all', deps.perMinute * 3, now)) {
+  // Check overall limit before allocating per-email keys so random-email floods cannot churn memory.
+  if (!allow('all', deps.perMinute * 3, now) || !allow(`email:${email}`, deps.perMinute, now)) {
     return jsonError(429, 'Too many attempts')
   }
-  if (!deps.accounts.includes(email) || !same(code, deps.code)) {
+  if (!deps.accounts.includes(email) || !timingSafeEqual(code, deps.code)) {
     return jsonError(401, 'Invalid code')
   }
   const tokenHash = await deps.tokenHash(email)

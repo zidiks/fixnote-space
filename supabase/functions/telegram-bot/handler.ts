@@ -38,7 +38,7 @@ export interface BotDeps {
   now?: () => number
 }
 
-const MAX_FILE = 10 * 1024 * 1024
+const MAX_FILE = 8 * 1024 * 1024
 
 type Lang = 'en' | 'ru' | 'es'
 const TEXT: Record<Lang, Record<string, string>> = {

@@ -1,4 +1,4 @@
-import type { Message } from './messages'
+import type { Answer, Message } from './messages'
 import { DEFAULT_SITES, parseSites, postAddress, postOf, ruleFor, saveButton } from './sites'
 
 /**
@@ -12,11 +12,11 @@ let enabled = false
 let config = DEFAULT_SITES
 
 async function load() {
-  const [{ social }, { sites }] = await Promise.all([
+  const [{ social }, sitesRes] = await Promise.all([
     chrome.storage.sync.get('social'),
-    chrome.storage.local.get('sites'),
+    chrome.runtime.sendMessage({ type: 'get-sites' }).catch(() => null) as Promise<Answer | null>,
   ])
-  config = parseSites(sites) ?? DEFAULT_SITES
+  config = parseSites(sitesRes?.sites) ?? DEFAULT_SITES
   const rule = ruleFor(config, location.hostname)
   enabled = Boolean(
     rule && social && typeof social === 'object' && (social as Record<string, boolean>)[rule.id],
@@ -25,8 +25,8 @@ async function load() {
 
 void load()
 // Settings changed in the options page take effect without reloading the tab.
-chrome.storage.onChanged.addListener((changes) => {
-  if ('social' in changes || 'sites' in changes) void load()
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && 'social' in changes) void load()
 })
 
 let last = 0

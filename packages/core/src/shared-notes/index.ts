@@ -9,21 +9,33 @@ import {
   newNoteKey,
   openFolderShareName,
   openKeyFromFolder,
+  openOwnerOrBoxKey,
   openSealedBox,
   openSharedRevision,
   openSharedState,
-  publicKeyB64,
   sealFolderShareName,
   sealKeyForFolder,
+  sealOwnerKey,
   sealSharedRevision,
   sealSharedState,
   sealToPublicKey,
 } from '../crypto'
-import { MAX_REVISIONS_PER_NOTE, NoteHistory, type NoteRevisionSource } from '../notes/history'
+import {
+  MAX_REVISIONS_PER_NOTE,
+  NoteHistory,
+  type NoteRevisionSource,
+  REVISION_FREEZE_IDLE_MS,
+  REVISION_FREEZE_SPAN_MS,
+} from '../notes/history'
 import { deriveTitle } from '../notes/markdown'
 import type { NotesRepo } from '../notes/repo'
 import type { SqlDriver, SqlRow } from '../platform'
-import { containsProtectedReference } from '../privacy/reference'
+import {
+  containsProtectedReference,
+  type ProtectedReference,
+  parseProtectedReference,
+  protectedReferenceMatches,
+} from '../privacy/reference'
 import { type ProtectionChange, receivedProtection } from '../privacy/scrub'
 import {
   applyLayout,
@@ -226,6 +238,8 @@ export interface SharedRemote {
   }): Promise<void>
   /** Accepted members: list cloud E2EE revision snapshots of a shared note (newest first). */
   sharedRevisions?(sharedId: string, limit?: number): Promise<RemoteSharedRevision[]>
+  /** Owner/admin/editors: overwrite a shared revision's ciphertext after scrubbing a secret. */
+  redactSharedRevision?(sharedId: string, revisionId: string, ciphertext: string): Promise<void>
 }
 
 /** Markdown ⇄ the editor's Yjs document. Needs the editor schema, so the app provides it. */
@@ -323,9 +337,12 @@ interface Access {
   sharedId: string
   role: SharedRole
   noteKey: () => string
+  /** True when the key was authenticated with the owner's symmetric account wrapKey. */
+  authenticKey?: boolean
   originNoteId: string
   /** This account made it: its own note is linked, not copied. */
   own: boolean
+  createdBy: string | null
   folderSharedId: string | null
 }
 
@@ -375,6 +392,7 @@ export class SharedNotes {
     sharedId: string,
     content: string,
   ) => Promise<Record<string, string>>
+  private readonly readProtectedValues?: (ref: ProtectedReference) => Promise<readonly string[]>
   /** State writes one at a time (the editor and sync both merge into the same row). */
   private queue: Promise<unknown> = Promise.resolve()
   /** One sync at a time (accepting runs one too); a second one waits for the first. */
@@ -389,6 +407,7 @@ export class SharedNotes {
     userId: string
     now?: () => number
     detachProtected?: (sharedId: string, content: string) => Promise<Record<string, string>>
+    readProtectedValues?: (ref: ProtectedReference) => Promise<readonly string[]>
   }) {
     this.db = opts.db
     this.repo = opts.repo
@@ -398,6 +417,7 @@ export class SharedNotes {
     this.userId = opts.userId
     this.now = opts.now ?? Date.now
     this.detachProtected = opts.detachProtected
+    this.readProtectedValues = opts.readProtectedValues
   }
 
   private locked<T>(fn: () => Promise<T>): Promise<T> {
@@ -514,23 +534,37 @@ export class SharedNotes {
       content: string
       source: string
       created_at: number
+      started_at: number | null
+      local_rev: number
       shared_id: string
       note_key: string
     }>(
       sharedId
-        ? `SELECT r.id, r.content, r.source, r.created_at, d.shared_id, d.note_key
+        ? `SELECT r.id, r.content, r.source, r.created_at, r.started_at, r.local_rev, d.shared_id, d.note_key
              FROM note_revisions r
              JOIN shared_docs d ON d.note_id = r.note_id
             WHERE r.dirty = 1 AND d.shared_id = ? AND d.role IN ('owner', 'admin', 'edit')
             ORDER BY r.created_at ASC LIMIT 50`
-        : `SELECT r.id, r.content, r.source, r.created_at, d.shared_id, d.note_key
+        : `SELECT r.id, r.content, r.source, r.created_at, r.started_at, r.local_rev, d.shared_id, d.note_key
              FROM note_revisions r
              JOIN shared_docs d ON d.note_id = r.note_id
             WHERE r.dirty = 1 AND d.role IN ('owner', 'admin', 'edit')
             ORDER BY r.created_at ASC LIMIT 50`,
       sharedId ? [sharedId] : [],
     )
+    const now = this.now()
     for (const r of rows) {
+      // Freeze-before-push: wait until an active local edit bucket closes before uploading in background sync.
+      if (!sharedId && r.source === 'edit') {
+        const createdAt = Number(r.created_at)
+        const startedAt = Number(r.started_at ?? createdAt)
+        if (
+          now - createdAt < REVISION_FREEZE_IDLE_MS &&
+          now - startedAt < REVISION_FREEZE_SPAN_MS
+        ) {
+          continue
+        }
+      }
       const ciphertext = sealSharedRevision(r.note_key, r.shared_id, r.id, r.content)
       try {
         await this.remote.pushSharedRevision({
@@ -541,12 +575,21 @@ export class SharedNotes {
           createdAt: Number(r.created_at),
         })
       } catch {
-        // Non-fatal: e.g. revoked permission, deleted note, or server not migrated yet.
-        continue
+        // If another author originally created this revision and we scrubbed a secret from it,
+        // try the dedicated redaction RPC before giving up for this sync pass.
+        if (this.remote.redactSharedRevision) {
+          try {
+            await this.remote.redactSharedRevision(r.shared_id, r.id, ciphertext)
+          } catch {
+            continue
+          }
+        } else {
+          continue
+        }
       }
-      await this.db.execute('UPDATE note_revisions SET dirty = 0 WHERE id = ? AND created_at = ?', [
+      await this.db.execute('UPDATE note_revisions SET dirty = 0 WHERE id = ? AND local_rev = ?', [
         r.id,
-        Number(r.created_at),
+        Number(r.local_rev),
       ])
     }
   }
@@ -562,6 +605,24 @@ export class SharedNotes {
     if (canEdit(doc.role)) await this.pushRevisions(sharedId).catch(() => undefined)
     if (!this.remote.sharedRevisions) return 0
     const remote = await this.remote.sharedRevisions(sharedId, MAX_REVISIONS_PER_NOTE)
+    // Load any protected fragment values currently referenced by this note so pulled revisions
+    // from before protection never re-expose plaintext secrets locally.
+    const scrubs: { reference: string; values: readonly string[] }[] = []
+    if (this.readProtectedValues) {
+      const note = await this.repo.getNote(doc.noteId)
+      if (note && containsProtectedReference(note.content)) {
+        const seen = new Set<string>()
+        for (const match of protectedReferenceMatches(note.content)) {
+          const reference = match[0]
+          if (seen.has(reference)) continue
+          seen.add(reference)
+          const ref = parseProtectedReference(reference)
+          if (!ref) continue
+          const values = await this.readProtectedValues(ref).catch(() => [])
+          if (values.length) scrubs.push({ reference, values })
+        }
+      }
+    }
     const decrypted: {
       id: string
       content: string
@@ -571,7 +632,12 @@ export class SharedNotes {
     }[] = []
     for (const r of remote) {
       try {
-        const content = openSharedRevision(doc.noteKey, sharedId, r.id, r.ciphertext)
+        let content = openSharedRevision(doc.noteKey, sharedId, r.id, r.ciphertext)
+        for (const s of scrubs) {
+          for (const v of s.values) {
+            if (v) content = content.replaceAll(v, s.reference)
+          }
+        }
         decrypted.push({
           id: r.id,
           content,
@@ -605,7 +671,7 @@ export class SharedNotes {
     const [row] = await this.db.query<FolderRow>(
       `WITH RECURSIVE up(id, parent_id) AS (
           SELECT id, parent_id FROM folders WHERE id = ?
-          UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+          UNION SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
         SELECT s.* FROM shared_folders s JOIN up ON s.folder_id = up.id LIMIT 1`,
       [localFolderId],
     )
@@ -619,13 +685,13 @@ export class SharedNotes {
     const note = await this.repo.getNote(noteId)
     if (!note) throw new Error(`Note ${noteId} not found`)
     if (note.sharedId) return note.sharedId
-    const wrapped = sealToPublicKey(publicKeyB64(this.keys), newNoteKey())
+    const wrapped = sealOwnerKey(this.keys, noteId, newNoteKey())
     // The server's copy is filled by the first push (it merges with one another device may have made).
     const sharedId = await this.remote.share(noteId, wrapped)
     // The server may have had it already (shared from another device, or an earlier answer was
     // lost): its key is the note's, not the one made here.
     const mine = (await this.remote.memberships()).find((m) => m.sharedId === sharedId)
-    const noteKey = openSealedBox(this.keys, mine?.wrappedKey ?? wrapped)
+    const noteKey = openOwnerOrBoxKey(this.keys, noteId, mine?.wrappedKey ?? wrapped).key
     // If another device already pushed a Yjs doc for this note, start from it instead of creating
     // a second independent Yjs doc (which would duplicate the note's text when merged).
     const existingRemote =
@@ -838,7 +904,7 @@ export class SharedNotes {
     const folderKey = newNoteKey()
     const sharedId = await this.remote.shareFolder(
       localFolderId,
-      sealToPublicKey(publicKeyB64(this.keys), folderKey),
+      sealOwnerKey(this.keys, localFolderId, folderKey),
       sealFolderShareName(folderKey, localFolderId, folder.name),
     )
     await this.db.execute(
@@ -994,20 +1060,34 @@ export class SharedNotes {
 
     // Every note this account has, directly or through a folder.
     const access = new Map<string, Access>()
-    for (const m of notes.filter((n) => n.accepted))
+    for (const m of notes.filter((n) => n.accepted)) {
+      const isOwner = m.ownerId === this.userId
       access.set(m.sharedId, {
         sharedId: m.sharedId,
         role: m.role,
-        noteKey: () => openSealedBox(this.keys, m.wrappedKey),
+        noteKey: () =>
+          isOwner
+            ? openOwnerOrBoxKey(this.keys, m.originNoteId, m.wrappedKey).key
+            : openSealedBox(this.keys, m.wrappedKey),
+        authenticKey: isOwner && m.wrappedKey.startsWith('v1.'),
         originNoteId: m.originNoteId,
-        own: m.ownerId === this.userId,
+        own: isOwner,
+        createdBy: m.ownerId,
         folderSharedId: null,
       })
+    }
     const tombstones = new Set<string>()
     if (folders.length) {
       const byId = new Map(folders.map((f) => [f.folderId, f]))
       const keys = new Map<string, string>()
-      for (const [id, f] of byId) keys.set(id, openSealedBox(this.keys, f.wrappedKey))
+      for (const [id, f] of byId) {
+        keys.set(
+          id,
+          f.ownerId === this.userId
+            ? openOwnerOrBoxKey(this.keys, f.originFolderId, f.wrappedKey).key
+            : openSealedBox(this.keys, f.wrappedKey),
+        )
+      }
       for (const n of await this.remote.folderNotes([...byId.keys()])) {
         const f = byId.get(n.folderId)
         const folderKey = keys.get(n.folderId)
@@ -1020,9 +1100,12 @@ export class SharedNotes {
         access.set(n.sharedId, {
           sharedId: n.sharedId,
           role: direct ? stronger(direct.role, f.role) : f.role,
-          noteKey: direct?.noteKey ?? (() => openKeyFromFolder(folderKey, n.folderId, n.folderKey)),
+          noteKey:
+            direct?.noteKey ??
+            (() => openKeyFromFolder(folderKey, n.folderId, n.folderKey, n.originNoteId)),
           originNoteId: n.originNoteId,
           own: direct?.own || n.createdBy === this.userId,
+          createdBy: n.createdBy ?? direct?.createdBy ?? null,
           folderSharedId: n.folderId,
         })
       }
@@ -1082,7 +1165,12 @@ export class SharedNotes {
           report.pulled++
           report.pulledIds.push(shared_id)
         }
-        if (await this.push(shared_id)) report.pushed++
+        const pushRes = await this.push(shared_id)
+        if (pushRes.merged && !report.pulledIds.includes(shared_id)) {
+          report.pulled++
+          report.pulledIds.push(shared_id)
+        }
+        if (pushRes.pushed) report.pushed++
         else if (server?.updatedAt) await this.settleTime(shared_id, server.updatedAt)
       } catch (err) {
         if (!(err instanceof DecryptionError)) throw err
@@ -1200,7 +1288,11 @@ export class SharedNotes {
 
   private folderName(f: SharedFolderMembership): string | null {
     try {
-      return openFolderShareName(openSealedBox(this.keys, f.wrappedKey), f.originFolderId, f.name)
+      const key =
+        f.ownerId === this.userId
+          ? openOwnerOrBoxKey(this.keys, f.originFolderId, f.wrappedKey).key
+          : openSealedBox(this.keys, f.wrappedKey)
+      return openFolderShareName(key, f.originFolderId, f.name)
     } catch {
       return null
     }
@@ -1221,7 +1313,9 @@ export class SharedNotes {
       f.folderId,
     ])
     if (!row) {
-      const folderKey = openSealedBox(this.keys, f.wrappedKey)
+      const folderKey = own
+        ? openOwnerOrBoxKey(this.keys, f.originFolderId, f.wrappedKey).key
+        : openSealedBox(this.keys, f.wrappedKey)
       const [origin] = own
         ? await this.db.query<{ id: string }>(
             'SELECT id FROM folders WHERE id = ? AND deleted_at IS NULL',
@@ -1379,7 +1473,7 @@ export class SharedNotes {
         await this.remote.attachToFolder(
           n.shared_id,
           f.folderId,
-          sealKeyForFolder(row.folder_key, f.folderId, doc.noteKey),
+          sealKeyForFolder(row.folder_key, f.folderId, doc.noteKey, n.id),
         )
         await this.db.execute('UPDATE shared_docs SET folder_shared_id = ? WHERE shared_id = ?', [
           f.folderId,
@@ -1394,7 +1488,7 @@ export class SharedNotes {
     const sharedId = await this.remote.shareInFolder(
       folder.shared_id,
       noteId,
-      sealKeyForFolder(folder.folder_key, folder.shared_id, noteKey),
+      sealKeyForFolder(folder.folder_key, folder.shared_id, noteKey, noteId),
     )
     await this.locked(async () => {
       // Another sync/device may have already linked this shared note while the RPC was in flight.
@@ -1454,7 +1548,7 @@ export class SharedNotes {
       'SELECT shared_id FROM folders WHERE id = ?',
       [row.folder_id],
     )
-    if (local?.shared_id) await this.repo.deleteFolder(row.folder_id)
+    if (local?.shared_id) await this.repo.deleteFolder(row.folder_id, { fromSharing: true })
   }
 
   /** Makes sure a shared note has its local document and note. Returns the note if it is new. */
@@ -1509,9 +1603,17 @@ export class SharedNotes {
     await this.locked(async () => {
       await this.db.execute(
         `INSERT INTO shared_docs (shared_id, note_id, role, note_key, state, server_version, dirty,
-                                  projected, folder_shared_id)
-         VALUES (?, ?, ?, ?, NULL, 0, 0, ?, ?)`,
-        [a.sharedId, noteId, a.role, noteKey, own ? own.content : null, a.folderSharedId],
+                                  projected, folder_shared_id, created_by)
+         VALUES (?, ?, ?, ?, NULL, 0, 0, ?, ?, ?)`,
+        [
+          a.sharedId,
+          noteId,
+          a.role,
+          noteKey,
+          own ? own.content : null,
+          a.folderSharedId,
+          a.createdBy,
+        ],
       )
       await this.db.execute(
         `UPDATE notes SET shared_id = ?, dirty = CASE WHEN ? THEN dirty ELSE 0 END WHERE id = ?`,
@@ -1547,8 +1649,8 @@ export class SharedNotes {
 
   private async prepareFolderProtectedDetach(folderId: string) {
     const docs = await this.db.query<{ shared_id: string }>(
-      'SELECT shared_id FROM shared_docs WHERE folder_shared_id = ? AND created_by = ?',
-      [folderId, this.userId],
+      "SELECT shared_id FROM shared_docs WHERE folder_shared_id = ? AND role = 'owner'",
+      [folderId],
     )
     for (const doc of docs) await this.prepareProtectedDetach(doc.shared_id)
   }
@@ -1684,21 +1786,41 @@ export class SharedNotes {
       throw new DecryptionError('Refusing unexpected key swap across folders')
     }
     const remote = await this.remote.state(a.sharedId)
-    if (doc.role === 'owner' && (!remote || (remote.version === 0 && !remote.state))) {
-      throw new DecryptionError('Refusing key swap after remote state reset')
+    if (!remote?.state) {
+      throw new DecryptionError('Refusing key swap without verifiable remote state')
+    }
+    let remoteWithNewKey: Uint8Array | null = null
+    try {
+      remoteWithNewKey = openSharedState(key, a.sharedId, remote.state)
+    } catch {
+      remoteWithNewKey = null
+    }
+    // Never accept an unauthenticated key swap unless remote.state actually decrypts with `key`.
+    // For owner keys authenticated by the account's symmetric wrapKey, allow recovering from a
+    // garbled remote.state (which opens with neither key), while still refusing to swap away from
+    // a working local key.
+    if (!remoteWithNewKey) {
+      let opensWithCurrent = false
+      try {
+        openSharedState(doc.noteKey, a.sharedId, remote.state)
+        opensWithCurrent = true
+      } catch {
+        opensWithCurrent = false
+      }
+      if (!a.authenticKey || doc.role !== 'owner' || opensWithCurrent) {
+        throw new DecryptionError(
+          'Refusing unverified key swap: remote state does not decrypt with new key',
+        )
+      }
     }
     await this.locked(async () => {
       const now = await this.doc(a.sharedId)
       if (!now) return
-      let state = now.state
-      if (remote?.state) {
-        const theirs = tryOpenState([key, now.noteKey], a.sharedId, remote.state)
-        if (theirs) state = merge(state, theirs)
-      }
+      const state = remoteWithNewKey ? merge(now.state, remoteWithNewKey) : now.state
       await this.db.execute(
-        `UPDATE shared_docs SET note_key = ?, state = ?, server_version = ?, dirty = 1
+        `UPDATE shared_docs SET note_key = ?, state = ?, server_version = ?, dirty = ?
           WHERE shared_id = ?`,
-        [key, state, remote?.version ?? now.serverVersion, a.sharedId],
+        [key, state, remote.version, doc.role === 'owner' || now.dirty ? 1 : 0, a.sharedId],
       )
     })
     if (doc.role === 'owner') await this.rewrap(a.sharedId)
@@ -1777,10 +1899,11 @@ export class SharedNotes {
   }
 
   /** Sends this device's state if it has changes; merges and retries if someone saved first. */
-  private async push(sharedId: string): Promise<boolean> {
+  private async push(sharedId: string): Promise<{ pushed: boolean; merged: boolean }> {
+    let merged = false
     for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
       const doc = await this.doc(sharedId)
-      if (!doc?.dirty || !doc.state || !canEdit(doc.role)) return false
+      if (!doc?.dirty || !doc.state || !canEdit(doc.role)) return { pushed: false, merged }
       const res = await this.remote.saveState(
         sharedId,
         sealSharedState(doc.noteKey, sharedId, doc.state),
@@ -1801,6 +1924,7 @@ export class SharedNotes {
         let state = now.state
         if (res.state) state = merge(state, openSharedState(now.noteKey, sharedId, res.state))
         if (!state) return true
+        merged = true
         // Someone saved while this device was saving: both edits are recent, theirs just now.
         const { markdown, protectedValues } = await this.writeNote(
           now.noteId,
@@ -1815,22 +1939,10 @@ export class SharedNotes {
         )
         return false
       })
-      if (done) return res.ok
+      if (done) return { pushed: res.ok, merged }
     }
-    return false
+    return { pushed: false, merged }
   }
-}
-
-/** The document sealed with the first of these keys that opens it; null if none does. */
-function tryOpenState(keys: string[], sharedId: string, sealed: string): Uint8Array | null {
-  for (const key of keys) {
-    try {
-      return openSharedState(key, sharedId, sealed)
-    } catch {
-      // the next key
-    }
-  }
-  return null
 }
 
 const ownerOf = (members: SharedMember[]) => members.find((m) => m.role === 'owner')?.email ?? ''

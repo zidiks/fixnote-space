@@ -26,13 +26,16 @@
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self' 'wasm-unsafe-eval' 'sha256-sf20/QTPKFzyqwScGYoHY9+4zKAEJ/36VD655+wpE28=' blob:",
+        "script-src": "'self' 'wasm-unsafe-eval' 'sha256-y9+fOfgcOV1hVZJAeBuXJPlKGh1OC7IWL/hsDcuoQcw=' blob:",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self' data:",
         "img-src": "'self' data: blob: https:",
         "media-src": "'self' blob:",
         "connect-src": "'self' ipc: http://ipc.localhost https://nsteehqbmljuczxgkvae.supabase.co wss://nsteehqbmljuczxgkvae.supabase.co https://mcp.fixnote.space wss://mcp.fixnote.space https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net",
-        "frame-src": "https: http:",
+        "frame-src": "'self'",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'self'",
         "worker-src": "'self' blob:"
       }
     }

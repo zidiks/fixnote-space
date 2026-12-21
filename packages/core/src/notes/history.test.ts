@@ -119,6 +119,8 @@ describe('NoteHistory', () => {
     await repoA.updateContent(note.id, '# Secret Plan\nVersion two')
     ts += 180_000
     await repoA.updateContent(note.id, '# Secret Plan\nVersion three')
+    // Advance past the freeze-before-push idle window so the final edit bucket closes before sync.
+    ts += 65_000
     await engineA.sync()
 
     // Server stores ciphertext only (never plaintext).

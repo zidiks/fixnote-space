@@ -20,21 +20,29 @@ export function realtimeTransport(client: SupabaseClient, sharedId: string): Col
   let handler: ((m: Uint8Array) => void) | null = null
   const statusHandlers = new Set<(connected: boolean) => void>()
   let joined = false
+  let closed = false
   const channel = client.channel(`shared:${sharedId}`, {
     config: { private: true, broadcast: { self: false } },
   })
   channel.on('broadcast', { event: 'm' }, ({ payload }) => {
+    if (closed) return
     const d = (payload as { d?: unknown } | undefined)?.d
-    if (typeof d === 'string') handler?.(fromB64(d))
+    if (typeof d !== 'string') return
+    try {
+      handler?.(fromB64(d))
+    } catch {
+      // Malformed base64 frame from peer; ignore.
+    }
   })
   channel.subscribe((status) => {
+    if (closed) return
     // SUBSCRIBED again after every rejoin; CHANNEL_ERROR, TIMED_OUT or CLOSED when it drops.
     joined = status === 'SUBSCRIBED'
     for (const h of statusHandlers) h(joined)
   })
   return {
     send(message) {
-      if (!joined || channel.state !== 'joined') return
+      if (closed || !joined || channel.state !== 'joined') return
       void channel
         .send({ type: 'broadcast', event: 'm', payload: { d: toB64(message) } })
         .catch(() => undefined)
@@ -50,6 +58,9 @@ export function realtimeTransport(client: SupabaseClient, sharedId: string): Col
       return () => statusHandlers.delete(h)
     },
     close() {
+      if (closed) return
+      closed = true
+      handler = null
       statusHandlers.clear()
       void client.removeChannel(channel)
     },
@@ -66,18 +77,20 @@ export function broadcastChannelTransport(roomId: string): CollabTransport {
   let handler: ((m: Uint8Array) => void) | null = null
   const statusHandlers = new Set<(connected: boolean) => void>()
   let online = navigator.onLine
+  let closed = false
   const status = () => {
+    if (closed) return
     online = navigator.onLine
     for (const h of statusHandlers) h(online)
   }
   window.addEventListener('online', status)
   window.addEventListener('offline', status)
   channel.onmessage = (e: MessageEvent<Uint8Array>) => {
-    if (online) handler?.(e.data)
+    if (!closed && online) handler?.(e.data)
   }
   return {
     send: (message) => {
-      if (online) channel.postMessage(message)
+      if (!closed && online) channel.postMessage(message)
     },
     onMessage(h) {
       handler = h
@@ -87,10 +100,15 @@ export function broadcastChannelTransport(roomId: string): CollabTransport {
     },
     onStatus(h) {
       statusHandlers.add(h)
-      queueMicrotask(() => h(online))
+      queueMicrotask(() => {
+        if (!closed) h(online)
+      })
       return () => statusHandlers.delete(h)
     },
     close: () => {
+      if (closed) return
+      closed = true
+      handler = null
       statusHandlers.clear()
       window.removeEventListener('online', status)
       window.removeEventListener('offline', status)

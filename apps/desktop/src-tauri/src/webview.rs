@@ -7,7 +7,7 @@
 /// volume slider.
 #[cfg(any(windows, test))]
 pub const BROWSER_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,WebRtcAllowInputVolumeAdjustment";
+    "--disable-features=msWebOOUI,msPdfOOUI,WebRtcAllowInputVolumeAdjustment";
 
 /// WebView2 handles browser shortcuts (Ctrl+P print, Ctrl+F find, F5 reload, Ctrl+± zoom, F12)
 /// before the page can cancel them. Editing keys (copy, paste, undo, select all) are not affected.

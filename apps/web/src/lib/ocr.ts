@@ -64,13 +64,17 @@ async function lazyOcr(
   let ready: Promise<TextRecognizer> | null = null
   const getRecognizer = () => {
     if (!ready) {
-      ready = (async () => {
+      const opening = (async () => {
         const recognizer = await platform.ocr?.()
         if (!recognizer) throw new Error('Text recognition is not available here')
         activeRecognizer = recognizer
         await recognizer.ready(onProgress)
         return recognizer
       })()
+      opening.catch(() => {
+        if (ready === opening) ready = null
+      })
+      ready = opening
     }
     return ready
   }
@@ -176,6 +180,8 @@ export function initOcr(d: Deps) {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         activeRecognizer?.sleep?.()
+      } else {
+        readImagesSoon()
       }
     })
   }

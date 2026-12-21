@@ -46,6 +46,8 @@ export interface LiveEditing {
    * harmless merge.
    */
   refresh(): Promise<void>
+  /** Closes the live session and schedules Y.Doc destruction after any in-flight unmount flush. */
+  close(): void
 }
 
 /** The Yjs field the editor content lives in. */
@@ -123,6 +125,13 @@ export async function openShared(sharedId: string, isSkill = false): Promise<Liv
     refresh: async () => {
       const now = await ctx.shared.doc(sharedId)
       if (now?.state && !doc.isDestroyed) session.applyExternal(now.state)
+    },
+    close: () => {
+      session.awareness.off('change', recolor)
+      session.destroy()
+      setTimeout(() => {
+        if (!doc.isDestroyed) doc.destroy()
+      }, 1000)
     },
   }
 }

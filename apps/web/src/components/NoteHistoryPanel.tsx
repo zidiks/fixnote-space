@@ -51,6 +51,8 @@ interface HistoryEntry {
   content: string
   /** Previous content right before this change. */
   previousContent: string | null
+  /** Precomputed line delta so list rows never recompute O(N) diffs during render. */
+  delta: { added: number; removed: number } | null
   createdAt: number
 }
 
@@ -589,6 +591,12 @@ export function NoteHistoryPanel({
           ? emailDisplayName(rev.author, allEmails)
           : rev.author
         : ''
+      const delta =
+        rev.addedLines != null && rev.removedLines != null
+          ? { added: rev.addedLines, removed: rev.removedLines }
+          : older
+            ? countLineDelta(older.content, rev.content)
+            : null
       return {
         id: `rev:${rev.id}`,
         category: rev.source === 'ai' ? 'ai' : 'edits',
@@ -597,6 +605,7 @@ export function NoteHistoryPanel({
         detail: authorLabel ? sourceLabel(rev.source) : rev.title,
         content: rev.content,
         previousContent: older?.content ?? null,
+        delta,
         createdAt: rev.createdAt,
       }
     })
@@ -612,6 +621,7 @@ export function NoteHistoryPanel({
         (r) => r.content === content && Math.abs(r.createdAt - action.createdAt) <= 5000,
       )
       if (duplicated) continue
+      const previousContent = change?.before?.content ?? null
       aiEntries.push({
         id: `ai:${action.id}`,
         category: 'ai',
@@ -619,7 +629,8 @@ export function NoteHistoryPanel({
         heading: action.summary || t('note.historySourceAi'),
         detail: action.provider,
         content,
-        previousContent: change?.before?.content ?? null,
+        previousContent,
+        delta: previousContent !== null ? countLineDelta(previousContent, content) : null,
         createdAt: action.createdAt,
       })
     }
@@ -679,6 +690,8 @@ export function NoteHistoryPanel({
       await onRestore(entry.content)
       await qc.invalidateQueries({ queryKey: ['note-history', note.id] })
       toast(t('note.historyRestored'))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
     } finally {
       setBusyId(null)
     }
@@ -749,10 +762,7 @@ export function NoteHistoryPanel({
                   {group.entries.map((entry) => {
                     const time = formatTime(entry.createdAt, i18n.language)
                     const isCurrent = entry.content === note.content
-                    const delta =
-                      entry.previousContent !== null
-                        ? countLineDelta(entry.previousContent, entry.content)
-                        : null
+                    const delta = entry.delta
 
                     return (
                       <div

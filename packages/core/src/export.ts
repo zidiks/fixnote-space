@@ -33,7 +33,7 @@ interface Row extends SqlRow {
   updated_at: number
 }
 
-const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i
 
 /** A file or folder name that is valid on Windows, macOS and Linux. */
 export function safeName(input: string, fallback: string): string {

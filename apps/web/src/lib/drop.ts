@@ -31,17 +31,14 @@ export function isExternalDrag(data: DataTransfer | null): boolean {
   return types.includes('Files') || types.includes('text/uri-list') || types.includes('text/plain')
 }
 
-/**
- * What was dropped, as Markdown: images and other files become attachments, links become
- * bookmarks (a URL on its own line), text files and plain text are inserted as they are. Items the
- * app could not take are listed in `failed`, with the reason.
- */
-export async function droppedMarkdown(
-  data: DataTransfer,
-  attachments: Attachments,
-): Promise<{ markdown: string; failed: string[] }> {
-  const blocks: string[] = []
-  const failed: string[] = []
+export interface DropSnapshot {
+  files: File[]
+  uriList: string
+  plainText: string
+}
+
+/** Captures `DataTransfer` synchronously during the `drop` event before the browser clears it. */
+export function snapshotDrop(data: DataTransfer): DropSnapshot {
   let files = [...data.files]
   if (!files.length && data.items?.length) {
     files = [...data.items]
@@ -49,8 +46,27 @@ export async function droppedMarkdown(
       .map((item) => item.getAsFile())
       .filter((f): f is File => f !== null)
   }
-  if (files.length) {
-    for (const file of files) {
+  return {
+    files,
+    uriList: data.getData('text/uri-list') || '',
+    plainText: data.getData('text/plain') || '',
+  }
+}
+
+/**
+ * What was dropped, as Markdown: images and other files become attachments, links become
+ * bookmarks (a URL on its own line), text files and plain text are inserted as they are. Items the
+ * app could not take are listed in `failed`, with the reason.
+ */
+export async function droppedMarkdown(
+  data: DataTransfer | DropSnapshot,
+  attachments: Attachments,
+): Promise<{ markdown: string; failed: string[] }> {
+  const snap: DropSnapshot = 'plainText' in data ? data : snapshotDrop(data)
+  const blocks: string[] = []
+  const failed: string[] = []
+  if (snap.files.length) {
+    for (const file of snap.files) {
       try {
         if (file.type.startsWith('image/') || attachmentKind(file.name, file.type) === 'image')
           blocks.push(`![](${await storeImage(attachments, file)})`)
@@ -68,10 +84,10 @@ export async function droppedMarkdown(
     }
     return { markdown: blocks.join('\n\n'), failed }
   }
-  const uris = (data.getData('text/uri-list') || '')
+  const uris = snap.uriList
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('#') && /^https?:\/\//i.test(l))
   if (uris.length) return { markdown: uris.join('\n\n'), failed }
-  return { markdown: data.getData('text/plain').trim(), failed }
+  return { markdown: snap.plainText.trim(), failed }
 }

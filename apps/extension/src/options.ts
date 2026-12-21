@@ -199,6 +199,17 @@ async function start() {
     $('social-card').hidden = true
   })
 
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !(PAIRING in changes)) return
+    const next = (changes[PAIRING] as { newValue?: Pairing } | undefined)?.newValue
+    if (next && typeof next === 'object' && 'token' in next) {
+      stopWaiting()
+      connected(next)
+    } else if (!next && !$('view-connected').hidden) {
+      show('start')
+    }
+  })
+
   const { pairing } = await chrome.storage.local.get(PAIRING)
   if (pairing) {
     connected(pairing as Pairing)

@@ -1,6 +1,7 @@
 import { type McpScope, scopeFolderIds } from '../mcp'
 import { transliterate } from '../notes/translit'
 import type { SqlDriver } from '../platform'
+import { redactProtectedReferences } from '../privacy/reference'
 
 export type SkillScope = 'global' | 'folder'
 export type SkillStatus = 'active' | 'draft'
@@ -551,13 +552,14 @@ export class SkillStore {
       if (seenSlugs.has(parsed.meta.slug)) continue
       seenSlugs.add(parsed.meta.slug)
 
-      const bytes = new TextEncoder().encode(row.content)
+      const safeContent = redactProtectedReferences(row.content)
+      const bytes = new TextEncoder().encode(safeContent)
       const uri = skillUri(parsed.meta.slug, 'SKILL.md')
       out.push({
         uri,
-        name: parsed.meta.name,
+        name: redactProtectedReferences(parsed.meta.name),
         slug: parsed.meta.slug,
-        description: parsed.meta.description,
+        description: redactProtectedReferences(parsed.meta.description),
         version: parsed.meta.version,
         scope: effectiveScope,
         folderId: row.folder_id ?? folderIds[0] ?? null,
@@ -599,11 +601,12 @@ export class SkillStore {
       [manifest.noteId],
     )
     if (!row) return null
+    const safeText = redactProtectedReferences(row.content)
     return {
       uri: manifest.uri,
       mimeType: 'text/markdown',
-      text: row.content,
-      sha256: await sha256Hex(row.content),
+      text: safeText,
+      sha256: await sha256Hex(safeText),
     }
   }
 

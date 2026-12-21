@@ -184,7 +184,10 @@ export const LinkMention = Node.create<LinkMentionOptions>({
     return {
       href: {
         default: '',
-        parseHTML: (el) => el.getAttribute('href') ?? '',
+        parseHTML: (el) => {
+          const raw = el.getAttribute('href') ?? ''
+          return /^https?:\/\//i.test(raw) ? raw : ''
+        },
       },
       label: {
         default: '',
@@ -198,9 +201,10 @@ export const LinkMention = Node.create<LinkMentionOptions>({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const href = (HTMLAttributes.href as string | undefined) ?? ''
+    const rawHref = (HTMLAttributes.href as string | undefined) ?? ''
+    const href = /^https?:\/\//i.test(rawHref) ? rawHref : ''
     const label = (HTMLAttributes.label as string | undefined) || href
-    return ['a', { 'data-link-mention': '', href }, label]
+    return ['a', { 'data-link-mention': '', ...(href ? { href } : {}) }, label]
   },
 
   markdownTokenizer: {
@@ -250,7 +254,7 @@ export const LinkMention = Node.create<LinkMentionOptions>({
         if (e instanceof MouseEvent && e.altKey) return
         e.preventDefault()
         e.stopPropagation()
-        if (href) open?.(href)
+        if (href && /^https?:\/\//i.test(href)) open?.(href)
       }
       dom.addEventListener('click', go)
 

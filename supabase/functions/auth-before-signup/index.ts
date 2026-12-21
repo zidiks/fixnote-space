@@ -17,6 +17,11 @@ const env = (name: string) => Deno.env.get(name)?.trim() || null
 const deps: BeforeSignupDeps = {
   hookSecret: env('BEFORE_USER_CREATED_HOOK_SECRET') ?? '',
   alert: createTelegramAlerter(env('METRICS_BOT_TOKEN'), env('METRICS_CHAT_ID')),
+  async isDisposableDomain(domain) {
+    const { data, error } = await db.rpc('is_disposable_domain', { p_domain: domain })
+    if (error) return false
+    return data === true
+  },
   async checkSignup(params): Promise<SignupCheckResult> {
     const { data, error } = await db.rpc('auth_check_signup', {
       p_email_hash: params.emailHash,

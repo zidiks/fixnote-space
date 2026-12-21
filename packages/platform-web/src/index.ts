@@ -29,7 +29,10 @@ export function createWebPlatform(): Platform {
       globalShortcut: false,
     },
     sql: () => {
-      sql ??= openWebSqlDriver()
+      sql ??= openWebSqlDriver().catch((err) => {
+        sql = null
+        throw err
+      })
       return sql
     },
     embedder: () => {
@@ -52,6 +55,12 @@ export function createWebPlatform(): Platform {
     keyStore: webKeyStore,
     secrets: webSecretStore,
     openExternal: async (url) => {
+      try {
+        const parsed = new URL(url)
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return
+      } catch {
+        return
+      }
       window.open(url, '_blank', 'noopener,noreferrer')
     },
     saveFile: async (name, data, mime) => {

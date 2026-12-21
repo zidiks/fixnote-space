@@ -1,3 +1,4 @@
+import { attachmentIds } from '../attachments'
 import { ImageTexts } from '../attachments/image-text'
 import { LINK_SQL, linkDescriptionOf, linkUrlOf } from '../links/note'
 import type { SqlDriver, SqlRow, SqlValue } from '../platform'
@@ -41,10 +42,31 @@ interface FolderRow extends SqlRow {
   shared_role: string | null
 }
 
+async function syncNoteAttachments(tx: Tx, noteId: string, content: string): Promise<void> {
+  await tx.execute('DELETE FROM note_attachments WHERE note_id = ?', [noteId])
+  if (!content.includes('attachment:')) return
+  const ids = attachmentIds(content)
+  for (const attId of ids) {
+    await tx.execute(
+      'INSERT OR IGNORE INTO note_attachments (note_id, attachment_id) VALUES (?, ?)',
+      [noteId, attId],
+    )
+  }
+}
+
+const FOLDER_COUNTS_CTE = `WITH folder_counts(folder_id, cnt) AS (
+  SELECT folder_id, count(DISTINCT note_id) AS cnt FROM (
+    SELECT n.folder_id AS folder_id, n.id AS note_id FROM notes n
+     WHERE n.deleted_at IS NULL AND n.folder_id IS NOT NULL
+    UNION ALL
+    SELECT nf.folder_id AS folder_id, nf.note_id AS note_id FROM note_folders nf
+      JOIN notes n ON n.id = nf.note_id AND n.deleted_at IS NULL
+  ) GROUP BY folder_id
+)`
+
 const FOLDER_COLUMNS = `f.id, f.parent_id, f.name, f.sort,
-  (SELECT count(*) FROM notes n WHERE n.deleted_at IS NULL
-     AND (n.folder_id = f.id OR EXISTS (SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id = f.id))) AS note_count,
-  (SELECT s.role FROM shared_folders s WHERE s.folder_id = f.id) AS shared_role`
+  COALESCE(fc.cnt, 0) AS note_count,
+  sf.role AS shared_role`
 
 function foldersFromRows(rows: FolderRow[]): Folder[] {
   const byId = new Map(rows.map((r) => [r.id, r]))
@@ -310,6 +332,7 @@ export class NotesRepo {
           updated,
         ],
       )
+      await syncNoteAttachments(tx, id, input.content)
     })
     return this.getNoteOrThrow(id)
   }
@@ -394,7 +417,7 @@ export class NotesRepo {
         const merged = merge3(content, opts.base, row.content)
         if (merged !== null) next = merged
         else {
-          await this.insertConflictCopy(tx, row.content, row.folder_id)
+          await this.insertConflictCopy(tx, id, row.content, row.folder_id)
           conflictCopy = true
         }
       }
@@ -405,6 +428,7 @@ export class NotesRepo {
           WHERE id = ?`,
         [next, deriveTitle(next), toPlainText(next), ts, id],
       )
+      await syncNoteAttachments(tx, id, next)
       await recordRevision(tx, {
         noteId: id,
         previousContent: row.content,
@@ -442,15 +466,25 @@ export class NotesRepo {
     return this.getNoteOrThrow(id)
   }
 
-  private async insertConflictCopy(tx: Tx, content: string, folderId: string | null) {
+  private async insertConflictCopy(
+    tx: Tx,
+    noteId: string,
+    content: string,
+    folderId: string | null,
+  ) {
     const id = this.newId()
     const ts = this.now()
     const text = `${this.conflictHeading(ts)}\n\n${content}`
+    await tx.execute(
+      'INSERT OR REPLACE INTO sync_conflicts (copy_id, note_id, created_at) VALUES (?, ?, ?)',
+      [id, noteId, ts],
+    )
     await tx.execute(
       `INSERT INTO notes (id, folder_id, type, title, content, search_text, created_at, updated_at)
        VALUES (?, ?, 'text', ?, ?, ?, ?, ?)`,
       [id, folderId, deriveTitle(text), text, toPlainText(text), ts, ts],
     )
+    await syncNoteAttachments(tx, id, text)
   }
 
   async moveNote(id: string, folderId: string | null): Promise<void> {
@@ -518,6 +552,9 @@ export class NotesRepo {
     if (!existing) return
     const isSkill = Boolean(parseSkill(existing.content))
     await this.assertWritableNote(noteId, { isSkill })
+    for (const fid of unique) {
+      await this.assertWritableFolder(fid, { isSkill })
+    }
     const nextPrimary =
       existing.folder_id && unique.includes(existing.folder_id)
         ? existing.folder_id
@@ -603,7 +640,7 @@ export class NotesRepo {
     const [row] = await this.db.query<{ role: string }>(
       `WITH RECURSIVE up(id, parent_id) AS (
           SELECT id, parent_id FROM folders WHERE id = ?
-          UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+          UNION SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
         SELECT s.role FROM shared_folders s JOIN up ON s.folder_id = up.id LIMIT 1`,
       [id],
     )
@@ -613,6 +650,7 @@ export class NotesRepo {
   }
 
   async restoreNote(id: string): Promise<void> {
+    await this.assertWritableNote(id)
     await this.db.execute(
       `UPDATE notes SET deleted_at = NULL, updated_at = ?, dirty = 1, local_rev = local_rev + 1
         WHERE id = ? AND deleted_at IS NOT NULL`,
@@ -749,18 +787,56 @@ export class NotesRepo {
    * after it that exist already. Returns the notes that changed.
    */
   async applyRecurrence(date: string, text: string, rule: Recurrence | null): Promise<Note[]> {
-    const rows = await this.db.query<{ id: string }>(
-      `SELECT id FROM notes WHERE type = 'daily' AND daily_date > ? AND deleted_at IS NULL
+    const rows = await this.db.query<{
+      id: string
+      daily_date: string
+      content: string
+      edited_at: number | null
+      updated_at: number
+    }>(
+      `SELECT id, daily_date, content, edited_at, updated_at FROM notes
+        WHERE type = 'daily' AND daily_date > ? AND deleted_at IS NULL
         ORDER BY daily_date LIMIT 400`,
       [date],
     )
+    const updates: { id: string; prev: string; prevAt: number; next: string }[] = []
+    for (const r of rows) {
+      if (!r.daily_date) continue
+      const next = applyTaskRule(r.content, r.daily_date, text, rule)
+      if (next !== r.content) {
+        updates.push({
+          id: r.id,
+          prev: r.content,
+          prevAt: Number(r.edited_at ?? r.updated_at),
+          next,
+        })
+      }
+    }
+    if (!updates.length) return []
+    const ts = this.now()
+    await this.db.transaction(async (tx) => {
+      for (const u of updates) {
+        await tx.execute(
+          `UPDATE notes SET content = ?, title = ?, search_text = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+            WHERE id = ? AND deleted_at IS NULL`,
+          [u.next, deriveTitle(u.next), toPlainText(u.next), ts, u.id],
+        )
+        await syncNoteAttachments(tx, u.id, u.next)
+        await recordRevision(tx, {
+          noteId: u.id,
+          previousContent: u.prev,
+          previousAt: u.prevAt,
+          content: u.next,
+          source: 'edit',
+          now: ts,
+          newId: this.newId,
+        })
+      }
+    })
     const changed: Note[] = []
-    for (const { id } of rows) {
-      const note = await this.getNote(id)
-      if (!note?.dailyDate) continue
-      const next = applyTaskRule(note.content, note.dailyDate, text, rule)
-      if (next !== note.content)
-        changed.push(await this.updateContent(id, next, { base: note.content }))
+    for (const u of updates) {
+      const n = await this.getNote(u.id)
+      if (n) changed.push(n)
     }
     return changed
   }
@@ -850,13 +926,17 @@ export class NotesRepo {
     const rows = await this.db.query<
       FolderRow & { all: number; inbox: number; daily: number; links: number; skills: number }
     >(
-      `SELECT ${FOLDER_COLUMNS}, totals.* FROM (
+      `${FOLDER_COUNTS_CTE}
+       SELECT ${FOLDER_COLUMNS}, totals.* FROM (
          SELECT count(*) AS "all", coalesce(sum(n.folder_id IS NULL), 0) AS inbox,
                 coalesce(sum(n.type = 'daily'), 0) AS daily,
                 coalesce(sum(${LINK_SQL} AND NOT ${SKILL_SQL}), 0) AS links,
                 coalesce(sum(${SKILL_SQL}), 0) AS skills
            FROM notes n WHERE n.deleted_at IS NULL
-       ) totals LEFT JOIN folders f ON f.deleted_at IS NULL
+       ) totals
+       LEFT JOIN folders f ON f.deleted_at IS NULL
+       LEFT JOIN folder_counts fc ON fc.folder_id = f.id
+       LEFT JOIN shared_folders sf ON sf.folder_id = f.id
        ORDER BY f.sort, f.name COLLATE NOCASE`,
     )
     const row = rows[0]
@@ -949,13 +1029,18 @@ export class NotesRepo {
       sort: number
       link_count: number
     }>(
-      `SELECT lf.id, lf.name, lf.sort,
-              (SELECT count(*) FROM link_folder_items lfi
-                 JOIN notes n ON COALESCE(n.shared_id, n.id) = lfi.note_id
-                WHERE lfi.link_folder_id = lf.id
-                  AND n.deleted_at IS NULL
-                  AND ${LINK_SQL} AND NOT ${SKILL_SQL}) AS link_count
+      `WITH link_counts(link_folder_id, cnt) AS (
+         SELECT lfi.link_folder_id, count(*) AS cnt
+           FROM link_folder_items lfi
+           JOIN notes n ON COALESCE(n.shared_id, n.id) = lfi.note_id
+          WHERE lfi.link_folder_id IS NOT NULL
+            AND n.deleted_at IS NULL
+            AND ${LINK_SQL} AND NOT ${SKILL_SQL}
+          GROUP BY lfi.link_folder_id
+       )
+       SELECT lf.id, lf.name, lf.sort, COALESCE(lc.cnt, 0) AS link_count
          FROM link_folders lf
+         LEFT JOIN link_counts lc ON lc.link_folder_id = lf.id
         WHERE lf.deleted_at IS NULL
         ORDER BY lf.sort ASC, lf.name COLLATE NOCASE ASC`,
     )
@@ -1087,8 +1172,12 @@ export class NotesRepo {
 
   async listFolders(): Promise<Folder[]> {
     const rows = await this.db.query<FolderRow>(
-      `SELECT ${FOLDER_COLUMNS}
-         FROM folders f WHERE f.deleted_at IS NULL
+      `${FOLDER_COUNTS_CTE}
+       SELECT ${FOLDER_COLUMNS}
+         FROM folders f
+         LEFT JOIN folder_counts fc ON fc.folder_id = f.id
+         LEFT JOIN shared_folders sf ON sf.folder_id = f.id
+        WHERE f.deleted_at IS NULL
         ORDER BY f.sort, f.name COLLATE NOCASE`,
     )
     return foldersFromRows(rows)
@@ -1159,21 +1248,26 @@ export class NotesRepo {
     const ts = this.now()
     return this.db.transaction(async (tx) => {
       const subtree = `WITH RECURSIVE sub(id) AS (
-          SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
             WHERE f.deleted_at IS NULL)
         SELECT id FROM sub`
-      const linkRows = await tx.query<{ id: string }>(
-        `SELECT n.id FROM notes n
+      const linkRows = await tx.query<{ id: string; role: string | null }>(
+        `SELECT n.id, (SELECT d.role FROM shared_docs d WHERE d.shared_id = n.shared_id) AS role
+           FROM notes n
           WHERE n.deleted_at IS NULL AND n.folder_id IN (${subtree})
             AND ${LINK_SQL} AND NOT ${SKILL_SQL}`,
         [id],
       )
+      let deletedLinks = 0
       for (const r of linkRows) {
+        if (r.role === 'view') continue
         await tx.execute(
-          `UPDATE notes SET deleted_at = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+          `UPDATE notes SET deleted_at = ?, updated_at = ?, indexed_at = NULL, indexed_hash = NULL, dirty = 1, local_rev = local_rev + 1
             WHERE id = ? AND deleted_at IS NULL`,
           [ts, ts, r.id],
         )
+        await tx.execute('DELETE FROM chunks WHERE note_id = ?', [r.id])
+        deletedLinks++
       }
       const [otherNotes] = await tx.query<{ cnt: number }>(
         `SELECT count(*) AS cnt FROM notes n
@@ -1183,19 +1277,22 @@ export class NotesRepo {
       const hasOtherNotes = Number(otherNotes?.cnt ?? 0) > 0
       if (!hasOtherNotes) {
         await tx.execute(
-          `UPDATE folders SET deleted_at = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+          `UPDATE folders SET deleted_at = ?, updated_at = ?,
+                  dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
             WHERE id IN (${subtree}) AND deleted_at IS NULL`,
           [ts, ts, id],
         )
       }
-      return { deletedLinks: linkRows.length, removedFolder: !hasOtherNotes }
+      return { deletedLinks, removedFolder: !hasOtherNotes }
     })
   }
 
   /** Brings back a deleted folder (its notes are not moved back; undo does that note by note). */
   async restoreFolder(id: string): Promise<void> {
+    await this.assertWritableFolder(id)
     await this.db.execute(
-      `UPDATE folders SET deleted_at = NULL, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+      `UPDATE folders SET deleted_at = NULL, updated_at = ?,
+              dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
         WHERE id = ? AND deleted_at IS NOT NULL`,
       [this.now(), id],
     )
@@ -1242,7 +1339,7 @@ export class NotesRepo {
   async folderSubtree(id: string): Promise<string[]> {
     const rows = await this.db.query<{ id: string }>(
       `WITH RECURSIVE sub(id) AS (
-          SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
             WHERE f.deleted_at IS NULL)
         SELECT id FROM sub`,
       [id],
@@ -1255,7 +1352,8 @@ export class NotesRepo {
    * folders they move back to Inbox; for a subfolder inside a shared folder they move up to its
    * parent folder so they stay shared with the team.
    */
-  async deleteFolder(id: string): Promise<void> {
+  async deleteFolder(id: string, opts: SharingWrite = {}): Promise<void> {
+    if (!opts.fromSharing) await this.assertWritableFolder(id)
     const ts = this.now()
     const [folder] = await this.db.query<{ parent_id: string | null }>(
       'SELECT parent_id FROM folders WHERE id = ? AND deleted_at IS NULL',
@@ -1270,7 +1368,7 @@ export class NotesRepo {
       const [ancestorShared] = await this.db.query<{ shared_id: string }>(
         `WITH RECURSIVE up(id, parent_id) AS (
             SELECT id, parent_id FROM folders WHERE id = ?
-            UNION ALL SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+            UNION SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
           SELECT s.shared_id FROM shared_folders s JOIN up ON s.folder_id = up.id LIMIT 1`,
         [folder.parent_id],
       )
@@ -1278,7 +1376,7 @@ export class NotesRepo {
     }
     await this.db.transaction(async (tx) => {
       const subtree = `WITH RECURSIVE sub(id) AS (
-          SELECT ? UNION ALL SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)
+          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id)
         SELECT id FROM sub`
       await tx.execute(
         `UPDATE notes SET folder_id = ?, updated_at = ?,

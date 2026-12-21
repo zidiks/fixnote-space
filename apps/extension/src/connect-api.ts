@@ -1,4 +1,4 @@
-import type { Pairing } from './api'
+import { decodePublicKey, type Pairing } from './api'
 import { APP_URL, FUNCTIONS_URL } from './config'
 
 /**
@@ -56,6 +56,7 @@ export async function pollConnect(r: ConnectRequest): Promise<PollResult> {
     typeof data.token === 'string' &&
     typeof data.publicKey === 'string'
   ) {
+    await decodePublicKey(data.publicKey)
     return {
       status: 'approved',
       pairing: {

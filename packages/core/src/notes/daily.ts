@@ -385,27 +385,28 @@ export function appendToDaily(markdown: string, text: string, time: string): str
  */
 export function mergeDailyNotes(first: string, second: string): string {
   const lines = unionLines(first, second).split('\n')
-  const tasks = lines.map((l) => l.match(TASK))
-  const done = new Set(tasks.filter((m) => m?.[3] !== ' ' && m?.[4]).map((m) => m?.[4]))
-  const hasTasks = tasks.some((m) => m?.[4])
+  const parsed = parseTaskLines(lines)
+  const byLine = new Map(parsed.map((p) => [p.index, p]))
+  const donePaths = new Set(parsed.filter((p) => !p.open && p.text).map((p) => pathKey(p.allPath)))
+  const hasTasks = parsed.some((p) => Boolean(p.text))
   const seen = new Set<string>()
   const out: string[] = []
   lines.forEach((line, i) => {
-    const m = tasks[i]
-    if (!m) {
+    const task = byLine.get(i)
+    if (!task) {
       // A blank line only once in a row.
       if (!line.trim() && !out.at(-1)?.trim() && out.length) return
       out.push(line)
       return
     }
-    const text = m[4]
-    if (!text) {
+    if (!task.text) {
       if (!hasTasks) out.push(line)
       return
     }
-    if (seen.has(text)) return
-    seen.add(text)
-    out.push(done.has(text) ? line.replace(/\[ \]/, '[x]') : line)
+    const key = pathKey(task.allPath)
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(donePaths.has(key) ? line.replace(/\[ \]/, '[x]') : line)
   })
   return out.join('\n')
 }

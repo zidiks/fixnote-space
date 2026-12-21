@@ -185,7 +185,9 @@ export class RemoteExecutor {
   async run(call: RelayCall): Promise<RelayResult> {
     const client = call.client.name || 'Remote app'
     const activity = { id: call.id, client, tool: call.tool }
-    const change = isRemoteTool(call.tool) && changesNotes(call.tool, call.args)
+    const change =
+      isRemoteTool(call.tool) &&
+      (changesNotes(call.tool, call.args) || call.tool === 'propose_skill_edit')
     const exec = () => this.execute(call, client, activity, change)
     return change ? this.serializeMutation(exec) : exec()
   }
@@ -244,6 +246,7 @@ export class RemoteExecutor {
             ? Object.fromEntries(Object.entries(call.args).filter(([key]) => key !== 'append'))
             : call.args
         text = await runNoteTool(tools, call.tool, args)
+        if (call.tool === 'propose_skill_edit') changed = true
       }
     } catch (err) {
       ok = false

@@ -125,6 +125,14 @@ export function onSharedSync(listener: (report: SharedSyncReport) => void): () =
 
 let deps: Deps | null = null
 let keys: AccountKeys | null = null
+
+function clearKeysMemory() {
+  if (!keys) return
+  for (const val of Object.values(keys)) {
+    if (val instanceof Uint8Array) val.fill(0)
+  }
+  keys = null
+}
 let session: Session | null = null
 let engine: SyncEngine | null = null
 let privacyRevision = '0'
@@ -260,7 +268,7 @@ async function checkSession() {
   laterTimer = undefined
   engine = null
   shared = null
-  keys = null
+  clearKeysMemory()
   session = null
   userKeysVerified = false
   backend().requireSession?.(false)
@@ -319,7 +327,7 @@ async function lockForWrongKey() {
   laterTimer = undefined
   engine = null
   shared = null
-  keys = null
+  clearKeysMemory()
   userKeysVerified = false
   backend().requireSession?.(false)
   useCommentAlerts.getState().clear()
@@ -419,6 +427,7 @@ async function becomeReady(k: AccountKeys) {
           userId: session.userId,
           detachProtected: (sharedId, content) =>
             detachProtectedFragments(need().db, sharedId, content),
+          readProtectedValues: loadProtectedValues,
         })
       : null
   backend().requireSession?.(Boolean(session))
@@ -665,9 +674,19 @@ export async function unsyncedLocalChanges(): Promise<number> {
 export async function unbindDevice() {
   await forgetLocalNotes(need().db, need().blobs)
   await clearProtectedDeviceKey()
+  await import('../platform')
+    .then((m) => m.platform.secrets.delete('llm-api-key'))
+    .catch(() => undefined)
+  try {
+    localStorage.removeItem('fixnote.approvedApps')
+  } catch {
+    // Storage unavailable
+  }
   await need()
     .keyStore.clear()
     .catch(() => undefined)
+  clearKeysMemory()
+  set({ pairingRequests: [] })
   await kvDelete(OWNER)
   await kvDelete(OWNER_EMAIL)
   location.reload()
@@ -693,7 +712,7 @@ export async function signOut() {
   laterTimer = undefined
   engine = null
   shared = null
-  keys = null
+  clearKeysMemory()
   session = null
   userKeysVerified = false
   backend().requireSession?.(false)
@@ -708,6 +727,7 @@ export async function signOut() {
     phase: 'signed-out',
     email: '',
     pendingSecret: null,
+    pairingRequests: [],
     sync: { status: 'idle', lastSyncedAt: null, error: null, pending: 0 },
     invites: [],
     ownerEmail: await boundEmail(),

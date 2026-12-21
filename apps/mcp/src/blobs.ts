@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { BlobStore } from '@fixnote/core'
@@ -30,10 +31,15 @@ export function fileBlobStore(dir: string): BlobStore {
     async put(key, data) {
       mkdirSync(dir, { recursive: true })
       const target = path(key)
-      // Write then rename, so the app never reads half a file.
-      const tmp = `${target}.part`
-      writeFileSync(tmp, new Uint8Array(await data.arrayBuffer()))
-      renameSync(tmp, target)
+      // Write to a unique temp file then rename atomically so concurrent writers never collide.
+      const tmp = `${target}.${process.pid}.${randomUUID()}.part`
+      try {
+        writeFileSync(tmp, new Uint8Array(await data.arrayBuffer()))
+        renameSync(tmp, target)
+      } catch (err) {
+        rmSync(tmp, { force: true })
+        throw err
+      }
     },
     async get(key) {
       try {

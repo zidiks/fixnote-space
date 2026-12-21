@@ -99,7 +99,16 @@ export function normalizeEmail(raw: string): NormalizedEmail {
 
 export const isMajorProvider = (domain: string): boolean => MAJOR_PROVIDERS.has(domain)
 
-export const isDisposableDomain = (domain: string): boolean => DISPOSABLE_DOMAINS.has(domain)
+export function isDisposableDomain(domain: string): boolean {
+  let host = domain.trim().toLowerCase().replace(/\.+$/, '')
+  while (host) {
+    if (DISPOSABLE_DOMAINS.has(host)) return true
+    const dot = host.indexOf('.')
+    if (dot === -1) break
+    host = host.slice(dot + 1)
+  }
+  return false
+}
 
 export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
@@ -113,16 +122,29 @@ export async function sha256Hex(value: string): Promise<string> {
  * never hit Postgres at all.
  */
 export class MemoryShield {
-  private readonly entries = new Map<string, { until: number; reason: string }>()
+  private readonly entries = new Map<string, { until: number; reason: string; blockedAt: number }>()
   private readonly maxEntries: number
   constructor(maxEntries = 2000) {
     this.maxEntries = maxEntries
   }
 
-  check(key: string, now: number): { retryAfter: number; reason: string } | null {
+  check(
+    key: string,
+    now: number,
+    lastSignInMs?: number | null,
+  ): { retryAfter: number; reason: string } | null {
     const hit = this.entries.get(key)
     if (!hit) return null
     if (hit.until <= now) {
+      this.entries.delete(key)
+      return null
+    }
+    if (
+      hit.reason !== 'suppressed' &&
+      typeof lastSignInMs === 'number' &&
+      Number.isFinite(lastSignInMs) &&
+      lastSignInMs > hit.blockedAt
+    ) {
       this.entries.delete(key)
       return null
     }
@@ -131,7 +153,7 @@ export class MemoryShield {
 
   block(key: string, retryAfterSec: number, reason: string, now: number) {
     if (retryAfterSec <= 0) return
-    this.entries.set(key, { until: now + retryAfterSec * 1000, reason })
+    this.entries.set(key, { until: now + retryAfterSec * 1000, reason, blockedAt: now })
     if (this.entries.size > this.maxEntries) {
       for (const [k, v] of this.entries) {
         if (v.until <= now) this.entries.delete(k)
@@ -192,6 +214,7 @@ export async function sendTelegramAlert(
   chatId: string | null,
   text: string,
   fetcher: typeof fetch = fetch,
+  timeoutMs = 2500,
 ): Promise<void> {
   if (!botToken || !chatId) return
   try {
@@ -199,6 +222,7 @@ export async function sendTelegramAlert(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      ...(timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     })
   } catch {
     // Alerts are best-effort and never break auth.

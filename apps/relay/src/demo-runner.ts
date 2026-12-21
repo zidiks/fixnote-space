@@ -12,6 +12,8 @@ const DAY_MS = 86_400_000
 export const RESET_AFTER_MS = DAY_MS
 /** …and nobody has used them for an hour (a reviewer's session is never cut in the middle). */
 export const QUIET_MS = 60 * 60_000
+/** Writes `used_at` at most this often (avoids a SQLite write on every tool call). */
+export const USED_AT_EVERY_MS = 5 * 60_000
 
 const STATE = 'demo_state'
 
@@ -22,7 +24,8 @@ const STATE = 'demo_state'
  */
 export class DemoRunner {
   private device: HeadlessDevice | null = null
-  /** One call at a time gets the device ready: a second must not start the notes over again. */
+  private lastUsedAt = 0
+  /** Serializes `run()` so `wipe()` never races an active tool call. */
   private lock: Promise<unknown> = Promise.resolve()
 
   constructor(
@@ -37,26 +40,35 @@ export class DemoRunner {
   private now = () => (this.opts.now ?? Date.now)()
 
   async run(call: RelayCall): Promise<ToolAnswer> {
-    const ready = this.lock.then(() => this.ready())
-    this.lock = ready.catch(() => undefined)
-    const device = await ready
-    const result = await device.executor.run(call)
-    this.setState('used_at', this.now())
-    return { content: result.content, ...(result.isError ? { isError: true } : {}) }
+    const task = this.lock.then(async () => {
+      const device = await this.ready()
+      const result = await device.executor.run(call)
+      const now = this.now()
+      if (now - this.lastUsedAt >= USED_AT_EVERY_MS) {
+        this.setState('used_at', now)
+        this.lastUsedAt = now
+      }
+      return { content: result.content, ...(result.isError ? { isError: true } : {}) }
+    })
+    this.lock = task.catch(() => undefined)
+    return task
   }
 
   private async ready(): Promise<HeadlessDevice> {
     const now = this.now()
     const version = this.state('version')
+    const usedAt = this.state('used_at')
     const stale =
       version !== DEMO_VERSION ||
-      (now - this.state('seeded_at') > RESET_AFTER_MS && now - this.state('used_at') > QUIET_MS)
+      (now - this.state('seeded_at') > RESET_AFTER_MS && now - usedAt > QUIET_MS)
     if (!stale && this.device) return this.device
     if (!stale) {
+      this.lastUsedAt = usedAt
       this.device = await openHeadlessDevice(doSqlTransport(this.sql), { now: this.now })
       return this.device
     }
     this.device = null
+    this.lastUsedAt = 0
     await this.opts.wipe()
     const device = await openHeadlessDevice(doSqlTransport(this.sql), { now: this.now })
     await seed(device, now)

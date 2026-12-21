@@ -10,7 +10,21 @@ const db = createClient(
 const bucket = () => db.storage.from('attachments')
 const PAGE = 1000
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 const store: CleanupStore = {
+  async verifyTicket(ticket) {
+    if (!UUID_RE.test(ticket)) return false
+    const { data, error } = await db.rpc('consume_cron_ticket', {
+      p_job: 'storage-cleanup',
+      p_ticket: ticket,
+    })
+    if (error) {
+      console.error('consume_cron_ticket failed', error.message)
+      return false
+    }
+    return data === true
+  },
   async claim() {
     const { data, error } = await db.rpc('claim_cleanup')
     if (error) throw error

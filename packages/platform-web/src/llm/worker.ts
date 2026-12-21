@@ -272,18 +272,25 @@ async function prefillInChunks(
       const end = Math.min(offset + chunkSize, total - 1)
       const chunkIds = inputIds.slice(null, [offset, end])
       const chunkMask = attentionMask.slice(null, [0, end])
-      const outputs = (await model.forward({
-        input_ids: chunkIds,
-        attention_mask: chunkMask,
-        ...(keepOne ? { num_logits_to_keep: keepOne } : {}),
-        ...(past ? { past_key_values: past } : {}),
-      })) as Record<string, Tensor>
-      past = updateKvCache(outputs, past)
+      try {
+        const outputs = (await model.forward({
+          input_ids: chunkIds,
+          attention_mask: chunkMask,
+          ...(keepOne ? { num_logits_to_keep: keepOne } : {}),
+          ...(past ? { past_key_values: past } : {}),
+        })) as Record<string, Tensor>
+        past = updateKvCache(outputs, past)
+      } finally {
+        chunkIds.dispose?.()
+        chunkMask.dispose?.()
+      }
     }
     return past
   } catch (err) {
     await past?.dispose().catch(() => {})
     throw err
+  } finally {
+    keepOne?.dispose?.()
   }
 }
 
@@ -337,8 +344,9 @@ async function runGeneration(
     },
   })
 
-  const past = await prefillInChunks(model, inputIds, attentionMask, PREFILL_CHUNK[device])
+  let past: DynamicCache | null = null
   try {
+    past = await prefillInChunks(model, inputIds, attentionMask, PREFILL_CHUNK[device])
     if (!stopping.interrupted && !cancelledIds.has(req.id)) {
       await model.generate({
         input_ids: inputIds,
@@ -358,6 +366,10 @@ async function runGeneration(
     }
   } finally {
     await past?.dispose().catch(() => {})
+    inputIds.dispose?.()
+    attentionMask.dispose?.()
+    if (inputIds !== raw.input_ids) raw.input_ids.dispose?.()
+    if (attentionMask !== raw.attention_mask) raw.attention_mask.dispose?.()
   }
   const ms = tokens > 1 ? performance.now() - first : 0
   return { tokens: Math.max(tokens - 1, 0), ms }

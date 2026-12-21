@@ -4,28 +4,53 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use base64::Engine;
 use rusqlite::config::DbConfig;
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::limits::Limit;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params_from_iter, Connection};
 use serde_json::{json, Map, Value};
 use tauri::Manager;
 
-/// Blobs cross IPC as `{"$blob": [u8, ...]}`; JSON has no binary type.
+/// Blobs cross IPC as `{"$blob64": "<base64>"}` (with legacy `{"$blob": [u8, ...]}` input support).
 const BLOB_KEY: &str = "$blob";
+const BLOB64_KEY: &str = "$blob64";
 /// Cap the WAL file after checkpoints so bulk operations don't leave unbounded journals on disk.
 const JOURNAL_SIZE_LIMIT: i64 = 64 * 1024 * 1024;
 
 pub struct Db(pub Mutex<Connection>);
 
+fn install_authorizer(conn: &Connection) -> rusqlite::Result<()> {
+    conn.authorizer(Some(|ctx: AuthContext<'_>| -> Authorization {
+        match ctx.action {
+            // Normal `VACUUM` internally runs `ATTACH '' AS vacuum_db` / `DETACH vacuum_db`.
+            // Block any non-empty target (including `VACUUM INTO '<path>'` and `ATTACH ':memory:'`).
+            AuthAction::Attach { filename } if !filename.is_empty() => Authorization::Deny,
+            AuthAction::Detach { database_name } if database_name != "vacuum_db" => {
+                Authorization::Deny
+            }
+            AuthAction::Function { function_name }
+                if function_name.eq_ignore_ascii_case("load_extension") =>
+            {
+                Authorization::Deny
+            }
+            _ => Authorization::Allow,
+        }
+    }))
+}
+
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
-    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+    // Allow 1 attached DB slot for SQLite's internal `VACUUM` temp DB (`ATTACH '' AS vacuum_db`),
+    // while `install_authorizer` blocks all non-empty `ATTACH` and `VACUUM INTO` targets.
+    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 1)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT)?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    install_authorizer(&conn)?;
     Ok(conn)
 }
 
@@ -55,19 +80,27 @@ fn to_sql(value: &Value) -> Result<SqlValue, String> {
             None => SqlValue::Real(n.as_f64().ok_or("number out of range")?),
         },
         Value::String(s) => SqlValue::Text(s.clone()),
-        Value::Object(o) => match o.get(BLOB_KEY) {
-            Some(Value::Array(bytes)) => SqlValue::Blob(
-                bytes
-                    .iter()
-                    .map(|b| {
-                        b.as_u64()
-                            .and_then(|b| u8::try_from(b).ok())
-                            .ok_or("blob byte out of range")
-                    })
-                    .collect::<Result<_, _>>()?,
-            ),
-            _ => return Err("unsupported object parameter".into()),
-        },
+        Value::Object(o) => {
+            if let Some(Value::String(b64)) = o.get(BLOB64_KEY) {
+                let decoded = base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .map_err(|_| "invalid base64 blob")?;
+                SqlValue::Blob(decoded)
+            } else if let Some(Value::Array(bytes)) = o.get(BLOB_KEY) {
+                SqlValue::Blob(
+                    bytes
+                        .iter()
+                        .map(|b| {
+                            b.as_u64()
+                                .and_then(|b| u8::try_from(b).ok())
+                                .ok_or("blob byte out of range")
+                        })
+                        .collect::<Result<_, _>>()?,
+                )
+            } else {
+                return Err("unsupported object parameter".into());
+            }
+        }
         Value::Array(_) => return Err("array parameters are not supported".into()),
     })
 }
@@ -78,7 +111,9 @@ fn from_sql(value: ValueRef<'_>) -> Value {
         ValueRef::Integer(i) => json!(i),
         ValueRef::Real(f) => json!(f),
         ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).into_owned()),
-        ValueRef::Blob(b) => json!({ BLOB_KEY: b }),
+        ValueRef::Blob(b) => {
+            json!({ BLOB64_KEY: base64::engine::general_purpose::STANDARD.encode(b) })
+        }
     }
 }
 
@@ -90,7 +125,7 @@ fn bind(params: &[Value]) -> Result<Vec<SqlValue>, String> {
 /// Statements that yield rows (some PRAGMAs) are fine; the rows are discarded.
 pub fn execute(conn: &Connection, sql: &str, params: &[Value]) -> Result<u64, String> {
     let values = bind(params)?;
-    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare_cached(sql).map_err(|e| e.to_string())?;
     let mut rows = stmt
         .query(params_from_iter(values))
         .map_err(|e| e.to_string())?;
@@ -104,7 +139,7 @@ pub fn query(
     params: &[Value],
 ) -> Result<Vec<Map<String, Value>>, String> {
     let values = bind(params)?;
-    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare_cached(sql).map_err(|e| e.to_string())?;
     let names: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
     let mut rows = stmt
         .query(params_from_iter(values))
@@ -156,8 +191,23 @@ mod tests {
         let rows = query(&c, "SELECT * FROM t", &[]).unwrap();
         assert_eq!(
             Value::Object(rows[0].clone()),
-            json!({ "i": 42, "r": 1.5, "s": "héllo", "b": { "$blob": [0, 255, 7] }, "n": null })
+            json!({ "i": 42, "r": 1.5, "s": "héllo", "b": { "$blob64": "AP8H" }, "n": null })
         );
+        // Also accepts $blob64 on input.
+        execute(
+            &c,
+            "INSERT INTO t VALUES (?, ?, ?, ?, ?)",
+            &[
+                json!(43),
+                json!(2.5),
+                json!("b64"),
+                json!({ "$blob64": "AP8H" }),
+                Value::Null,
+            ],
+        )
+        .unwrap();
+        let rows = query(&c, "SELECT b FROM t WHERE i = 43", &[]).unwrap();
+        assert_eq!(rows[0]["b"], json!({ "$blob64": "AP8H" }));
     }
 
     #[test]
@@ -231,8 +281,13 @@ mod tests {
         let c = open(&path).unwrap();
         let limit = query(&c, "PRAGMA journal_size_limit", &[]).unwrap();
         assert_eq!(limit[0]["journal_size_limit"], json!(JOURNAL_SIZE_LIMIT));
-        // SQLITE_LIMIT_ATTACHED = 0 blocks ATTACH DATABASE.
+        // SQLITE_LIMIT_ATTACHED = 0 + authorizer block ATTACH DATABASE and VACUUM INTO.
         assert!(execute(&c, "ATTACH DATABASE ':memory:' AS other", &[]).is_err());
+        let vac_target = path.with_extension("vacuum.db");
+        assert!(execute(&c, &format!("VACUUM INTO '{}'", vac_target.display()), &[]).is_err());
+        assert!(!vac_target.exists());
+        // Normal VACUUM and standard queries still work.
+        execute(&c, "VACUUM", &[]).unwrap();
         shrink_conn(&c);
         drop(c);
         let _ = std::fs::remove_file(&path);

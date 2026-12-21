@@ -23,6 +23,7 @@ import { toast } from 'sonner'
 import { FixnoteAppBase } from './app-block-base'
 import {
   APP_IFRAME_SANDBOX,
+  APP_STATIC_IFRAME_SANDBOX,
   approveAppHash,
   buildAppSrcdoc,
   hashAppCode,
@@ -167,6 +168,8 @@ export function createAppBlockNodeView(
   let current = node
   let visible = typeof IntersectionObserver === 'undefined'
   let consented = !opts.requireConsent()
+  let isStaticWidget = false
+  let consentSeq = 0
   let safetyReasons: AppSafetyReason[] = []
   let currentHash = ''
   let iframeEl: HTMLIFrameElement | null = null
@@ -475,6 +478,7 @@ export function createAppBlockNodeView(
       theme: readFixnoteTheme(),
       token,
       readOnly: !editor.isEditable,
+      staticMode: isStaticWidget,
     })
     if (!built.ok) {
       iframeEl = null
@@ -493,7 +497,7 @@ export function createAppBlockNodeView(
 
     const iframe = document.createElement('iframe')
     iframe.className = 'fixnote-app-frame'
-    iframe.setAttribute('sandbox', APP_IFRAME_SANDBOX)
+    iframe.setAttribute('sandbox', isStaticWidget ? APP_STATIC_IFRAME_SANDBOX : APP_IFRAME_SANDBOX)
     iframe.setAttribute('referrerpolicy', 'no-referrer')
     iframe.title = meta.title || i18n.t('appBlock.untitled')
     const initialHeight =
@@ -545,6 +549,9 @@ export function createAppBlockNodeView(
       }
       case 'fixnote:copy': {
         if (msg.text.length > MAX_COPY_CHARS) return
+        const activation = (navigator as Navigator & { userActivation?: { isActive?: boolean } })
+          .userActivation
+        if (activation && !activation.isActive) return
         void navigator.clipboard
           .writeText(msg.text)
           .then(() => toast(i18n.t('appBlock.copied')))
@@ -596,9 +603,11 @@ export function createAppBlockNodeView(
 
   // ── Safety analysis & consent verification ─────────────────────────────
   const refreshConsent = () => {
+    const seq = ++consentSeq
     const { code } = readNodeData(current)
     const safety = analyzeAppSafety(code)
     safetyReasons = safety.reasons
+    isStaticWidget = safety.tier === 'static'
     const needsConsent = opts.requireConsent()
     if (!needsConsent) {
       consented = true
@@ -606,13 +615,17 @@ export function createAppBlockNodeView(
       return
     }
     const autoSafe = opts.isPublicShare ? safety.autoRunPublic : safety.autoRunShared
-    if (autoSafe) {
+    if (autoSafe && isStaticWidget) {
       consented = true
       mountIframe(false)
       return
     }
+    // Fail closed immediately while computing the async hash so stale consent never persists.
+    consented = false
+    currentHash = ''
+    mountIframe(false)
     void hashAppCode(code).then((h) => {
-      if (destroyed) return
+      if (destroyed || seq !== consentSeq) return
       currentHash = h
       consented = isAppHashApproved(h)
       mountIframe(false)

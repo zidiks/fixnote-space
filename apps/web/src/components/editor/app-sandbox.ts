@@ -10,6 +10,7 @@ import {
 } from '@fixnote/core'
 
 export const APP_IFRAME_SANDBOX = 'allow-scripts'
+export const APP_STATIC_IFRAME_SANDBOX = ''
 
 /**
  * Byte-exact bootstrap script executed inside every `fixnote-app` `srcdoc` iframe.
@@ -22,10 +23,11 @@ export const APP_IFRAME_SANDBOX = 'allow-scripts'
 export const APP_BOOTSTRAP_SCRIPT = [
   '(function(){',
   "  var bootEl = document.getElementById('__fn_boot__');",
-  '  if (!bootEl) return;',
+  "  if (!bootEl || bootEl.parentNode !== document.head || bootEl.tagName !== 'SCRIPT') return;",
   '  var boot;',
   "  try { boot = JSON.parse(bootEl.textContent || '{}'); } catch (e) { return; }",
   '  bootEl.remove();',
+  '  var hasOwn = Object.prototype.hasOwnProperty;',
   '',
   "  var TOKEN = String(boot.token || '');",
   "  var currentTheme = boot.mode === 'dark' ? 'dark' : 'light';",
@@ -44,7 +46,12 @@ export const APP_BOOTSTRAP_SCRIPT = [
   '  }',
   '  function post(type, payload) {',
   '    try {',
-  '      var msg = Object.assign({ type: type, token: TOKEN }, payload || {});',
+  '      var msg = { type: type, token: TOKEN };',
+  '      if (payload) {',
+  '        for (var pk in payload) {',
+  '          if (hasOwn.call(payload, pk) && pk !== "type" && pk !== "token") msg[pk] = payload[pk];',
+  '        }',
+  '      }',
   "      window.parent.postMessage(msg, '*');",
   '    } catch (e) {}',
   '  }',
@@ -215,7 +222,7 @@ export const APP_BOOTSTRAP_SCRIPT = [
 ].join('\n')
 
 /** SHA-256 CSP source expression for `APP_BOOTSTRAP_SCRIPT` (verified against `_headers` & `tauri.conf.json`). */
-export const APP_BOOTSTRAP_HASH = "'sha256-sf20/QTPKFzyqwScGYoHY9+4zKAEJ/36VD655+wpE28='"
+export const APP_BOOTSTRAP_HASH = "'sha256-y9+fOfgcOV1hVZJAeBuXJPlKGh1OC7IWL/hsDcuoQcw='"
 
 /**
  * Hardened zero-network CSP embedded as the very first tag in every `fixnote-app` `srcdoc`.
@@ -227,6 +234,21 @@ export const APP_SANDBOX_CSP = [
   `script-src ${APP_BOOTSTRAP_HASH} blob:`,
   "style-src 'unsafe-inline'",
   'img-src data: blob:',
+  'font-src data:',
+  "connect-src 'none'",
+  "media-src 'none'",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+].join('; ')
+
+/** Zero-script CSP for pure static HTML/CSS/SVG widgets (rendered with `sandbox=""`, no `blob:`). */
+export const APP_STATIC_SANDBOX_CSP = [
+  "default-src 'none'",
+  "script-src 'none'",
+  "style-src 'unsafe-inline'",
+  'img-src data:',
   'font-src data:',
   "connect-src 'none'",
   "media-src 'none'",
@@ -526,6 +548,8 @@ export interface BuildSandboxOptions {
   token: string
   readOnly: boolean
   expanded?: boolean
+  /** Pure HTML/CSS/SVG widget: omits bootstrap/blob scripts so it runs under `sandbox=""`. */
+  staticMode?: boolean
 }
 
 /**
@@ -547,6 +571,21 @@ export function buildAppSrcdoc(
   const maxH = opts.expanded ? 4000 : APP_MAX_HEIGHT
   const baseCss = opts.themeMode === 'custom' ? CUSTOM_BASE_CSS : BASE_KIT_CSS
 
+  if (opts.staticMode) {
+    const html = `<!doctype html>
+<html data-theme="${opts.theme.mode}">
+<head>
+<meta http-equiv="Content-Security-Policy" content="${APP_STATIC_SANDBOX_CSP}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style id="__fn_vars__">:root{color-scheme:${opts.theme.mode};${cssVarBlock(opts.theme.vars)}}</style>
+<style>${baseCss}html,body{overflow-y:auto;}</style>
+</head>
+<body><div id="__fn_root__">${markup}</div></body>
+</html>`
+    return { ok: true, html }
+  }
+
   const bootPayload = escapeJsonScript({
     token: opts.token,
     mode: opts.theme.mode,
@@ -559,7 +598,7 @@ export function buildAppSrcdoc(
   })
 
   // Note: the CSP meta MUST be the very first tag inside <head>.
-  // Theme variables live inside <style> (never an HTML attribute) so font names with quotes never break markup.
+  // `#__fn_boot__` lives in <head> before user markup so user HTML can never shadow its id.
   const html = `<!doctype html>
 <html data-theme="${opts.theme.mode}">
 <head>
@@ -568,8 +607,9 @@ export function buildAppSrcdoc(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style id="__fn_vars__">:root{color-scheme:${opts.theme.mode};${cssVarBlock(opts.theme.vars)}}</style>
 <style>${baseCss}</style>
+<script type="application/json" id="__fn_boot__">${bootPayload}</script>
 </head>
-<body><div id="__fn_root__">${markup}</div><script type="application/json" id="__fn_boot__">${bootPayload}</script><script>${APP_BOOTSTRAP_SCRIPT}</script></body>
+<body><div id="__fn_root__">${markup}</div><script>${APP_BOOTSTRAP_SCRIPT}</script></body>
 </html>`
 
   return { ok: true, html }
@@ -665,6 +705,7 @@ export function parseAppHostMessage(
   expectedToken: string,
 ): AppHostMessage | null {
   if (!expectedWindow || event.source !== expectedWindow) return null
+  if (event.origin && event.origin !== 'null') return null
   const data = event.data as Record<string, unknown> | null
   if (!data || typeof data !== 'object' || data.token !== expectedToken) return null
   switch (data.type) {

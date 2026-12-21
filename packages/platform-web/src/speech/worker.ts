@@ -317,7 +317,7 @@ async function route(req: Transcribe): Promise<{ text: string; language: string;
   return { ...((await russian(audio)) ?? (await whisper(req, audio, 'ru'))), language: 'ru' }
 }
 
-self.onmessage = async (event: MessageEvent<SpeechRequest>) => {
+async function handleMessage(event: MessageEvent<SpeechRequest>) {
   const req = event.data
   clearSecondaryTimer()
   inFlight++
@@ -373,4 +373,13 @@ self.onmessage = async (event: MessageEvent<SpeechRequest>) => {
     inFlight--
     if (inFlight === 0) scheduleSecondaryEviction()
   }
+}
+
+let messageQueue: Promise<void> = Promise.resolve()
+
+self.onmessage = (event: MessageEvent<SpeechRequest>) => {
+  messageQueue = messageQueue.then(
+    () => handleMessage(event),
+    () => handleMessage(event),
+  )
 }

@@ -1,16 +1,20 @@
-// The three type presets (Settings → General); a browser fetches only the faces a page uses.
+// Default UI font loads upfront; optional presets load only for full app / shared note views.
 import '@fontsource-variable/inter'
-import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
-import '@fontsource-variable/golos-text'
-import '@fontsource-variable/literata'
-import '@fontsource-variable/literata/wght-italic.css'
 import './styles.css'
 import { parseShareLocation } from '@fixnote/core'
 import { initI18n } from '@fixnote/i18n'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from './app/App'
+
+function loadExtraFonts() {
+  void Promise.all([
+    import('@fontsource-variable/geist'),
+    import('@fontsource-variable/geist-mono'),
+    import('@fontsource-variable/golos-text'),
+    import('@fontsource-variable/literata'),
+    import('@fontsource-variable/literata/wght-italic.css'),
+  ])
+}
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root element missing')
@@ -31,26 +35,30 @@ const devCard =
 // An AI app asks to read the notes (Supabase Auth's OAuth consent step, docs/remote-mcp.md): a page
 // that asks the Fixnote app (fixnote://connect) or signs in for this tab only; not the app.
 const consent = location.pathname === '/oauth/consent' ? params.get('authorization_id') || '' : null
-const page = callPill ? (
-  await import('./components/CallPillWindow').then(({ CallPillWindow }) => <CallPillWindow />)
-) : shared ? (
-  await import('./components/SharePage').then(({ SharePage }) => (
-    <SharePage id={shared.id} linkKey={shared.key} />
-  ))
-) : billing === 'success' || billing === 'cancel' ? (
-  await import('./components/PaidPage').then(({ PaidPage }) => (
-    <PaidPage result={billing} card={card} />
-  ))
-) : devCard ? (
-  await import('./components/DevCardPage').then(({ DevCardPage }) => (
-    <DevCardPage order={devCard} />
-  ))
-) : consent !== null ? (
-  await import('./components/connect/ConnectPage').then(({ ConnectPage }) => (
-    <ConnectPage authorizationId={consent} />
-  ))
-) : (
-  <App />
-)
+if (
+  shared ||
+  (!callPill && billing !== 'success' && billing !== 'cancel' && !devCard && consent === null)
+) {
+  loadExtraFonts()
+}
+const page = callPill
+  ? await import('./components/CallPillWindow').then(({ CallPillWindow }) => <CallPillWindow />)
+  : shared
+    ? await import('./components/SharePage').then(({ SharePage }) => (
+        <SharePage id={shared.id} linkKey={shared.key} />
+      ))
+    : billing === 'success' || billing === 'cancel'
+      ? await import('./components/PaidPage').then(({ PaidPage }) => (
+          <PaidPage result={billing} card={card} />
+        ))
+      : devCard
+        ? await import('./components/DevCardPage').then(({ DevCardPage }) => (
+            <DevCardPage order={devCard} />
+          ))
+        : consent !== null
+          ? await import('./components/connect/ConnectPage').then(({ ConnectPage }) => (
+              <ConnectPage authorizationId={consent} />
+            ))
+          : await import('./app/App').then(({ App }) => <App />)
 
 createRoot(root).render(<StrictMode>{page}</StrictMode>)

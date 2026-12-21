@@ -56,7 +56,7 @@ const accounts: BillingAccounts = {
         updated_at: new Date().toISOString(),
       })
       .eq('user_id', userId)
-      .eq('status', 'active')
+      .in('status', ['active', 'trialing'])
     if (error) throw error
   },
 }
@@ -122,7 +122,7 @@ const cardStore: CardStore = {
   },
   async order(userId, id) {
     // Not a uuid: no such order (and no query error).
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return null
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
     const { data, error } = await db
       .from('card_orders')
       .select(ORDER_COLUMNS)

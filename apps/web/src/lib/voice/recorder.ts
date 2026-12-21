@@ -243,82 +243,88 @@ export class Recorder {
       vad?: Partial<VadOptions>
     } = {},
   ): Promise<void> {
+    this.release()
     this.ended = false
-    this.stream = await openMicrophone(opts.deviceId, {
-      ...(opts.fallback !== undefined ? { fallback: opts.fallback } : {}),
-      ...(opts.raw ? { raw: true } : {}),
-    })
-    this.chunks = []
-    if (opts.onEnded) {
-      const notifyEnded = () => {
-        if (this.ended || !this.stream) return
-        this.ended = true
-        opts.onEnded?.()
-      }
-      for (const track of this.stream.getAudioTracks()) track.onended = notifyEnded
-    }
-    if (opts.keep !== false) {
-      const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find((t) =>
-        MediaRecorder.isTypeSupported(t),
-      )
-      this.recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined)
-      this.recorder.ondataavailable = (e) => {
-        if (e.data.size) this.chunks.push(e.data)
-      }
-      this.recorder.start(1000)
-    }
-
-    const { audio, source } = openAudio(this.stream, { nativeRate: opts.raw })
-    this.audio = audio
-    this.source = source
-    // WKWebView / Safari may create AudioContext suspended or interrupt it when audio devices change.
-    if (audio.state !== 'running') await audio.resume().catch(() => undefined)
-    audio.onstatechange = () => {
-      if (this.audio === audio && audio.state !== 'running' && audio.state !== 'closed') {
-        void audio.resume().catch(() => undefined)
-      }
-    }
-    const analyser = audio.createAnalyser()
-    analyser.fftSize = 512
-    this.analyser = analyser
-    source.connect(analyser)
-    if (onPiece) {
-      const segmenter = new Segmenter({
-        dropSilent: opts.dropSilent ?? false,
-        ...(opts.vad ? { vad: opts.vad } : {}),
+    try {
+      this.stream = await openMicrophone(opts.deviceId, {
+        ...(opts.fallback !== undefined ? { fallback: opts.fallback } : {}),
+        ...(opts.raw ? { raw: true } : {}),
       })
-      this.segmenter = segmenter
-      this.onPiece = onPiece
-      // About 64-85 ms a block either way, so pauses are timed as before.
-      const node = audio.createScriptProcessor(audio.sampleRate > RATE ? 4096 : 1024, 1, 1)
-      // It only runs when connected to the output: through a silent gain.
-      const mute = audio.createGain()
-      mute.gain.value = 0
-      // Hold strong references on `this` so WebKit/Chromium cannot GC the ScriptProcessorNode mid-recording.
-      this.processor = node
-      this.mute = mute
-      source.connect(node)
-      node.connect(mute)
-      mute.connect(audio.destination)
-      const resampler = new Resampler(audio.sampleRate, RATE)
-      node.onaudioprocess = (e) => {
-        const input = e.inputBuffer.getChannelData(0)
-        let sum = 0
-        for (const v of input) sum += v * v
-        const pcm = resampler.push(new Float32Array(input))
-        const piece = segmenter.push(pcm, Math.sqrt(sum / input.length), audio.currentTime * 1000)
-        if (piece) onPiece(piece)
+      this.chunks = []
+      if (opts.onEnded) {
+        const notifyEnded = () => {
+          if (this.ended || !this.stream) return
+          this.ended = true
+          opts.onEnded?.()
+        }
+        for (const track of this.stream.getAudioTracks()) track.onended = notifyEnded
       }
+      if (opts.keep !== false) {
+        const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find(
+          (t) => MediaRecorder.isTypeSupported(t),
+        )
+        this.recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined)
+        this.recorder.ondataavailable = (e) => {
+          if (e.data.size) this.chunks.push(e.data)
+        }
+        this.recorder.start(1000)
+      }
+
+      const { audio, source } = openAudio(this.stream, { nativeRate: opts.raw })
+      this.audio = audio
+      this.source = source
+      // WKWebView / Safari may create AudioContext suspended or interrupt it when audio devices change.
+      if (audio.state !== 'running') await audio.resume().catch(() => undefined)
+      audio.onstatechange = () => {
+        if (this.audio === audio && audio.state !== 'running' && audio.state !== 'closed') {
+          void audio.resume().catch(() => undefined)
+        }
+      }
+      const analyser = audio.createAnalyser()
+      analyser.fftSize = 512
+      this.analyser = analyser
+      source.connect(analyser)
+      if (onPiece) {
+        const segmenter = new Segmenter({
+          dropSilent: opts.dropSilent ?? false,
+          ...(opts.vad ? { vad: opts.vad } : {}),
+        })
+        this.segmenter = segmenter
+        this.onPiece = onPiece
+        // About 64-85 ms a block either way, so pauses are timed as before.
+        const node = audio.createScriptProcessor(audio.sampleRate > RATE ? 4096 : 1024, 1, 1)
+        // It only runs when connected to the output: through a silent gain.
+        const mute = audio.createGain()
+        mute.gain.value = 0
+        // Hold strong references on `this` so WebKit/Chromium cannot GC the ScriptProcessorNode mid-recording.
+        this.processor = node
+        this.mute = mute
+        source.connect(node)
+        node.connect(mute)
+        mute.connect(audio.destination)
+        const resampler = new Resampler(audio.sampleRate, RATE)
+        node.onaudioprocess = (e) => {
+          const input = e.inputBuffer.getChannelData(0)
+          let sum = 0
+          for (const v of input) sum += v * v
+          const pcm = resampler.push(new Float32Array(input))
+          const piece = segmenter.push(pcm, Math.sqrt(sum / input.length), audio.currentTime * 1000)
+          if (piece) onPiece(piece)
+        }
+      }
+      const data = new Uint8Array(analyser.fftSize)
+      const tick = () => {
+        analyser.getByteTimeDomainData(data)
+        let sum = 0
+        for (const v of data) sum += ((v - 128) / 128) ** 2
+        onLevel(Math.min(1, Math.sqrt(sum / data.length) * 4))
+        this.frame = requestAnimationFrame(tick)
+      }
+      tick()
+    } catch (err) {
+      this.release()
+      throw err
     }
-    const data = new Uint8Array(analyser.fftSize)
-    const tick = () => {
-      analyser.getByteTimeDomainData(data)
-      let sum = 0
-      for (const v of data) sum += ((v - 128) / 128) ** 2
-      onLevel(Math.min(1, Math.sqrt(sum / data.length) * 4))
-      this.frame = requestAnimationFrame(tick)
-    }
-    tick()
   }
 
   /** Stops and returns the recording (the last piece goes to `onPiece` first). */

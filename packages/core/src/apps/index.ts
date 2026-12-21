@@ -40,10 +40,10 @@ export function isAppFenceLanguage(language: string | null | undefined): boolean
 const ATTR_RE = /([a-zA-Z][\w-]*)\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s"']+))/g
 
 const STATE_SCRIPT_RE =
-  /<script\b(?=[^>]*\bid\s*=\s*["']fixnote-state["'])(?=[^>]*\btype\s*=\s*["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i
+  /<script(?:\s+(?:id\s*=\s*["']fixnote-state["']\s+type\s*=\s*["']application\/json["']|type\s*=\s*["']application\/json["']\s+id\s*=\s*["']fixnote-state["']))\s*>([\s\S]*?)<\/script>/i
 
 const PARAMS_SCRIPT_RE =
-  /<script\b(?=[^>]*\bid\s*=\s*["']fixnote-params["'])(?=[^>]*\btype\s*=\s*["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i
+  /<script(?:\s+(?:id\s*=\s*["']fixnote-params["']\s+type\s*=\s*["']application\/json["']|type\s*=\s*["']application\/json["']\s+id\s*=\s*["']fixnote-params["']))\s*>([\s\S]*?)<\/script>/i
 
 export type AppParamType = 'string' | 'number' | 'boolean' | 'select' | 'color'
 
@@ -357,7 +357,7 @@ const SAFETY_JS_MIMES = new Set([
 
 const DANGEROUS_TAG_RE =
   /<\s*(?:meta|base|iframe|frame|frameset|object|embed|applet|link|form|portal|foreignobject)\b/i
-const INLINE_HANDLER_RE = /\son[a-z]{2,}\s*=/i
+const INLINE_HANDLER_RE = /[\s/]on[a-z]{2,}\s*=/i
 const EXTERNAL_URL_RE =
   /\b(?:https?:|ftp:|ws:|wss:|javascript:|vbscript:)|(?:^|[\s"'(=])\/\/[a-z0-9.-]|data\s*:\s*(?:text\/html|image\/svg\+xml)|@import\b|url\(\s*["']?(?!#)/i
 const DYNAMIC_CODE_RE =
@@ -387,12 +387,18 @@ export function analyzeAppSafety(code: string): AppSafetyResult {
   let hasExternalScriptSrc = false
   const markupOnly = exec.replace(SAFETY_SCRIPT_RE, (full, attrs: string, body: string) => {
     const m = SAFETY_TYPE_RE.exec(attrs)
-    const mime = (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim().toLowerCase()
+    const rawMime = (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim().toLowerCase()
+    const mime = (rawMime.split(';')[0] ?? '').trim()
     if (!SAFETY_JS_MIMES.has(mime)) return full
     if (/\bsrc\s*=/i.test(attrs)) hasExternalScriptSrc = true
     if (body.trim()) scripts.push(body)
     return ''
   })
+
+  // Fail closed on any residual <script tag (unclosed, malformed, or non-JS script type).
+  if (/<script\b/i.test(markupOnly)) {
+    reasons.add('dangerousTag')
+  }
 
   if (hasExternalScriptSrc || EXTERNAL_URL_RE.test(markupOnly)) {
     reasons.add('externalUrl')
@@ -420,8 +426,9 @@ export function analyzeAppSafety(code: string): AppSafetyResult {
   if (HEAVY_LOOP_RE.test(joinedScripts)) reasons.add('heavyLoop')
   if (INSERT_MD_RE.test(joinedScripts)) reasons.add('insertMarkdown')
 
+  // Security policy: only pure-HTML static widgets auto-run; any executable JS requires click-to-run.
   if (reasons.size === 0) {
-    return { tier: 'safe-script', autoRunShared: true, autoRunPublic: false, reasons: [] }
+    return { tier: 'safe-script', autoRunShared: false, autoRunPublic: false, reasons: [] }
   }
   return { tier: 'untrusted', autoRunShared: false, autoRunPublic: false, reasons: [...reasons] }
 }

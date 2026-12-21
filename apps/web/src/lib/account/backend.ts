@@ -450,21 +450,23 @@ export function supabaseBackend(
     subscribe(userId, onChange, onLive) {
       const channel = client
         .channel(`sync:${userId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, onChange)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'folders' }, onChange)
         .on(
           'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'inbox_items' },
+          { event: '*', schema: 'public', table: 'folders', filter: `user_id=eq.${userId}` },
           onChange,
         )
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'device_pairings' },
+          {
+            event: '*',
+            schema: 'public',
+            table: 'device_pairings',
+            filter: `user_id=eq.${userId}`,
+          },
           onChange,
         )
-        // Shared notes and folders: someone shared one, changed a role or left (members only, by
-        // RLS); a save, a rename or a note added to a folder only touches this account's pulse
-        // (*_sync_pulses.sql), not the whole sealed document.
+        // Shared notes/folders membership changes, plus sync_pulses (which signals personal notes,
+        // inbox_items, link_folders, and shared note saves without streaming ciphertext over WAL).
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'shared_note_members' },

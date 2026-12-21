@@ -275,43 +275,51 @@ export class CollabSession {
     }
     this.stats.received++
     const body = message.subarray(1)
-    switch (message[0]) {
-      case UPDATE:
-        Y.applyUpdate(this.doc, body, REMOTE)
-        break
-      case HELLO:
-      case HELLO_BACK: {
-        // Send the other device what it misses; to a HELLO, also say what we have.
-        const diff = Y.encodeStateAsUpdate(this.doc, body)
-        if (diff.length > EMPTY_UPDATE_SIZE) this.send(UPDATE, diff)
-        if (message[0] === HELLO) {
-          this.send(HELLO_BACK, Y.encodeStateVector(this.doc))
-          if (this.awareness.getLocalState())
-            this.send(AWARENESS, encodeAwarenessUpdate(this.awareness, [this.doc.clientID]))
-        } else if (!this.answered) {
-          this.answered = true
-          for (const waiter of this.syncWaiters) {
-            clearTimeout(waiter.timer)
-            waiter.resolve(true)
+    try {
+      switch (message[0]) {
+        case UPDATE:
+          Y.applyUpdate(this.doc, body, REMOTE)
+          break
+        case HELLO:
+        case HELLO_BACK: {
+          // Send the other device what it misses; to a HELLO, also say what we have.
+          const diff = Y.encodeStateAsUpdate(this.doc, body)
+          if (diff.length > EMPTY_UPDATE_SIZE) this.send(UPDATE, diff)
+          if (message[0] === HELLO) {
+            this.send(HELLO_BACK, Y.encodeStateVector(this.doc))
+            if (this.awareness.getLocalState())
+              this.send(AWARENESS, encodeAwarenessUpdate(this.awareness, [this.doc.clientID]))
+          } else if (!this.answered) {
+            this.answered = true
+            for (const waiter of this.syncWaiters) {
+              clearTimeout(waiter.timer)
+              waiter.resolve(true)
+            }
+            this.syncWaiters.clear()
           }
-          this.syncWaiters.clear()
+          break
         }
-        break
+        case AWARENESS:
+          applyAwarenessUpdate(this.awareness, body, REMOTE)
+          break
+        case PING:
+          if (body.byteLength >= 12) this.send(PONG, body)
+          break
+        case PONG: {
+          if (body.byteLength < 12) {
+            this.stats.rejected++
+            break
+          }
+          const view = new DataView(body.buffer, body.byteOffset, body.byteLength)
+          if (view.getUint32(0) !== this.doc.clientID) break
+          const ms = this.now() - view.getFloat64(4)
+          this.rtt = this.rtt === null ? ms : Math.round(this.rtt * 0.7 + ms * 0.3)
+          this.onRtt?.(this.rtt)
+          break
+        }
       }
-      case AWARENESS:
-        applyAwarenessUpdate(this.awareness, body, REMOTE)
-        break
-      case PING:
-        this.send(PONG, body)
-        break
-      case PONG: {
-        const view = new DataView(body.buffer, body.byteOffset, body.byteLength)
-        if (view.getUint32(0) !== this.doc.clientID) break
-        const ms = this.now() - view.getFloat64(4)
-        this.rtt = this.rtt === null ? ms : Math.round(this.rtt * 0.7 + ms * 0.3)
-        this.onRtt?.(this.rtt)
-        break
-      }
+    } catch {
+      this.stats.rejected++
     }
   }
 }

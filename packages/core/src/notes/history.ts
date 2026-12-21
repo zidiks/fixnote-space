@@ -1,4 +1,5 @@
 import type { SqlDriver, SqlRow } from '../platform'
+import { diffLines } from './diff'
 import { deriveTitle } from './markdown'
 
 export type NoteRevisionSource = 'edit' | 'collab' | 'sync' | 'ai' | 'restore'
@@ -11,6 +12,8 @@ export interface NoteRevision {
   source: NoteRevisionSource
   author: string
   createdAt: number
+  addedLines?: number | null
+  removedLines?: number | null
 }
 
 interface RevisionRow extends SqlRow {
@@ -21,14 +24,31 @@ interface RevisionRow extends SqlRow {
   source: string
   author: string
   created_at: number
+  started_at: number | null
+  added_lines: number | null
+  removed_lines: number | null
 }
 
 type Tx = Pick<SqlDriver, 'execute' | 'query'>
 
-/** Rapid local edits within this window coalesce into one revision unless the delta is large. */
-const COALESCE_MS = 2 * 60_000
+/** Rapid local edits coalesce while gaps stay under 60s and total bucket span stays under 5 min. */
+export const REVISION_FREEZE_IDLE_MS = 60_000
+export const REVISION_FREEZE_SPAN_MS = 5 * 60_000
 const LARGE_EDIT_CHARS = 200
 export const MAX_REVISIONS_PER_NOTE = 50
+
+export function countLineDelta(before: string, after: string): { added: number; removed: number } {
+  if (before === after) return { added: 0, removed: 0 }
+  let added = 0
+  let removed = 0
+  for (const part of diffLines(before, after)) {
+    if (part.kind === 'same') continue
+    const n = part.text.split('\n').length - 1
+    if (part.kind === 'add') added += n
+    else removed += n
+  }
+  return { added, removed }
+}
 
 const toRevision = (r: RevisionRow): NoteRevision => ({
   id: r.id,
@@ -38,17 +58,21 @@ const toRevision = (r: RevisionRow): NoteRevision => ({
   source: r.source as NoteRevisionSource,
   author: r.author,
   createdAt: Number(r.created_at),
+  addedLines: r.added_lines == null ? null : Number(r.added_lines),
+  removedLines: r.removed_lines == null ? null : Number(r.removed_lines),
 })
 
 /**
  * Records a snapshot of a note's text inside an active transaction.
  * - Captures the prior non-empty content as an initial baseline if no revisions exist yet, so the
  *   user can always restore back to the state before the first tracked edit.
- * - Coalesces rapid local edits (`source === 'edit'`) within 2 minutes so typing does not spam
- *   rows, while always creating distinct checkpoints for remote collab/sync, AI edits, restores,
- *   and large edits.
- * - Marks locally authored revisions `dirty = 1` for cloud upload; locally synthesized `sync` /
- *   `collab` echoes default to `dirty = 0` so the originating device uploads the authoritative row.
+ * - Uses a fixed-span edit bucket (up to 60s idle or 5m total span from `started_at`) so typing
+ *   does not spam rows, while always creating distinct checkpoints for remote collab/sync, AI
+ *   edits, restores, and large edits.
+ * - Precomputes `added_lines` / `removed_lines` so the History UI never recomputes O(N) diffs on
+ *   every render.
+ * - Marks locally authored revisions `dirty = 1` for cloud upload (pushed once the bucket freezes);
+ *   locally synthesized `sync` / `collab` echoes default to `dirty = 0`.
  * - Keeps at most `MAX_REVISIONS_PER_NOTE` snapshots per note.
  */
 export async function recordRevision(
@@ -71,25 +95,29 @@ export async function recordRevision(
   const author = opts.author ?? ''
   const dirty = (opts.dirty ?? (opts.source !== 'sync' && opts.source !== 'collab')) ? 1 : 0
 
-  const [latest] = await tx.query<RevisionRow>(
-    `SELECT id, note_id, content, title, source, author, created_at
+  const recent = await tx.query<RevisionRow>(
+    `SELECT id, note_id, content, title, source, author, created_at, started_at, added_lines, removed_lines
        FROM note_revisions
       WHERE note_id = ?
       ORDER BY created_at DESC, rowid DESC
-      LIMIT 1`,
+      LIMIT 2`,
     [opts.noteId],
   )
+  const latest = recent[0]
+  const prior = recent[1]
 
   if (!latest && opts.previousContent.trim()) {
     const baselineAt = Math.min(opts.previousAt, Math.max(0, opts.now - 1))
     await tx.execute(
-      `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at, dirty)
-       VALUES (?, ?, ?, ?, 'edit', '', ?, ?)`,
+      `INSERT INTO note_revisions
+         (id, note_id, content, title, source, author, created_at, started_at, dirty, local_rev, added_lines, removed_lines)
+       VALUES (?, ?, ?, ?, 'edit', '', ?, ?, ?, 1, 0, 0)`,
       [
         makeId(),
         opts.noteId,
         opts.previousContent,
         deriveTitle(opts.previousContent),
+        baselineAt,
         baselineAt,
         dirty,
       ],
@@ -98,25 +126,42 @@ export async function recordRevision(
 
   if (latest && latest.content === opts.content) return
 
+  const bucketStart = latest ? Number(latest.started_at ?? latest.created_at) : opts.now
   const canCoalesce =
     latest &&
     opts.source === 'edit' &&
     latest.source === 'edit' &&
     latest.author === author &&
-    opts.now - Number(latest.created_at) < COALESCE_MS &&
+    opts.now - Number(latest.created_at) < REVISION_FREEZE_IDLE_MS &&
+    opts.now - bucketStart < REVISION_FREEZE_SPAN_MS &&
     Math.abs(opts.content.length - latest.content.length) < LARGE_EDIT_CHARS
 
   if (canCoalesce) {
+    const baseText = prior ? prior.content : opts.previousContent
+    const delta = countLineDelta(baseText, opts.content)
     await tx.execute(
-      'UPDATE note_revisions SET content = ?, title = ?, created_at = ?, dirty = 1 WHERE id = ?',
-      [opts.content, deriveTitle(opts.content), opts.now, latest.id],
+      `UPDATE note_revisions
+          SET content = ?, title = ?, created_at = ?, started_at = COALESCE(started_at, ?),
+              dirty = 1, local_rev = local_rev + 1, added_lines = ?, removed_lines = ?
+        WHERE id = ?`,
+      [
+        opts.content,
+        deriveTitle(opts.content),
+        opts.now,
+        bucketStart,
+        delta.added,
+        delta.removed,
+        latest.id,
+      ],
     )
     return
   }
 
+  const delta = countLineDelta(latest ? latest.content : opts.previousContent, opts.content)
   await tx.execute(
-    `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at, dirty)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO note_revisions
+       (id, note_id, content, title, source, author, created_at, started_at, dirty, local_rev, added_lines, removed_lines)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
     [
       makeId(),
       opts.noteId,
@@ -125,7 +170,10 @@ export async function recordRevision(
       opts.source,
       author,
       opts.now,
+      opts.now,
       dirty,
+      delta.added,
+      delta.removed,
     ],
   )
 
@@ -152,7 +200,7 @@ export class NoteHistory {
 
   async list(noteId: string, limit = MAX_REVISIONS_PER_NOTE): Promise<NoteRevision[]> {
     const rows = await this.db.query<RevisionRow>(
-      `SELECT id, note_id, content, title, source, author, created_at
+      `SELECT id, note_id, content, title, source, author, created_at, started_at, added_lines, removed_lines
          FROM note_revisions
         WHERE note_id = ?
         ORDER BY created_at DESC, rowid DESC
@@ -164,7 +212,7 @@ export class NoteHistory {
 
   async get(id: string): Promise<NoteRevision | null> {
     const [row] = await this.db.query<RevisionRow>(
-      `SELECT id, note_id, content, title, source, author, created_at
+      `SELECT id, note_id, content, title, source, author, created_at, started_at, added_lines, removed_lines
          FROM note_revisions
         WHERE id = ?`,
       [id],
@@ -196,8 +244,9 @@ export class NoteHistory {
         )
         if (existing?.dirty === 1) continue
         await tx.execute(
-          `INSERT INTO note_revisions (id, note_id, content, title, source, author, created_at, dirty)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+          `INSERT INTO note_revisions
+             (id, note_id, content, title, source, author, created_at, started_at, dirty, local_rev)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
            ON CONFLICT (id) DO UPDATE SET
              content = excluded.content,
              title = excluded.title,
@@ -212,6 +261,7 @@ export class NoteHistory {
             deriveTitle(rev.content),
             rev.source,
             rev.author,
+            rev.createdAt,
             rev.createdAt,
           ],
         )

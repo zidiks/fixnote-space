@@ -574,8 +574,16 @@ export function providerLabel(): string {
   if (s.kind === 'ollama') return `Ollama · ${modelOf(s)}`
   if (s.kind === 'device')
     return `On this device · ${LOCAL_LLM_MODELS[s.deviceModel ?? 'small'].id.split('/').pop()}`
-  const name =
-    s.preset === 'other' ? new URL(baseUrlOf(s) || 'http://custom').host : PRESETS[s.preset].name
+  let name: string
+  if (s.preset === 'other') {
+    try {
+      name = new URL(baseUrlOf(s) || 'http://custom').host || 'custom'
+    } catch {
+      name = 'custom'
+    }
+  } else {
+    name = PRESETS[s.preset].name
+  }
   return `${name} · ${modelOf(s)}`
 }
 

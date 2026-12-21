@@ -19,6 +19,8 @@ export interface SubscriptionRow {
   trialEndsAt?: string | null
   customerId: string | null
   subscriptionId: string
+  /** Set on refund/dispute revocation so delayed events cannot reactivate the revoked subscription. */
+  revokedSubscriptionId?: string | null
 }
 
 export interface BillingStore {
@@ -33,6 +35,7 @@ export interface BillingStore {
     status: PlanStatus
     currentPeriodEnd: string | null
     subscriptionId: string | null
+    revokedSubscriptionId?: string | null
   } | null>
   save(userId: string, row: SubscriptionRow): Promise<void>
 }
@@ -88,14 +91,16 @@ export function planFromSubscription(
       // The trial: Pro until it ends, even when the first charge was cancelled in the meantime.
       const end = s.trialEndAt ?? s.currentCycleDueAt
       return s.cancelAtPeriodEnd
-        ? { status: 'canceled', currentPeriodEnd: end }
+        ? { status: 'canceled', currentPeriodEnd: end ?? nowIso }
         : { status: 'trialing', currentPeriodEnd: end, trialEndsAt: end }
     }
     case 'ACTIVE':
       // A cancellation that waits for the period end: Pro until then.
       return {
         status: s.cancelAtPeriodEnd ? 'canceled' : 'active',
-        currentPeriodEnd: s.currentCycleDueAt,
+        currentPeriodEnd: s.cancelAtPeriodEnd
+          ? (s.currentCycleDueAt ?? nowIso)
+          : s.currentCycleDueAt,
       }
     case 'PAST_DUE':
       // Suby takes access away on the first failed renewal and gives it back if a retry pays.
@@ -111,15 +116,23 @@ export function planFromSubscription(
 
 type Data = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function handle(req: Request, deps: WebhookDeps): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 })
   if (!deps.secret || !deps.suby) return new Response('Not configured', { status: 503 })
+  if (deps.allowedProducts !== undefined && deps.allowedProducts.length === 0) {
+    return new Response('Not configured', { status: 503 })
+  }
   const body = await req.text()
   const timestamp = req.headers.get('x-webhook-timestamp') ?? ''
   const signature = req.headers.get('x-webhook-signature') ?? ''
   const now = (deps.now ?? Date.now)()
-  if (!timestamp || Math.abs(now / 1000 - Number(timestamp)) > 300) {
+  if (
+    !/^\d+$/.test(timestamp) ||
+    !Number.isFinite(Number(timestamp)) ||
+    Math.abs(now / 1000 - Number(timestamp)) > 300
+  ) {
     return new Response('Stale or missing timestamp', { status: 401 })
   }
   if (!(await validSignature(deps.secret, timestamp, body, signature))) {
@@ -166,8 +179,10 @@ export async function handle(req: Request, deps: WebhookDeps): Promise<Response>
   }
   const customerId = sub.customerId ?? field('customer_id', 'customerId')
   const metadata = (data.metadata ?? {}) as Record<string, unknown>
+  const metaUser = str(metadata.user_id)
+  const validMetaUser = metaUser && UUID_RE.test(metaUser) ? metaUser : null
   const user =
-    str(metadata.user_id) ??
+    validMetaUser ??
     (await deps.store.userBySubscription(subscriptionId)) ??
     (customerId ? await deps.store.userByCustomer(customerId) : null) ??
     (sub.customer?.email ? await deps.store.userByEmail(sub.customer.email) : null)
@@ -178,26 +193,43 @@ export async function handle(req: Request, deps: WebhookDeps): Promise<Response>
   }
 
   const nowIso = new Date(now).toISOString()
-  const plan = REVOKE.has(type)
+  const isRevoke = REVOKE.has(type)
+  const plan = isRevoke
     ? { status: 'canceled' as const, currentPeriodEnd: nowIso }
     : planFromSubscription(sub, nowIso)
   if (plan) {
     let skipSave = false
-    // Prevent a delayed or stale `subscription.updated` from reactivating or extending a
-    // subscription that was already canceled/revoked (e.g. by refund or dispute).
-    if (type === 'subscription.updated' && deps.store.current) {
+    // On all non-revoking events (except dispute.won), prevent revoked subscriptions from
+    // reactivating and prevent older/stale subscriptions from clobbering a newer active one.
+    if (!isRevoke && type !== 'dispute.won' && deps.store.current) {
       const existing = await deps.store.current(user)
-      if (
-        existing &&
-        existing.subscriptionId === subscriptionId &&
-        existing.status === 'canceled'
-      ) {
-        if (plan.status !== 'canceled') {
+      if (existing) {
+        if (existing.revokedSubscriptionId && existing.revokedSubscriptionId === subscriptionId) {
           skipSave = true
-        } else if (existing.currentPeriodEnd) {
-          const prevEnd = Date.parse(existing.currentPeriodEnd)
-          const nextEnd = plan.currentPeriodEnd ? Date.parse(plan.currentPeriodEnd) : Infinity
-          if (Number.isFinite(prevEnd) && (!Number.isFinite(nextEnd) || nextEnd >= prevEnd)) {
+        } else if (existing.subscriptionId === subscriptionId && existing.status === 'canceled') {
+          if (plan.status !== 'canceled') {
+            skipSave = true
+          } else if (existing.currentPeriodEnd) {
+            const prevEnd = Date.parse(existing.currentPeriodEnd)
+            const nextEnd = plan.currentPeriodEnd ? Date.parse(plan.currentPeriodEnd) : Infinity
+            if (Number.isFinite(prevEnd) && (!Number.isFinite(nextEnd) || nextEnd >= prevEnd)) {
+              skipSave = true
+            }
+          }
+        } else if (
+          existing.subscriptionId &&
+          existing.subscriptionId !== subscriptionId &&
+          (existing.status === 'active' || existing.status === 'trialing')
+        ) {
+          const existingEnd = existing.currentPeriodEnd
+            ? Date.parse(existing.currentPeriodEnd)
+            : Infinity
+          const nextEnd = plan.currentPeriodEnd ? Date.parse(plan.currentPeriodEnd) : -Infinity
+          if (
+            plan.status === 'canceled' ||
+            plan.status === 'past_due' ||
+            (Number.isFinite(existingEnd) && Number.isFinite(nextEnd) && nextEnd <= existingEnd)
+          ) {
             skipSave = true
           }
         }
@@ -213,10 +245,20 @@ export async function handle(req: Request, deps: WebhookDeps): Promise<Response>
             : sub.productId === deps.products?.month
               ? 'month'
               : null
+      const safePeriodEnd =
+        (plan.status === 'canceled' || plan.status === 'past_due') && !plan.currentPeriodEnd
+          ? nowIso
+          : plan.currentPeriodEnd
       await deps.store.save(user, {
         ...plan,
+        currentPeriodEnd: safePeriodEnd,
         customerId,
         subscriptionId,
+        ...(isRevoke
+          ? { revokedSubscriptionId: subscriptionId }
+          : type === 'dispute.won'
+            ? { revokedSubscriptionId: null }
+            : {}),
         ...(deps.products ? { paidPlan } : {}),
       })
     }

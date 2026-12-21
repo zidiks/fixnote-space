@@ -30,6 +30,7 @@ interface Claims {
   iss?: unknown
   aud?: unknown
   exp?: unknown
+  nbf?: unknown
   iat?: unknown
   role?: unknown
   client_id?: unknown
@@ -118,7 +119,11 @@ export async function checkToken(
   const deny = (reason: string): Caller => ({ ok: false, status: 401, reason })
   const c = decodeJwt(token)
   if (!c || typeof c.sub !== 'string') return deny('Malformed token')
-  if (typeof c.exp !== 'number' || c.exp * 1000 <= deps.now()) return deny('The token expired')
+  const now = deps.now()
+  if (typeof c.exp !== 'number' || c.exp * 1000 <= now) return deny('The token expired')
+  if (c.nbf !== undefined && (typeof c.nbf !== 'number' || c.nbf * 1000 > now)) {
+    return deny('Token not yet valid')
+  }
   if (c.iss !== issuer(env)) return deny('Wrong issuer')
   if (c.role !== 'authenticated') return deny('Not a user token')
   const auds = Array.isArray(c.aud) ? c.aud : [c.aud]
@@ -138,17 +143,22 @@ export async function checkToken(
     return { ok: true, userId: cached.userId, clientId, issuedAt, expiresAt, pro: cached.pro }
   }
   const headers = { Authorization: `Bearer ${token}`, apikey: env.SUPABASE_ANON_KEY }
-  const user = await deps.fetch(`${env.SUPABASE_URL}/auth/v1/user`, { headers })
-  if (!user.ok) return deny('The session ended')
+  const user = await deps
+    .fetch(`${env.SUPABASE_URL}/auth/v1/user`, { headers, signal: AbortSignal.timeout(5000) })
+    .catch(() => null)
+  if (!user?.ok) return deny('The session ended')
   const body = (await user.json().catch(() => null)) as { id?: unknown } | null
   if (body?.id !== c.sub) return deny('Token mismatch')
-  const plan = await deps.fetch(`${env.SUPABASE_URL}/rest/v1/rpc/remote_mcp_allowed`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: '{}',
-  })
+  const plan = await deps
+    .fetch(`${env.SUPABASE_URL}/rest/v1/rpc/remote_mcp_allowed`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(5000),
+    })
+    .catch(() => null)
   // Unknown plan (server trouble): refuse rather than let it through, and do not cache.
-  if (!plan.ok) return { ok: true, userId: c.sub, clientId, issuedAt, expiresAt, pro: false }
+  if (!plan?.ok) return { ok: true, userId: c.sub, clientId, issuedAt, expiresAt, pro: false }
   const pro = (await plan.json().catch(() => false)) === true
   deps.cache.set(key, {
     userId: c.sub,

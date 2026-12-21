@@ -3,6 +3,7 @@
 //! plain-http localhost from the app origin). The UI wraps this into a fetch-like Response.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv6Addr};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -69,16 +70,66 @@ fn parse_method(method: &str) -> Result<reqwest::Method, String> {
     }
 }
 
-/// Starts a request and returns its id at once; events follow on `events`.
-#[tauri::command]
-pub fn http_stream(request: HttpRequest, events: Channel<HttpEvent>) -> Result<u32, String> {
-    let url = reqwest::Url::parse(&request.url).map_err(|e| e.to_string())?;
+fn is_blocked_metadata_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return v4.is_link_local();
+            }
+            let seg = v6.segments();
+            // Link-local fe80::/10 or AWS EC2 IMDSv2 IPv6 endpoint fd00:ec2::254.
+            (seg[0] & 0xffc0) == 0xfe80
+                || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)
+        }
+    }
+}
+
+fn validate_request_url(url: &reqwest::Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("only http and https".into());
     }
+    let host = url.host_str().ok_or_else(|| "missing host".to_string())?;
+    let unbracketed = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    if let Ok(ip) = unbracketed.parse::<IpAddr>() {
+        if is_blocked_metadata_ip(ip) {
+            return Err("link-local or metadata address is not allowed".into());
+        }
+        return Ok(());
+    }
+    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
+    if normalized == "metadata.google.internal" || normalized == "metadata.goog" {
+        return Err("metadata host is not allowed".into());
+    }
+    Ok(())
+}
+
+fn validate_header_name(name: &str) -> Result<(), String> {
+    if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("cookie") {
+        return Err(format!("header {name} is not allowed"));
+    }
+    Ok(())
+}
+
+/// Starts a request and returns its id at once; events follow on `events`.
+#[tauri::command]
+pub fn http_stream(
+    window: tauri::WebviewWindow,
+    request: HttpRequest,
+    events: Channel<HttpEvent>,
+) -> Result<u32, String> {
+    if window.label() != "main" {
+        return Err("unauthorized window".into());
+    }
+    let url = reqwest::Url::parse(&request.url).map_err(|e| e.to_string())?;
+    validate_request_url(&url)?;
     let method = parse_method(&request.method)?;
-    let mut builder = client()?.request(method, url);
+    let mut builder = client()?.request(method, url.clone());
     for (name, value) in &request.headers {
+        validate_header_name(name)?;
         builder = builder.header(name, value);
     }
     if let Some(body) = request.body {
@@ -93,7 +144,24 @@ pub fn http_stream(request: HttpRequest, events: Channel<HttpEvent>) -> Result<u
 
     tauri::async_runtime::spawn(async move {
         let outcome = tokio::select! {
-            r = pump(builder, |e| events.send(e).is_ok()) => r,
+            r = async {
+                if let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) {
+                    let unbracketed = host
+                        .strip_prefix('[')
+                        .and_then(|h| h.strip_suffix(']'))
+                        .unwrap_or(host);
+                    if unbracketed.parse::<IpAddr>().is_err() {
+                        if let Ok(addrs) = tokio::net::lookup_host((host, port)).await {
+                            for addr in addrs {
+                                if is_blocked_metadata_ip(addr.ip()) {
+                                    return Err("link-local or metadata address is not allowed".into());
+                                }
+                            }
+                        }
+                    }
+                }
+                pump(builder, |e| events.send(e).is_ok()).await
+            } => r,
             () = stop.notified() => Err("aborted".into()),
         };
         let _ = events.send(match outcome {
@@ -136,7 +204,10 @@ async fn pump(
 
 /// Stops a running request (the Stop button); dropping the response closes the connection.
 #[tauri::command]
-pub fn http_cancel(id: u32) {
+pub fn http_cancel(window: tauri::WebviewWindow, id: u32) {
+    if window.label() != "main" {
+        return;
+    }
     if let Some(stop) = cancels().lock().ok().and_then(|mut m| m.remove(&id)) {
         stop.notify_one();
     }

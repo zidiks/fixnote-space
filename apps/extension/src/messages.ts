@@ -6,12 +6,14 @@ import { DEFAULT_SITES, ruleFor, type SavedPost } from './sites'
 export type Message =
   | { type: 'save'; link: LinkPayload }
   | { type: 'social-save'; source: string; post: SavedPost }
+  | { type: 'get-sites' }
   | { type: 'unpair' }
   | { type: 'status' }
 
 export interface Answer {
   ok: boolean
   pairing?: Pick<Pairing, 'label' | 'pro'> | null
+  sites?: unknown
   error?: string
 }
 
@@ -32,7 +34,7 @@ export function isExtensionMessage(value: unknown): value is Message {
     if (!Object.values(item).every((v) => typeof v === 'string')) return false
     return t === 'save' || typeof data.source === 'string'
   }
-  return t === 'unpair' || t === 'status'
+  return t === 'unpair' || t === 'status' || t === 'get-sites'
 }
 
 export interface SenderLike {
@@ -65,6 +67,14 @@ export function isAllowedSender(
       rule?.id === message.source &&
       post.protocol === 'https:' &&
       rule.hosts.includes(post.hostname)
+    )
+  }
+  if (message.type === 'get-sites') {
+    if (!sender.tab && !sender.url) return true
+    const url = sender.url ?? sender.tab?.url ?? ''
+    return (
+      (Boolean(extensionOrigin) && url.startsWith(extensionOrigin)) ||
+      (Boolean(sender.tab) && webUrl(url) && url.startsWith('https://'))
     )
   }
   if (!sender.tab && !sender.url) return true

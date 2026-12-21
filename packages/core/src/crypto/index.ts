@@ -9,9 +9,12 @@
  */
 import { entropyToMnemonic, mnemonicToEntropy, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
+import { deflateSync, inflateSync } from 'fflate'
 import sodium from 'libsodium-wrappers'
 
 const VERSION = 'v1'
+const VERSION_DEFLATE = 'v2'
+const MAX_INFLATED_BYTES = 16 * 1024 * 1024
 const KEY_CHECK_PLAINTEXT = 'fixnote-key-check-v1'
 
 export interface AccountKeys {
@@ -47,14 +50,69 @@ function seal(key: Uint8Array, plaintext: Uint8Array, ad: string): string {
   return `${VERSION}.${b64(nonce)}.${b64(ct)}`
 }
 
+function sealCompressed(key: Uint8Array, plaintext: Uint8Array, ad: string): string {
+  const compressed = deflateSync(plaintext, { level: 6 })
+  if (compressed.byteLength + 16 < plaintext.byteLength) {
+    const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES)
+    const ct = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+      compressed,
+      `${ad}:v2`,
+      null,
+      nonce,
+      key,
+    )
+    return `${VERSION_DEFLATE}.${b64(nonce)}.${b64(ct)}`
+  }
+  return seal(key, plaintext, ad)
+}
+
 function open(key: Uint8Array, sealed: string, ad: string, what: string): Uint8Array {
-  const [version, nonce, ct] = sealed.split('.')
+  const parts = sealed.split('.')
+  if (parts.length !== 3) throw new DecryptionError(what)
+  const [version, nonce, ct] = parts
   if (version !== VERSION || !nonce || !ct) throw new DecryptionError(what)
   try {
     return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, unb64(ct), ad, unb64(nonce), key)
   } catch {
     throw new DecryptionError(what)
   }
+}
+
+function openCompressed(key: Uint8Array, sealed: string, ad: string, what: string): Uint8Array {
+  const parts = sealed.split('.')
+  if (parts.length !== 3) throw new DecryptionError(what)
+  const [version, nonce, ct] = parts
+  if (!nonce || !ct) throw new DecryptionError(what)
+  if (version === VERSION) {
+    try {
+      return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+        null,
+        unb64(ct),
+        ad,
+        unb64(nonce),
+        key,
+      )
+    } catch {
+      throw new DecryptionError(what)
+    }
+  }
+  if (version === VERSION_DEFLATE) {
+    try {
+      const compressed = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+        null,
+        unb64(ct),
+        `${ad}:v2`,
+        unb64(nonce),
+        key,
+      )
+      const out = inflateSync(compressed)
+      if (out.byteLength > MAX_INFLATED_BYTES) throw new DecryptionError(what)
+      return out
+    } catch {
+      throw new DecryptionError(what)
+    }
+  }
+  throw new DecryptionError(what)
 }
 
 // ── Recovery phrase ──────────────────────────────────────────────────────────
@@ -148,7 +206,11 @@ export function encryptNoteRevision(
   const dataKey = sodium.randombytes_buf(32)
   return {
     wrappedKey: seal(keys.wrapKey, dataKey, `rdk:${noteId}:${revisionId}`),
-    ciphertext: seal(dataKey, sodium.from_string(plaintext), `rev:${noteId}:${revisionId}`),
+    ciphertext: sealCompressed(
+      dataKey,
+      sodium.from_string(plaintext),
+      `rev:${noteId}:${revisionId}`,
+    ),
   }
 }
 
@@ -165,7 +227,12 @@ export function decryptNoteRevision(
     `revision ${revisionId} key`,
   )
   return sodium.to_string(
-    open(dataKey, sealed.ciphertext, `rev:${noteId}:${revisionId}`, `revision ${revisionId}`),
+    openCompressed(
+      dataKey,
+      sealed.ciphertext,
+      `rev:${noteId}:${revisionId}`,
+      `revision ${revisionId}`,
+    ),
   )
 }
 
@@ -330,11 +397,21 @@ function openFile(
   } catch {
     throw new DecryptionError(what)
   }
+  if (plain.length < 4) throw new DecryptionError(what)
   const headerLength = new DataView(plain.buffer, plain.byteOffset, plain.byteLength).getUint32(0)
-  const header = JSON.parse(sodium.to_string(plain.subarray(4, 4 + headerLength))) as {
-    mime?: string
+  if (headerLength > plain.length - 4) throw new DecryptionError(what)
+  let header: { mime?: string }
+  try {
+    header = JSON.parse(sodium.to_string(plain.subarray(4, 4 + headerLength))) as {
+      mime?: string
+    }
+  } catch {
+    throw new DecryptionError(what)
   }
-  return { mime: header.mime ?? 'application/octet-stream', bytes: plain.slice(4 + headerLength) }
+  return {
+    mime: typeof header?.mime === 'string' ? header.mime : 'application/octet-stream',
+    bytes: plain.slice(4 + headerLength),
+  }
 }
 
 // ── Adding a device ──────────────────────────────────────────────────────────
@@ -493,7 +570,11 @@ export function sealSharedRevision(
   revisionId: string,
   plaintext: string,
 ): string {
-  return seal(unb64(noteKey), sodium.from_string(plaintext), `srev:${sharedId}:${revisionId}`)
+  return sealCompressed(
+    unb64(noteKey),
+    sodium.from_string(plaintext),
+    `srev:${sharedId}:${revisionId}`,
+  )
 }
 
 export function openSharedRevision(
@@ -503,7 +584,7 @@ export function openSharedRevision(
   sealed: string,
 ): string {
   return sodium.to_string(
-    open(unb64(noteKey), sealed, `srev:${sharedId}:${revisionId}`, 'shared revision'),
+    openCompressed(unb64(noteKey), sealed, `srev:${sharedId}:${revisionId}`, 'shared revision'),
   )
 }
 
@@ -522,11 +603,50 @@ export function openFolderShareName(folderKey: string, originId: string, sealed:
   )
 }
 
-/** A note's key sealed with its shared folder's key. */
-export function sealKeyForFolder(folderKey: string, folderId: string, noteKey: string): string {
-  return seal(unb64(folderKey), unb64(noteKey), `folder-key:${folderId}`)
+/** Wraps a shared note/folder key for the owner with the account's symmetric wrapKey (server cannot forge). */
+export function sealOwnerKey(keys: AccountKeys, originId: string, sharedKey: string): string {
+  return seal(keys.wrapKey, unb64(sharedKey), `owner-key:${originId}`)
 }
 
-export function openKeyFromFolder(folderKey: string, folderId: string, sealed: string): string {
-  return b64(open(unb64(folderKey), sealed, `folder-key:${folderId}`, 'folder note key'))
+/** Opens an owner-wrapped key (v1 symmetric, authentic) or falls back to legacy crypto_box_seal. */
+export function openOwnerOrBoxKey(
+  keys: AccountKeys,
+  originId: string,
+  wrappedKey: string,
+): { key: string; authentic: boolean } {
+  if (wrappedKey.startsWith(`${VERSION}.`)) {
+    return {
+      key: b64(open(keys.wrapKey, wrappedKey, `owner-key:${originId}`, 'owner shared key')),
+      authentic: true,
+    }
+  }
+  return { key: openSealedBox(keys, wrappedKey), authentic: false }
+}
+
+/** A note's key sealed with its shared folder's key (bound to noteId when provided). */
+export function sealKeyForFolder(
+  folderKey: string,
+  folderId: string,
+  noteKey: string,
+  noteId?: string,
+): string {
+  const ad = noteId ? `folder-key:${folderId}:${noteId}` : `folder-key:${folderId}`
+  return seal(unb64(folderKey), unb64(noteKey), ad)
+}
+
+export function openKeyFromFolder(
+  folderKey: string,
+  folderId: string,
+  sealed: string,
+  noteId?: string,
+): string {
+  const fk = unb64(folderKey)
+  if (noteId) {
+    try {
+      return b64(open(fk, sealed, `folder-key:${folderId}:${noteId}`, 'folder note key'))
+    } catch {
+      // Legacy ciphertexts created before note-id AAD binding fall back to folder-only AAD.
+    }
+  }
+  return b64(open(fk, sealed, `folder-key:${folderId}`, 'folder note key'))
 }

@@ -112,6 +112,7 @@ function PdfPageCanvas({
         renderTask = page.render({ canvas, canvasContext: ctx, viewport })
         await renderTask.promise
         if (!cancelled) setRendered(true)
+        page.cleanup()
       } catch {
         // Cancelled or failed render.
       }
@@ -122,6 +123,11 @@ function PdfPageCanvas({
         renderTask?.cancel()
       } catch {
         // Ignore cancel errors.
+      }
+      const canvas = canvasRef.current
+      if (canvas) {
+        canvas.width = 0
+        canvas.height = 0
       }
     }
   }, [doc, pageNumber, scale, rotation, visible])
@@ -382,21 +388,13 @@ function SpreadsheetViewer({ blob }: { blob: Blob }) {
     setActiveSheet(0)
     void (async () => {
       try {
-        const XLSX = await import('xlsx')
+        const { parseSpreadsheet } = await import('../../lib/spreadsheet')
         const buf = await blob.arrayBuffer()
-        const wb = XLSX.read(buf, { type: 'array' })
-        const sheets = wb.SheetNames.map((name) => {
-          const sheet = wb.Sheets[name]
-          const raw = sheet
-            ? XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' })
-            : []
-          const rows = raw.map((row) =>
-            row
-              .slice(0, MAX_RENDERED_COLS)
-              .map((cell) => (cell === null || cell === undefined ? '' : String(cell))),
-          )
-          return { name, rows }
-        })
+        const wb = parseSpreadsheet(buf)
+        const sheets = wb.sheets.map((s) => ({
+          name: s.name,
+          rows: s.rows.map((row) => row.slice(0, MAX_RENDERED_COLS)),
+        }))
         if (alive) setData({ sheets })
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : String(err))
@@ -536,10 +534,37 @@ function SpreadsheetViewer({ blob }: { blob: Blob }) {
   )
 }
 
+const DOCX_SANDBOX_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+
+function sanitizeDocxContainer(root: HTMLElement) {
+  for (const bad of root.querySelectorAll(
+    'script, iframe, frame, object, embed, applet, base, meta, link',
+  )) {
+    bad.remove()
+  }
+  for (const el of root.querySelectorAll('*')) {
+    for (const attr of [...el.attributes]) {
+      const name = attr.name.toLowerCase()
+      if (name.startsWith('on')) {
+        el.removeAttribute(attr.name)
+      } else if (name === 'href' || name === 'xlink:href') {
+        const val = attr.value.trim()
+        if (val && !/^(?:https?:|mailto:|#)/i.test(val)) {
+          el.removeAttribute(attr.name)
+        }
+      }
+    }
+    if (el.tagName === 'A') {
+      el.setAttribute('rel', 'noopener noreferrer')
+      el.setAttribute('target', '_blank')
+    }
+  }
+}
+
 function DocxViewer({ blob }: { blob: Blob }) {
   const { t } = useTranslation()
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const styleRef = useRef<HTMLDivElement>(null)
+  const [srcDoc, setSrcDoc] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [zoom, setZoom] = useState(1)
@@ -548,17 +573,15 @@ function DocxViewer({ blob }: { blob: Blob }) {
     let alive = true
     setLoading(true)
     setError(null)
-    const bodyEl = bodyRef.current
-    const styleEl = styleRef.current
-    if (!bodyEl || !styleEl) return
-    bodyEl.innerHTML = ''
-    styleEl.innerHTML = ''
+    setSrcDoc(null)
 
     void (async () => {
       try {
         const { renderAsync } = await import('docx-preview')
         if (!alive) return
-        await renderAsync(blob, bodyEl, styleEl, {
+        const offBody = document.createElement('div')
+        const offStyle = document.createElement('div')
+        await renderAsync(blob, offBody, offStyle, {
           className: 'fixnote-docx',
           inWrapper: true,
           ignoreWidth: false,
@@ -566,11 +589,19 @@ function DocxViewer({ blob }: { blob: Blob }) {
           ignoreFonts: false,
           breakPages: true,
           ignoreLastRenderedPageBreak: true,
-          experimental: true,
+          experimental: false,
           trimXmlDeclaration: true,
           useBase64URL: true,
         })
-        if (alive) setLoading(false)
+        if (!alive) return
+        sanitizeDocxContainer(offBody)
+        const styles = [...offStyle.querySelectorAll('style')]
+          .map((s) => s.textContent ?? '')
+          .join('\n')
+          .replace(/<\/style/gi, '<\\/style')
+        const html = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${DOCX_SANDBOX_CSP}"><meta charset="utf-8"><style>html,body{margin:0;padding:12px;background:#f5f5f5;font-family:system-ui,sans-serif;} .fixnote-docx-wrapper{background:transparent!important;padding:0!important;}${styles}</style></head><body>${offBody.innerHTML}</body></html>`
+        setSrcDoc(html)
+        setLoading(false)
       } catch (err) {
         if (alive) {
           setError(err instanceof Error ? err.message : String(err))
@@ -581,8 +612,6 @@ function DocxViewer({ blob }: { blob: Blob }) {
 
     return () => {
       alive = false
-      bodyEl.innerHTML = ''
-      styleEl.innerHTML = ''
     }
   }, [blob])
 
@@ -625,21 +654,25 @@ function DocxViewer({ blob }: { blob: Blob }) {
           <ZoomIn className="size-3.5" />
         </Button>
       </div>
-      <div className="relative flex-1 overflow-auto p-4 sm:p-6" data-selectable>
+      <div className="relative flex-1 overflow-auto bg-muted/40" data-selectable>
         {loading ? (
           <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
             <Spinner />
             {t('viewer.loading')}
           </div>
+        ) : srcDoc ? (
+          <iframe
+            title="Document preview"
+            sandbox=""
+            referrerPolicy="no-referrer"
+            srcDoc={srcDoc}
+            className="h-full w-full border-0"
+            style={{
+              transform: zoom === 1 ? undefined : `scale(${zoom})`,
+              transformOrigin: 'top center',
+            }}
+          />
         ) : null}
-        <div ref={styleRef} />
-        <div
-          ref={bodyRef}
-          className="fixnote-docx-host"
-          style={{
-            zoom,
-          }}
-        />
       </div>
     </div>
   )

@@ -125,6 +125,7 @@ interface HookPayload {
   user?: {
     id?: string
     email?: string
+    new_email?: string
     last_sign_in_at?: string | null
     email_confirmed_at?: string | null
     user_metadata?: { lang?: unknown }
@@ -133,6 +134,16 @@ interface HookPayload {
     token?: string
     token_new?: string
     email_action_type?: string
+  }
+}
+
+function waitUntil(p: Promise<unknown>): void {
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (task: Promise<unknown>) => void } })
+    .EdgeRuntime
+  if (typeof rt?.waitUntil === 'function') {
+    rt.waitUntil(p.catch(() => undefined))
+  } else {
+    void p.catch(() => undefined)
   }
 }
 
@@ -152,18 +163,47 @@ export async function handle(req: Request, deps: SendEmailHookDeps): Promise<Res
   }
 
   const email = payload.user?.email?.trim() ?? ''
-  const token = (payload.email_data?.token || payload.email_data?.token_new || '').trim()
-  if (!email || !token) return hookError(400, 'missing_email_or_token')
+  const newEmail = payload.user?.new_email?.trim() ?? ''
+  const actionType = (payload.email_data?.email_action_type ?? '').trim()
+  const rawToken = (payload.email_data?.token ?? '').trim()
+  const rawTokenNew = (payload.email_data?.token_new ?? '').trim()
 
-  const norm = normalizeEmail(email)
+  const deliveries: { to: string; token: string }[] = []
+  if (actionType === 'email_change') {
+    if (
+      newEmail &&
+      email &&
+      rawToken &&
+      rawTokenNew &&
+      newEmail.toLowerCase() !== email.toLowerCase()
+    ) {
+      deliveries.push({ to: email, token: rawToken }, { to: newEmail, token: rawTokenNew })
+    } else if (newEmail && (rawTokenNew || rawToken)) {
+      deliveries.push({ to: newEmail, token: rawTokenNew || rawToken })
+    } else if (email && (rawToken || rawTokenNew)) {
+      deliveries.push({ to: email, token: rawToken || rawTokenNew })
+    }
+  } else {
+    const token = rawToken || rawTokenNew
+    if (email && token) deliveries.push({ to: email, token })
+  }
+
+  if (!deliveries.length) return hookError(400, 'missing_email_or_token')
+  if (!deps.resendApiKey) return hookError(500, 'email_provider_unconfigured')
+
+  const primaryEmail = deliveries[0].to
+  const norm = normalizeEmail(primaryEmail)
   const [emailHash, canonHash, domainHash] = await Promise.all([
     sha256Hex(norm.lower),
     sha256Hex(norm.canonical),
     norm.domain ? sha256Hex(norm.domain) : Promise.resolve(''),
   ])
 
+  const lastSignInMs = payload.user?.last_sign_in_at
+    ? Date.parse(payload.user.last_sign_in_at)
+    : null
   const shield = deps.shield ?? defaultShield
-  const shielded = shield.check(emailHash, now)
+  const shielded = shield.check(emailHash, now, lastSignInMs)
   if (shielded) {
     const { status, code } = rejectionCode(shielded.reason, shielded.retryAfter)
     return hookError(status, code)
@@ -181,44 +221,47 @@ export async function handle(req: Request, deps: SendEmailHookDeps): Promise<Res
 
   if (check.stats?.should_alert && deps.alert) {
     const trigger = check.allowed ? 'volume' : (check.reason ?? 'blocked')
-    await deps.alert(formatAuthAnomalyAlert(trigger, check.stats)).catch(() => undefined)
+    waitUntil(deps.alert(formatAuthAnomalyAlert(trigger, check.stats)).catch(() => undefined))
   }
 
   if (!check.allowed) {
     const retryAfter = Math.max(0, check.retry_after ?? 0)
-    if (retryAfter > 0) {
-      shield.block(
-        emailHash,
-        Math.min(retryAfter, MAX_SHIELD_TTL_SEC),
-        check.reason ?? 'cooldown',
-        now,
-      )
+    const shieldTtl =
+      check.reason === 'suppressed' ? MAX_SHIELD_TTL_SEC : Math.min(retryAfter, MAX_SHIELD_TTL_SEC)
+    if (shieldTtl > 0) {
+      shield.block(emailHash, shieldTtl, check.reason ?? 'cooldown', now)
     }
     const { status, code } = rejectionCode(check.reason, retryAfter)
     return hookError(status, code)
   }
 
-  if (!deps.resendApiKey) return hookError(500, 'email_provider_unconfigured')
-
   const lang = normalizeLang(payload.user?.user_metadata?.lang)
-  const mail = buildOtpEmail({ lang, token })
   const fetcher = deps.fetch ?? fetch
-  const res = await fetcher(RESEND_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${deps.resendApiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: deps.from,
-      to: [email],
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-    }),
-  })
+  for (const delivery of deliveries) {
+    const mail = buildOtpEmail({ lang, token: delivery.token })
+    let res: Response
+    try {
+      res = await fetcher(RESEND_URL, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${deps.resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: deps.from,
+          to: [delivery.to],
+          subject: mail.subject,
+          html: mail.html,
+          text: mail.text,
+        }),
+        ...(!deps.fetch ? { signal: AbortSignal.timeout(3500) } : {}),
+      })
+    } catch {
+      return hookError(502, 'email_delivery_failed')
+    }
+    if (!res.ok) return hookError(502, 'email_delivery_failed')
+  }
 
-  if (!res.ok) return hookError(502, 'email_delivery_failed')
   return json({})
 }
 

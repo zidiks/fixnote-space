@@ -68,5 +68,17 @@ export default defineConfig({
     target: tauriPlatform === 'windows' ? 'chrome110' : 'es2022',
     minify: tauriDebug ? false : 'oxc',
     sourcemap: tauriDebug,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'vendor-editor'
+          if (id.includes('yjs') || id.includes('lib0')) return 'vendor-yjs'
+          if (id.includes('@supabase')) return 'vendor-supabase'
+          if (id.includes('pdfjs-dist')) return 'vendor-pdf'
+          return undefined
+        },
+      },
+    },
   },
 })

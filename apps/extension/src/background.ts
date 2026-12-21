@@ -16,17 +16,33 @@ const SITES = 'sites'
 const SITES_AT = 'sitesAt'
 const DAY = 24 * 3600 * 1000
 
+// Keep pairing.token and connectRequest.secret out of content-script contexts.
+void chrome.storage.local
+  .setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' })
+  .catch(() => undefined)
+
+let badgeTimer: ReturnType<typeof setTimeout> | null = null
+
 async function pairing(): Promise<Pairing | null> {
   const { [PAIRING]: p } = await chrome.storage.local.get(PAIRING)
   return p && typeof p === 'object' && 'token' in p ? (p as Pairing) : null
 }
 
 async function badge(text: string, color: string, title?: string) {
+  if (badgeTimer !== null) {
+    clearTimeout(badgeTimer)
+    badgeTimer = null
+  }
   try {
     await chrome.action?.setBadgeBackgroundColor?.({ color })
     await chrome.action?.setBadgeText?.({ text })
     if (title) await chrome.action?.setTitle?.({ title })
-    if (text === '✓') setTimeout(() => void chrome.action?.setBadgeText?.({ text: '' }), 2500)
+    if (text === '✓') {
+      badgeTimer = setTimeout(() => {
+        badgeTimer = null
+        void chrome.action?.setBadgeText?.({ text: '' })
+      }, 2500)
+    }
   } catch {
     // Badges are optional on mobile browsers.
   }
@@ -36,7 +52,7 @@ async function badge(text: string, color: string, title?: string) {
 function failure(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'needs-pro') return msg('errorPro')
-    if (err.code === 'not-paired') return msg('errorNotPaired')
+    if (err.code === 'not-paired' || err.code === 'key-mismatch') return msg('errorNotPaired')
     if (err.code === 'too-many') return msg('errorTooMany')
   }
   return msg('errorFailed')
@@ -87,7 +103,12 @@ async function refreshSites() {
   const { [SITES_AT]: at } = await chrome.storage.local.get(SITES_AT)
   if (typeof at === 'number' && Date.now() - at < DAY) return
   try {
-    const parsed = parseSites(await (await fetch(SITES_URL, { cache: 'no-cache' })).json())
+    const res = await fetch(SITES_URL, {
+      cache: 'no-cache',
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) return
+    const parsed = parseSites(await res.json())
     if (parsed) await chrome.storage.local.set({ [SITES]: parsed })
     await chrome.storage.local.set({ [SITES_AT]: Date.now() })
   } catch {
@@ -95,9 +116,11 @@ async function refreshSites() {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   void (async () => {
-    if (!(await pairing())) await chrome.runtime.openOptionsPage().catch(() => undefined)
+    if (details.reason === 'install' && !(await pairing())) {
+      await chrome.runtime.openOptionsPage().catch(() => undefined)
+    }
     if (chrome.contextMenus) {
       await chrome.contextMenus.removeAll()
       chrome.contextMenus.create({ id: 'image', title: msg('menuImage'), contexts: ['image'] })
@@ -142,6 +165,10 @@ async function answer(message: Message): Promise<Answer> {
       void refreshSites()
       return send({ ...message.post, clip: 'note', source: message.source }, false)
     }
+    case 'get-sites': {
+      const { [SITES]: sites } = await chrome.storage.local.get(SITES)
+      return { ok: true, sites: parseSites(sites) ?? DEFAULT_SITES }
+    }
     case 'unpair': {
       const p = await pairing()
       if (p) await unpair(p)
@@ -156,7 +183,10 @@ async function answer(message: Message): Promise<Answer> {
           if ((await pairing())?.token === p.token) await chrome.storage.local.set({ [PAIRING]: p })
           else p = await pairing()
         } catch (err) {
-          if (err instanceof ApiError && err.code === 'not-paired') {
+          if (
+            err instanceof ApiError &&
+            (err.code === 'not-paired' || err.code === 'key-mismatch')
+          ) {
             if (p && (await pairing())?.token === p.token)
               await chrome.storage.local.remove(PAIRING)
             p = null

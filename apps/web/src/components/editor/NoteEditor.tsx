@@ -101,6 +101,7 @@ import { writeSkillMeta } from '../../lib/shared/projector'
 import { type AiEditHandle, AiEditLayer, useAiEdit } from './AiEdit'
 
 export interface EditorHandoff {
+  noteId: string
   markdown: string
   from: number
   to: number
@@ -767,6 +768,11 @@ export function NoteEditor({
         if (saving.current === 1 && pending.current === null)
           callbacks.current.onStateChange?.('saved')
       })
+      .catch((err) => {
+        pending.current ??= doc
+        if (saving.current === 1) callbacks.current.onStateChange?.('idle')
+        throw err
+      })
       .finally(() => {
         saving.current--
       })
@@ -888,7 +894,8 @@ export function NoteEditor({
           plainUrls.current.add(url)
       })
     },
-    autofocus: handoffRef?.current ? false : note.content.trim() ? false : 'end',
+    autofocus:
+      handoffRef?.current?.noteId === note.id ? false : note.content.trim() ? false : 'end',
     editorProps: {
       transformCopied: (slice) =>
         new Slice(redactClipboard(slice.content), slice.openStart, slice.openEnd),
@@ -1271,6 +1278,8 @@ export function NoteEditor({
       replaceBody: (markdown, skillMeta) => {
         const e = editorRef.current
         if (!e || e.isDestroyed) return
+        clearTimeout(timer.current)
+        pending.current = null
         const parsed = e.markdown?.parse(markdown)
         if (!parsed) return
         const next = e.schema.nodeFromJSON(parsed)
@@ -1503,6 +1512,7 @@ export function NoteEditor({
         if (!e || e.isDestroyed) return
         const { from, to } = e.state.selection
         handoffRef.current = {
+          noteId: noteRef.current.id,
           markdown: e.getMarkdown(),
           from,
           to,
@@ -1514,7 +1524,7 @@ export function NoteEditor({
       }
     }
     const h = handoffRef.current
-    if (!h || !editor || editor.isDestroyed) return
+    if (!h || h.noteId !== note.id || !editor || editor.isDestroyed) return
     handoffRef.current = null
     const norm = (s: string) => s.replace(/\r\n?/g, '\n').trimEnd()
     const currentMd = editor.getMarkdown()
@@ -1545,7 +1555,7 @@ export function NoteEditor({
       to: Math.min(h.to, max),
     })
     if (h.focused) editor.view.focus()
-  }, [editor, handoffRef, live])
+  }, [editor, handoffRef, live, note.id])
 
   useEffect(() => {
     const onHide = () => void flush()

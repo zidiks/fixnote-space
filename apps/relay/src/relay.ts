@@ -35,6 +35,15 @@ export interface ClientRow {
 
 /** Writes "last used" at most this often per client (rows written are what the plan counts). */
 const LAST_USED_EVERY_MS = 5 * 60_000
+/** Maximum concurrent device WebSockets per account (oldest are closed when exceeded). */
+const MAX_DEVICE_SOCKETS = 10
+
+export interface PreflightResult {
+  revoked: boolean
+  allowed: boolean
+  clientName: string
+  access: McpAccess | undefined
+}
 
 /**
  * One account's relay (Durable Object named by the user id, SQLite-backed so it runs on the
@@ -46,6 +55,10 @@ const LAST_USED_EVERY_MS = 5 * 60_000
 export class UserRelay extends DurableObject<RelayEnv> {
   private readonly wrapped = new WeakMap<WebSocket, DeviceSocket>()
   private readonly limiter = new RateLimiter(MCP_RATE_LIMIT, MCP_RATE_WINDOW_MS)
+  private revokedCache: Map<string, number> | null = null
+  private clientsCache: Map<string, { name: string; lastUsed: number }> | null = null
+  private scopeCache: RemoteScope | undefined = undefined
+  private accessCache: McpAccess | null | undefined = undefined
   private readonly hub = new Hub(() => this.ctx.getWebSockets().map((ws) => this.wrap(ws)), {
     onScope: (scope) => this.setScope(scope),
     onAccess: (access) => this.setAccess(access),
@@ -94,6 +107,22 @@ export class UserRelay extends DurableObject<RelayEnv> {
         headers: { 'Sec-WebSocket-Protocol': RELAY_PROTOCOL },
       })
     }
+    const existing = this.ctx.getWebSockets()
+    if (existing.length >= MAX_DEVICE_SOCKETS) {
+      const oldest = [...existing].sort((a, b) => {
+        const ai = (a.deserializeAttachment() as DeviceInfo | null)?.connectedAt ?? 0
+        const bi = (b.deserializeAttachment() as DeviceInfo | null)?.connectedAt ?? 0
+        return ai - bi
+      })
+      for (const ws of oldest.slice(0, existing.length - MAX_DEVICE_SOCKETS + 1)) {
+        this.hub.onClose(this.wrap(ws))
+        try {
+          ws.close(1008, 'too many connections')
+        } catch {
+          // Already closed.
+        }
+      }
+    }
     this.ctx.acceptWebSocket(server)
     server.serializeAttachment(newDeviceInfo(now, expiresAt))
     return new Response(null, {
@@ -128,27 +157,63 @@ export class UserRelay extends DurableObject<RelayEnv> {
     this.hub.onClose(this.wrap(ws))
   }
 
+  private getRevoked(): Map<string, number> {
+    if (!this.revokedCache) {
+      const rows = this.ctx.storage.sql
+        .exec<{ id: string; at: number }>('SELECT id, at FROM revoked')
+        .toArray()
+      this.revokedCache = new Map(rows.map((r) => [r.id, r.at]))
+    }
+    return this.revokedCache
+  }
+
+  private getClients(): Map<string, { name: string; lastUsed: number }> {
+    if (!this.clientsCache) {
+      const rows = this.ctx.storage.sql
+        .exec<{ id: string; name: string; last_used: number }>(
+          'SELECT id, name, last_used FROM clients',
+        )
+        .toArray()
+      this.clientsCache = new Map(rows.map((r) => [r.id, { name: r.name, lastUsed: r.last_used }]))
+    }
+    return this.clientsCache
+  }
+
   /** Per-user rate limit for POST /mcp (sliding window in DO memory). */
-  allowRequest(): boolean {
-    return this.limiter.allow(Date.now())
+  allowRequest(cost = 1): boolean {
+    return this.limiter.allow(Date.now(), cost)
   }
 
   /** Whether a client's token predates its revocation (then it must sign in again). */
   revokedSince(clientId: string, issuedAt: number): boolean {
-    const row = this.ctx.storage.sql
-      .exec<{ at: number }>('SELECT at FROM revoked WHERE id = ?', clientId)
-      .toArray()[0]
-    return Boolean(row && issuedAt <= row.at)
+    const at = this.getRevoked().get(clientId)
+    return at !== undefined && issuedAt <= at
+  }
+
+  /** Combined preflight for POST /mcp: revocation check, rate limit, client lookup, and access level. */
+  preflight(clientId: string, issuedAt: number, cost = 1): PreflightResult {
+    if (this.revokedSince(clientId, issuedAt)) {
+      return { revoked: true, allowed: false, clientName: '', access: undefined }
+    }
+    if (!this.allowRequest(cost)) {
+      return { revoked: false, allowed: false, clientName: '', access: undefined }
+    }
+    const clientName = this.getClients().get(clientId)?.name ?? ''
+    return { revoked: false, allowed: true, clientName, access: this.access() }
   }
 
   /** `initialize`: remember the client's name for the app and the device's log. */
   hello(clientId: string, name: string) {
+    const clients = this.getClients()
+    const existing = clients.get(clientId)
+    if (existing && existing.name === name) return
     this.ctx.storage.sql.exec(
       `INSERT INTO clients (id, name) VALUES (?, ?)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name WHERE clients.name <> excluded.name`,
       clientId,
       name,
     )
+    clients.set(clientId, { name, lastUsed: existing?.lastUsed ?? 0 })
   }
 
   /**
@@ -162,19 +227,16 @@ export class UserRelay extends DurableObject<RelayEnv> {
     demo: string | null = null,
   ) {
     const now = Date.now()
-    const row = this.ctx.storage.sql
-      .exec<{ name: string; last_used: number }>(
-        'SELECT name, last_used FROM clients WHERE id = ?',
-        clientId,
-      )
-      .toArray()[0]
-    if (!row || now - row.last_used > LAST_USED_EVERY_MS) {
+    const clients = this.getClients()
+    const row = clients.get(clientId)
+    if (!row || now - row.lastUsed > LAST_USED_EVERY_MS) {
       this.ctx.storage.sql.exec(
         `INSERT INTO clients (id, last_used) VALUES (?, ?)
          ON CONFLICT (id) DO UPDATE SET last_used = excluded.last_used`,
         clientId,
         now,
       )
+      clients.set(clientId, { name: row?.name ?? '', lastUsed: now })
     }
     const client = { id: clientId, name: row?.name ?? '' }
     if (demo && !this.hub.devices().some((d) => d.serving)) {
@@ -199,56 +261,63 @@ export class UserRelay extends DurableObject<RelayEnv> {
    * everything. The device that answers applies its own settings on top.
    */
   private scope(): RemoteScope {
+    if (this.scopeCache !== undefined) return this.scopeCache
     const row = this.ctx.storage.sql
       .exec<{ value: string }>("SELECT value FROM settings WHERE key = 'scope'")
       .toArray()[0]
-    if (!row) return null
-    try {
-      return parseScope(JSON.parse(row.value))
-    } catch {
+    if (!row) {
+      this.scopeCache = null
       return null
     }
+    try {
+      this.scopeCache = parseScope(JSON.parse(row.value))
+    } catch {
+      this.scopeCache = null
+    }
+    return this.scopeCache
   }
 
   private setScope(scope: RemoteScope) {
     if (scope) {
       this.ctx.storage.sql.exec(
         `INSERT INTO settings (key, value) VALUES ('scope', ?)
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE settings.value <> excluded.value`,
         JSON.stringify(scope),
       )
     } else {
       this.ctx.storage.sql.exec("DELETE FROM settings WHERE key = 'scope'")
     }
+    this.scopeCache = scope
   }
 
   /** Access level for filtering `tools/list`: online top device first, else last saved value. */
   access(): McpAccess | undefined {
     const live = this.hub.access()
     if (live) return live
+    if (this.accessCache !== undefined) return this.accessCache ?? undefined
     const row = this.ctx.storage.sql
       .exec<{ value: string }>("SELECT value FROM settings WHERE key = 'access'")
       .toArray()[0]
     const v = row?.value
-    return v === 'off' || v === 'read' || v === 'write' || v === 'full' ? v : undefined
+    this.accessCache = v === 'off' || v === 'read' || v === 'write' || v === 'full' ? v : null
+    return this.accessCache ?? undefined
   }
 
   private setAccess(access: McpAccess) {
+    if (this.accessCache === access) return
     this.ctx.storage.sql.exec(
       `INSERT INTO settings (key, value) VALUES ('access', ?)
        ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE settings.value <> excluded.value`,
       access,
     )
+    this.accessCache = access
   }
 
   /** For the app's settings: connected apps and the devices online now. */
   overview(): { clients: ClientRow[]; devices: DeviceInfo[]; scoped: boolean } {
-    const clients = this.ctx.storage.sql
-      .exec<{ id: string; name: string; last_used: number }>(
-        'SELECT id, name, last_used FROM clients ORDER BY last_used DESC',
-      )
-      .toArray()
-      .map((r) => ({ id: r.id, name: r.name, lastUsed: r.last_used }))
+    const clients = [...this.getClients().entries()]
+      .map(([id, c]) => ({ id, name: c.name, lastUsed: c.lastUsed }))
+      .sort((a, b) => b.lastUsed - a.lastUsed)
     return { clients, devices: this.hub.devices(), scoped: this.scope() !== null }
   }
 
@@ -264,5 +333,7 @@ export class UserRelay extends DurableObject<RelayEnv> {
       at,
     )
     this.ctx.storage.sql.exec('DELETE FROM clients WHERE id = ?', clientId)
+    this.getRevoked().set(clientId, at)
+    this.getClients().delete(clientId)
   }
 }

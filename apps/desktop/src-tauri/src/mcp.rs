@@ -2,10 +2,49 @@
 //! it is and add it to the configuration of MCP clients (Claude Desktop, Cursor, Codex) on request.
 //! The Store build hands out its `fixnote-mcp` alias instead (see store.rs).
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn atomic_write(path: &Path, content: &[u8]) -> Result<(), String> {
+    let dir = path.parent().ok_or("config path has no parent directory")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let base_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("config");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".{base_name}.{}.{seq}.tmp", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        f.write_all(content)?;
+        f.sync_all()
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        #[cfg(windows)]
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            let _ = std::fs::remove_file(path);
+            if std::fs::rename(&tmp, path).is_ok() {
+                return Ok(());
+            }
+        }
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.to_string());
+    }
+    Ok(())
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -153,17 +192,18 @@ pub fn mcp_connect(client: String) -> Result<String, String> {
         return Err("not-installed".into());
     }
     let path = config_path(&client)?;
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
     let text = if client == "codex" {
         with_fixnote_toml(&existing, &info.command)
     } else {
         with_fixnote(&existing, &info.command)
     }
     .map_err(|e| format!("{}: {e}", path.display()))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    atomic_write(&path, text.as_bytes())?;
     Ok(path.to_string_lossy().into_owned())
 }
 

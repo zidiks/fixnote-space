@@ -231,58 +231,66 @@ export async function handle(req: Request, deps: NotifyInviteDeps): Promise<Resp
   if (lastSent !== undefined && now - lastSent < dedupWindowMs) {
     return okJson({ ok: true, skipped: 'recent' })
   }
-
-  const record = await deps.lookupInvite({
-    callerId: user.id,
-    kind,
-    sharedId,
-    recipientUserId,
-  })
-  if (!record?.recipientEmail) {
-    return jsonError(403, 'Invitation not found')
-  }
-
-  if (deps.isSuppressed && (await deps.isSuppressed(record.recipientEmail).catch(() => false))) {
-    return okJson({ ok: true, skipped: 'suppressed' })
-  }
-
-  const lang = normalizeLang(record.recipientLang)
-  const ownerEmail = record.ownerEmail || user.email || 'Fixnote'
-  const email = buildInviteEmail({
-    lang,
-    kind,
-    role: record.role,
-    ownerEmail,
-    appUrl: deps.appUrl,
-  })
-
-  const fetcher = deps.fetch ?? fetch
-  const res = await fetcher(RESEND_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${deps.resendApiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: deps.from,
-      to: [record.recipientEmail],
-      subject: email.subject,
-      html: email.html,
-      text: email.text,
-    }),
-  })
-
-  if (!res.ok) {
-    return jsonError(502, 'Email delivery failed')
-  }
-
+  // Claim the in-memory dedup slot before awaiting async work; release on failure.
   recentInvites.set(dedupKey, now)
-  // Keep in-memory dedup map bounded.
-  if (recentInvites.size > 500) {
-    for (const [k, ts] of recentInvites) {
-      if (now - ts >= dedupWindowMs) recentInvites.delete(k)
-    }
-  }
 
-  return okJson({ ok: true })
+  try {
+    const record = await deps.lookupInvite({
+      callerId: user.id,
+      kind,
+      sharedId,
+      recipientUserId,
+    })
+    if (!record?.recipientEmail) {
+      recentInvites.delete(dedupKey)
+      return jsonError(403, 'Invitation not found')
+    }
+
+    if (deps.isSuppressed && (await deps.isSuppressed(record.recipientEmail).catch(() => false))) {
+      return okJson({ ok: true, skipped: 'suppressed' })
+    }
+
+    const lang = normalizeLang(record.recipientLang)
+    const ownerEmail = record.ownerEmail || user.email || 'Fixnote'
+    const email = buildInviteEmail({
+      lang,
+      kind,
+      role: record.role,
+      ownerEmail,
+      appUrl: deps.appUrl,
+    })
+
+    const fetcher = deps.fetch ?? fetch
+    const res = await fetcher(RESEND_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${deps.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: deps.from,
+        to: [record.recipientEmail],
+        subject: email.subject,
+        html: email.html,
+        text: email.text,
+      }),
+    })
+
+    if (!res.ok) {
+      recentInvites.delete(dedupKey)
+      return jsonError(502, 'Email delivery failed')
+    }
+
+    // Keep in-memory dedup map bounded.
+    if (recentInvites.size > 500) {
+      for (const [k, ts] of recentInvites) {
+        if (now - ts >= dedupWindowMs) recentInvites.delete(k)
+      }
+    }
+
+    return okJson({ ok: true })
+  } catch (err) {
+    recentInvites.delete(dedupKey)
+    throw err
+  }
 }

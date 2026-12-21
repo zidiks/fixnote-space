@@ -475,7 +475,7 @@ export class NoteTools {
     )
     for (const row of rows) {
       const note = await this.repo.getNote(row.id)
-      if (!note || !this.sees(reach, note)) continue
+      if (!note || note.skill || !this.sees(reach, note)) continue
       const named = attachmentName(note.content, id)
       if (named) return { note, ...named }
     }
@@ -767,8 +767,14 @@ export class NoteTools {
     if (deduped.kind === 'duplicate') {
       return `Already present at the end of "${title(note)}" (no changes made).`
     }
+    const nextContent = `${note.content.trimEnd()}\n\n${deduped.text}`
+    if (parseSkill(nextContent)) {
+      throw new AccessError(
+        'Cannot turn a note into an Agent Skill with append_to_note. Use propose_skill_edit instead.',
+      )
+    }
     await this.track(this.meta('append', `Added to "${title(note)}"`), [id], async () => {
-      await this.repo.updateContent(id, `${note.content.trimEnd()}\n\n${deduped.text}`, {
+      await this.repo.updateContent(id, nextContent, {
         base: note.content,
         fromAgent: true,
       })
@@ -782,6 +788,11 @@ export class NoteTools {
     await this.need('write')
     const note = await this.visibleNote(await this.reach(), id)
     if (!content.trim()) throw new Error('The new text is empty. To remove the note, delete it.')
+    if (parseSkill(content)) {
+      throw new AccessError(
+        'Cannot turn a note into an Agent Skill with update_note. Use propose_skill_edit instead.',
+      )
+    }
     if (protectedReferenceMatches(note.content).length) {
       throw new AccessError(
         'This note contains protected fragments. Use edit_note on regular text.',
@@ -857,6 +868,11 @@ export class NoteTools {
     }
 
     if (!cur.trim()) throw new Error('The note would be empty. To remove the note, delete it.')
+    if (parseSkill(cur)) {
+      throw new AccessError(
+        'Cannot turn a note into an Agent Skill with edit_note. Use propose_skill_edit instead.',
+      )
+    }
     const summary =
       edits.length === 1
         ? `Edited "${title(note)}"`

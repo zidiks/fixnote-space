@@ -30,7 +30,17 @@
     // The account AI-app reviewers use (docs/mcp-directories.md, "Reviewer account"); a user id
     // opens nothing by itself.
     "DEMO_ACCOUNTS": "725ad2a6-cc8e-4b30-beb3-7bcca40bfe3a",
-    "APP_ORIGINS": "https://app.fixnote.space,http://tauri.localhost,tauri://localhost,http://localhost:5173"
+    "APP_ORIGINS": "https://app.fixnote.space,http://tauri.localhost,tauri://localhost"
+  },
+  "env": {
+    "dev": {
+      "vars": {
+        "PUBLIC_URL": "https://mcp.fixnote.space",
+        "SUPABASE_URL": "https://nsteehqbmljuczxgkvae.supabase.co",
+        "DEMO_ACCOUNTS": "725ad2a6-cc8e-4b30-beb3-7bcca40bfe3a",
+        "APP_ORIGINS": "https://app.fixnote.space,http://tauri.localhost,tauri://localhost,http://localhost:5173"
+      }
+    }
   },
   "observability": { "enabled": true, "head_sampling_rate": 0.1 }
 }

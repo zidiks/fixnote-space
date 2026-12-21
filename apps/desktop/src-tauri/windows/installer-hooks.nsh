@@ -3,7 +3,7 @@
 ; update used to fail halfway and leave MCP broken. Stop it first; the client starts it again.
 
 !macro NSIS_HOOK_PREINSTALL
-  nsExec::Exec 'taskkill /F /T /IM fixnote-mcp.exe'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM fixnote-mcp.exe'
   Pop $0
   Sleep 500
 !macroend
@@ -18,7 +18,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  nsExec::Exec 'taskkill /F /T /IM fixnote-mcp.exe'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /T /IM fixnote-mcp.exe'
   Pop $0
   Sleep 500
 !macroend

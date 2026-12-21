@@ -92,7 +92,7 @@ fn is_public_ip(ip: IpAddr) -> bool {
 
 /// Validates scheme, absence of embedded credentials, allowed port, and host rules.
 /// Returns `(host_str, port, is_ip_literal)`.
-fn validate_url(url: &reqwest::Url) -> Result<(String, u16, bool), String> {
+pub(crate) fn validate_url(url: &reqwest::Url) -> Result<(String, u16, bool), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("only http and https links".into());
     }
@@ -125,6 +125,11 @@ fn validate_url(url: &reqwest::Url) -> Result<(String, u16, bool), String> {
         return Err("local host not allowed".into());
     }
     Ok((host.to_owned(), port, false))
+}
+
+pub(crate) fn validate_url_str(url: &str) -> Result<(String, u16, bool), String> {
+    let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid url: {e}"))?;
+    validate_url(&parsed)
 }
 
 #[tauri::command]

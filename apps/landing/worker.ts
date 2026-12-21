@@ -119,7 +119,9 @@ async function handleEvent(request: Request, env: Env, ctx: ExecutionContext): P
   let body: IncomingEvent
   try {
     const text = await request.text()
-    if (text.length > MAX_BODY_BYTES) return new Response(null, { status: 413 })
+    if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) {
+      return new Response(null, { status: 413 })
+    }
     body = JSON.parse(text) as IncomingEvent
   } catch {
     return new Response(null, { status: 400 })

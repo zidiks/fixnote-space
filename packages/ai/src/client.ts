@@ -124,6 +124,27 @@ export async function* streamTurn(req: ChatRequest): AsyncGenerator<TurnEvent, v
   const calls = new Map<number, ToolCall>()
   let usage: TurnEvent | null = null
   let buffer = ''
+  const processLine = (raw: string): TurnEvent[] | 'done' => {
+    const line = raw.trim()
+    if (!line.startsWith('data:')) return []
+    const data = line.slice(5).trim()
+    if (data === '[DONE]') return 'done'
+    const chunk = parseChunk(data)
+    if (!chunk) return []
+    const events: TurnEvent[] = []
+    if (chunk.reasoning) events.push({ type: 'reasoning', text: chunk.reasoning })
+    if (chunk.text) events.push({ type: 'text', text: chunk.text })
+    for (const d of chunk.calls) {
+      const call = calls.get(d.index) ?? { id: '', name: '', arguments: '' }
+      call.id ||= d.id ?? ''
+      call.name += d.name ?? ''
+      call.arguments += d.arguments ?? ''
+      calls.set(d.index, call)
+    }
+    if (chunk.usage) usage = { type: 'usage', ...chunk.usage }
+    return events
+  }
+  let sawDone = false
   try {
     read: for (;;) {
       const { value, done } = await reader.read()
@@ -133,27 +154,25 @@ export async function* streamTurn(req: ChatRequest): AsyncGenerator<TurnEvent, v
       buffer += value
       let newline = buffer.indexOf('\n')
       while (newline >= 0) {
-        const line = buffer.slice(0, newline).trim()
+        const line = buffer.slice(0, newline)
         buffer = buffer.slice(newline + 1)
         newline = buffer.indexOf('\n')
-        if (!line.startsWith('data:')) continue
-        const data = line.slice(5).trim()
-        if (data === '[DONE]') break read
-        const chunk = parseChunk(data)
-        if (!chunk) continue
-        if (chunk.reasoning) yield { type: 'reasoning', text: chunk.reasoning }
-        if (chunk.text) yield { type: 'text', text: chunk.text }
-        for (const d of chunk.calls) {
-          const call = calls.get(d.index) ?? { id: '', name: '', arguments: '' }
-          call.id ||= d.id ?? ''
-          call.name += d.name ?? ''
-          call.arguments += d.arguments ?? ''
-          calls.set(d.index, call)
+        const resLine = processLine(line)
+        if (resLine === 'done') {
+          sawDone = true
+          break read
         }
-        if (chunk.usage) usage = { type: 'usage', ...chunk.usage }
+        for (const ev of resLine) yield ev
+      }
+    }
+    if (!sawDone && buffer.trim()) {
+      const resLine = processLine(buffer)
+      if (resLine !== 'done') {
+        for (const ev of resLine) yield ev
       }
     }
   } finally {
+    await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
   const complete = [...calls.entries()]

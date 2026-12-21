@@ -8,21 +8,30 @@
 //!   (owner-only `0600` on Unix, removed on clean exit).
 //! - Rejects any request without a matching `X-Fixnote-Token` header or exceeding 4 KB.
 
-use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
-use std::hash::{BuildHasher, Hasher};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 const MAX_REQUEST_BYTES: usize = 8 * 1024;
+const MAX_CONCURRENT_CONNECTIONS: usize = 8;
 const REPLY_TIMEOUT: Duration = Duration::from_millis(6000);
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct ConnGuard(Arc<AtomicUsize>);
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[derive(Clone, Serialize)]
 struct BridgeRequestEvent {
@@ -59,22 +68,14 @@ impl EmbedBridgeState {
     }
 }
 
-fn generate_token() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let pid = std::process::id();
+fn generate_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("csprng failed: {e}"))?;
     let mut out = String::with_capacity(64);
-    for i in 0u64..4 {
-        let s = RandomState::new();
-        let mut h = s.build_hasher();
-        h.write_u64(i);
-        h.write_u128(nanos);
-        h.write_u32(pid);
-        out.push_str(&format!("{:016x}", h.finish()));
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
     }
-    out
+    Ok(out)
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -89,17 +90,47 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 fn write_info_file(path: &Path, port: u16, token: &str) -> Result<(), String> {
+    if std::fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        return Err("refusing to write embed-bridge info to symlink".into());
+    }
+    let dir = path.parent().ok_or("embed-bridge path has no parent")?;
     let json = serde_json::json!({
         "port": port,
         "token": token,
         "pid": std::process::id(),
     })
     .to_string();
-    std::fs::write(path, json).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".embed-bridge.{}.{seq}.tmp", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        f.write_all(json.as_bytes())?;
+        f.sync_all()
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        #[cfg(windows)]
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            let _ = std::fs::remove_file(path);
+            if std::fs::rename(&tmp, path).is_ok() {
+                return Ok(());
+            }
+        }
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err.to_string());
     }
     Ok(())
 }
@@ -135,20 +166,53 @@ fn handle_client(
                 filled += n;
                 if header_end.is_none() {
                     if let Some(pos) = buf[..filled].windows(4).position(|w| w == b"\r\n\r\n") {
-                        header_end = Some(pos + 4);
+                        let end = pos + 4;
+                        header_end = Some(end);
                         let headers_str = String::from_utf8_lossy(&buf[..pos]);
+                        let mut cl_seen = false;
                         for line in headers_str.lines().skip(1) {
                             if let Some((k, v)) = line.split_once(':') {
                                 if k.trim().eq_ignore_ascii_case("content-length") {
-                                    content_len = v.trim().parse().unwrap_or(0);
+                                    if cl_seen {
+                                        send_http(
+                                            &mut stream,
+                                            "400 Bad Request",
+                                            r#"{"error":"duplicate_content_length"}"#,
+                                        );
+                                        return;
+                                    }
+                                    cl_seen = true;
+                                    match v.trim().parse::<usize>() {
+                                        Ok(parsed) => content_len = parsed,
+                                        Err(_) => {
+                                            send_http(
+                                                &mut stream,
+                                                "400 Bad Request",
+                                                r#"{"error":"invalid_content_length"}"#,
+                                            );
+                                            return;
+                                        }
+                                    }
                                 }
                             }
+                        }
+                        if content_len > MAX_REQUEST_BYTES.saturating_sub(end)
+                            || end.checked_add(content_len).is_none()
+                        {
+                            send_http(
+                                &mut stream,
+                                "413 Payload Too Large",
+                                r#"{"error":"payload_too_large"}"#,
+                            );
+                            return;
                         }
                     }
                 }
                 if let Some(end) = header_end {
-                    if filled >= end + content_len {
-                        break;
+                    if let Some(total) = end.checked_add(content_len) {
+                        if filled >= total {
+                            break;
+                        }
                     }
                 }
             }
@@ -160,6 +224,31 @@ fn handle_client(
         send_http(&mut stream, "400 Bad Request", r#"{"error":"malformed"}"#);
         return;
     };
+    let Some(total) = end.checked_add(content_len) else {
+        send_http(
+            &mut stream,
+            "413 Payload Too Large",
+            r#"{"error":"payload_too_large"}"#,
+        );
+        return;
+    };
+    if total > MAX_REQUEST_BYTES {
+        send_http(
+            &mut stream,
+            "413 Payload Too Large",
+            r#"{"error":"payload_too_large"}"#,
+        );
+        return;
+    }
+    if filled < total {
+        send_http(
+            &mut stream,
+            "400 Bad Request",
+            r#"{"error":"incomplete_body"}"#,
+        );
+        return;
+    }
+
     let head = String::from_utf8_lossy(&buf[..end - 4]);
     let mut lines = head.lines();
     let req_line = lines.next().unwrap_or("");
@@ -168,10 +257,20 @@ fn handle_client(
         return;
     }
 
+    let mut token_count = 0usize;
     let mut auth_ok = false;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             if k.trim().eq_ignore_ascii_case("x-fixnote-token") {
+                token_count += 1;
+                if token_count > 1 {
+                    send_http(
+                        &mut stream,
+                        "400 Bad Request",
+                        r#"{"error":"duplicate_token"}"#,
+                    );
+                    return;
+                }
                 auth_ok = constant_time_eq(v.trim().as_bytes(), token.as_bytes());
             }
         }
@@ -185,7 +284,7 @@ fn handle_client(
         return;
     }
 
-    let body_slice = &buf[end..filled.min(end + content_len)];
+    let body_slice = &buf[end..total];
     let req: EmbedHttpRequest = match serde_json::from_slice::<EmbedHttpRequest>(body_slice) {
         Ok(r) if !r.query.trim().is_empty() && r.query.len() <= 2000 => r,
         _ => {
@@ -258,7 +357,7 @@ fn handle_client(
 pub fn start(app: AppHandle, app_data_dir: &Path) -> Result<EmbedBridgeState, String> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let token = generate_token();
+    let token = generate_token()?;
     let info_path = app_data_dir.join("embed-bridge.json");
     write_info_file(&info_path, port, &token)?;
 
@@ -266,16 +365,40 @@ pub fn start(app: AppHandle, app_data_dir: &Path) -> Result<EmbedBridgeState, St
         Arc::new(Mutex::new(HashMap::new()));
     let pending_bg = Arc::clone(&pending);
     let seq = Arc::new(AtomicU64::new(1));
+    let active = Arc::new(AtomicUsize::new(0));
 
     std::thread::Builder::new()
         .name("fixnote-embed-bridge".into())
         .spawn(move || {
-            for incoming in listener.incoming().flatten() {
+            for mut incoming in listener.incoming().flatten() {
+                let acquired = active
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                        (n < MAX_CONCURRENT_CONNECTIONS).then_some(n + 1)
+                    })
+                    .is_ok();
+                if !acquired {
+                    send_http(
+                        &mut incoming,
+                        "503 Service Unavailable",
+                        r#"{"error":"busy"}"#,
+                    );
+                    continue;
+                }
+                let guard = ConnGuard(Arc::clone(&active));
                 let tok = token.clone();
                 let app_h = app.clone();
                 let pend = Arc::clone(&pending_bg);
                 let sq = Arc::clone(&seq);
-                std::thread::spawn(move || handle_client(incoming, &tok, &app_h, &pend, &sq));
+                if std::thread::Builder::new()
+                    .name("embed-client".into())
+                    .spawn(move || {
+                        let _guard = guard;
+                        handle_client(incoming, &tok, &app_h, &pend, &sq);
+                    })
+                    .is_err()
+                {
+                    // Guard is dropped if spawn fails, releasing the slot.
+                }
             }
         })
         .map_err(|e| e.to_string())?;

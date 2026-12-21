@@ -13,6 +13,11 @@ const env = (name: string) => Deno.env.get(name)?.trim() || null
 const deps: ResendWebhookDeps = {
   webhookSecret: env('RESEND_WEBHOOK_SECRET') ?? '',
   alert: createTelegramAlerter(env('METRICS_BOT_TOKEN'), env('METRICS_CHAT_ID')),
+  async claimEvent(svixId) {
+    const { data, error } = await db.rpc('claim_resend_event', { p_svix_id: svixId })
+    if (error) throw new Error(`claim_resend_event: ${error.message}`)
+    return data === true
+  },
   async recordSuppression(emailHash, reason) {
     const { data, error } = await db.rpc('record_email_suppression', {
       p_email_hash: emailHash,

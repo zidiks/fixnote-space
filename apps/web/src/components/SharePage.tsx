@@ -3,7 +3,7 @@ import { useTranslation } from '@fixnote/i18n'
 import { Button, Logo } from '@fixnote/ui'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { Link2Off, TriangleAlert } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { openSharedLink } from '../lib/shared-link'
 import { AppContextMenu, AppExpandDialog, AppSettingsDialog } from './editor/AppBlockDialogs'
 import type { AppContextMenuTarget, AppExpandTarget, AppSettingsTarget } from './editor/app-block'
@@ -105,25 +105,24 @@ function SharedContent({ note }: { note: SharedNote }) {
   const [appMenu, setAppMenu] = useState<AppContextMenuTarget | null>(null)
   const [appSettings, setAppSettings] = useState<AppSettingsTarget | null>(null)
   const [expandedApp, setExpandedApp] = useState<AppExpandTarget | null>(null)
-  // One note per page load: the object URLs live as long as the page.
-  const files = useMemo(
-    () =>
-      new Map(
-        Object.entries(note.files).map(([fileId, f]) => [
-          fileId,
-          {
-            url: URL.createObjectURL(new Blob([sharedFileBytes(f).slice()], { type: f.mime })),
-            mime: f.mime,
-          },
-        ]),
-      ),
-    [note],
-  )
+  // Create and revoke object URLs inside useEffect so React StrictMode double-mount never
+  // revokes URLs that are still in use by the mounted component.
+  const [files, setFiles] = useState<Map<string, { url: string; mime: string }>>(() => new Map())
   useEffect(() => {
+    const next = new Map(
+      Object.entries(note.files).map(([fileId, f]) => [
+        fileId,
+        {
+          url: URL.createObjectURL(new Blob([sharedFileBytes(f).slice()], { type: f.mime })),
+          mime: f.mime,
+        },
+      ]),
+    )
+    setFiles(next)
     return () => {
-      for (const f of files.values()) URL.revokeObjectURL(f.url)
+      for (const f of next.values()) URL.revokeObjectURL(f.url)
     }
-  }, [files])
+  }, [note])
 
   const editor = useEditor(
     {

@@ -1153,13 +1153,15 @@ describe('shared folders', () => {
     const sharedId = annPlan?.sharedId as string
     expect(sharedId).toBeTruthy()
 
-    // Ann edits and syncs; Bob edits later and syncs.
+    // Ann edits and syncs after the edit bucket freezes; Bob edits later and syncs.
     await typeInEditor(ann, sharedId, (t) => t.insert(t.length, '\nAnn added agenda'))
+    offset += 65_000
     await ann.shared.sync()
     await bob.shared.sync()
 
     offset += 180_000
     await typeInEditor(bob, sharedId, (t) => t.insert(t.length, '\nBob added budget'))
+    offset += 65_000
     await bob.shared.sync()
 
     // Server stores only ciphertext (never plaintext).

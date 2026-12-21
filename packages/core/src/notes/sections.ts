@@ -45,24 +45,29 @@ export function parseMarkdownSections(markdown: string): MarkdownSection[] {
   const lines = markdown.split('\n')
   const headings: Array<{ level: number; title: string; start: number }> = []
   let offset = 0
-  let fence: string | null = null
+  let fence: { char: string; len: number } | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? ''
     const trimmed = line.trimStart()
-    const fm = FENCE_RE.exec(trimmed)
-    if (fm?.[1]) {
-      const marker = fm[1][0]!
-      if (!fence) fence = marker
-      else if (fence === marker) fence = null
-    } else if (!fence) {
-      const hm = HEADING_RE.exec(trimmed)
-      if (hm?.[1] && hm[2]) {
-        headings.push({
-          level: hm[1].length,
-          title: stripInlineTags(hm[2]),
-          start: offset,
-        })
+    if (!fence) {
+      const fm = FENCE_RE.exec(trimmed)
+      if (fm?.[1]) {
+        fence = { char: fm[1][0]!, len: fm[1].length }
+      } else {
+        const hm = HEADING_RE.exec(trimmed)
+        if (hm?.[1] && hm[2]) {
+          headings.push({
+            level: hm[1].length,
+            title: stripInlineTags(hm[2]),
+            start: offset,
+          })
+        }
+      }
+    } else {
+      const closeTrim = trimmed.trimEnd()
+      if (closeTrim.length >= fence.len && [...closeTrim].every((ch) => ch === fence!.char)) {
+        fence = null
       }
     }
     offset += line.length + 1
@@ -211,20 +216,25 @@ export function extractTasks(markdown: string): string {
   const out: string[] = []
   let currentHeading = ''
   let emittedHeading = ''
-  let fence: string | null = null
+  let fence: { char: string; len: number } | null = null
   let total = 0
   let open = 0
 
   for (const line of lines) {
     const trimmed = line.trimStart()
-    const fm = FENCE_RE.exec(trimmed)
-    if (fm?.[1]) {
-      const marker = fm[1][0]!
-      if (!fence) fence = marker
-      else if (fence === marker) fence = null
+    if (!fence) {
+      const fm = FENCE_RE.exec(trimmed)
+      if (fm?.[1]) {
+        fence = { char: fm[1][0]!, len: fm[1].length }
+        continue
+      }
+    } else {
+      const closeTrim = trimmed.trimEnd()
+      if (closeTrim.length >= fence.len && [...closeTrim].every((ch) => ch === fence!.char)) {
+        fence = null
+      }
       continue
     }
-    if (fence) continue
     const hm = HEADING_RE.exec(trimmed)
     if (hm?.[1] && hm[2]) {
       currentHeading = `${hm[1]} ${stripInlineTags(hm[2])}`

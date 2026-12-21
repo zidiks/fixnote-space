@@ -141,6 +141,9 @@ export async function answer(message: unknown, ctx: McpContext): Promise<JsonRpc
     }
     case 'tools/call': {
       if (typeof params.name !== 'string') return fail(id, -32602, 'Missing tool name')
+      if (!params.name || params.name.startsWith('__')) {
+        return fail(id, -32602, 'Invalid tool name')
+      }
       const args = isRecord(params.arguments) ? params.arguments : {}
       return { jsonrpc: '2.0', id, result: await ctx.call(params.name, args) }
     }

@@ -12,6 +12,15 @@ import { ConnectMarks, ConnectScope } from './ConnectParts'
 const downloadUrl = (lang: string | undefined) =>
   `https://fixnote.space/${lang === 'ru' || lang === 'es' ? `${lang}/` : ''}download/`
 
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw)
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password
+  } catch {
+    return false
+  }
+}
+
 /**
  * `/oauth/consent?authorization_id=…`: Supabase Auth's OAuth consent step, when ChatGPT, claude.ai
  * or another AI app connects to Fixnote (docs/remote-mcp.md, "Connecting"). A page of its own, not
@@ -43,6 +52,10 @@ export function ConnectPage({ authorizationId }: { authorizationId: string }) {
   }, [t])
 
   const leave = (url: string, approved: boolean) => {
+    if (!isSafeHttpUrl(url)) {
+      dispatch({ type: 'invalid' })
+      return
+    }
     dispatch({ type: 'redirect', approved })
     location.replace(url)
   }
@@ -83,7 +96,7 @@ export function ConnectPage({ authorizationId }: { authorizationId: string }) {
       if (r === 'aborted') return
       if (r === 'timeout') return dispatch({ type: 'timeout' })
       dispatch({ type: 'answer', result: r })
-      if (r.redirect) location.replace(r.redirect)
+      if (r.redirect && isSafeHttpUrl(r.redirect)) location.replace(r.redirect)
     })
   }
 

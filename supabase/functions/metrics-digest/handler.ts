@@ -96,6 +96,8 @@ export interface Engagement {
   engaged: number
 }
 export interface DigestDeps {
+  /** Validates a single-use `x-cron-ticket` header via `consume_cron_ticket` (optional in tests). */
+  verifyTicket?(ticket: string): Promise<boolean>
   overview?(day: string, stats: DayStats, cohorts: Cohort[] | null): Promise<void>
   engagement?(day: string): Promise<Engagement | null>
   now: number
@@ -152,11 +154,21 @@ export async function handle(req: Request, deps: DigestDeps): Promise<Response> 
   const secret = req.headers.get('x-telegram-bot-api-secret-token')
   if (secret !== null) return command(req, secret, deps)
 
+  if (deps.verifyTicket) {
+    const ticket = req.headers.get('x-cron-ticket')?.trim() ?? ''
+    if (!ticket || !(await deps.verifyTicket(ticket))) {
+      return new Response('Unauthorized', { status: 401 })
+    }
+  }
+
   const { day, monday } = reportDay(deps.now)
   const claimed = await deps.claim(day)
   if (!claimed) return Response.json({ skipped: true })
+  let summarySent = false
   try {
-    const { stats, cohorts } = await sendReport(deps, day, monday, {})
+    const { stats, cohorts } = await sendReport(deps, day, monday, {}, () => {
+      summarySent = true
+    })
     // Only the claimed daily report exports. Never unlock a delivered Telegram report on failure.
     try {
       await deps.overview?.(day, stats, cohorts)
@@ -165,7 +177,9 @@ export async function handle(req: Request, deps: DigestDeps): Promise<Response> 
     }
     return Response.json({ sent: day })
   } catch (e) {
-    await deps.release(day).catch(() => undefined)
+    if (!summarySent) {
+      await deps.release(day).catch(() => undefined)
+    }
     console.error('metrics-digest failed', e instanceof Error ? e.message : String(e))
     return new Response('Failed', { status: 500 })
   }
@@ -193,6 +207,7 @@ async function sendReport(
   day: string,
   withCohorts: boolean,
   options: FormatOptions,
+  onSummarySent?: () => void,
 ) {
   const send = deps.send as (text: string) => Promise<void>
   const [stats, cohorts, site, productSeries, siteSeries, engagement, authOtp] = await Promise.all([
@@ -212,13 +227,22 @@ async function sendReport(
   if (deps.sendPhoto && deps.renderChart && trend.length >= 2 && summary.length <= MAX_CAPTION) {
     const png = await deps.renderChart(trend).catch(() => null)
     if (png) {
-      await deps.sendPhoto(png, summary)
-      photoSent = true
+      photoSent = await deps
+        .sendPhoto(png, summary)
+        .then(() => true)
+        .catch((e: unknown) => {
+          console.error(
+            'metrics-digest sendPhoto failed, falling back to text',
+            e instanceof Error ? e.message : String(e),
+          )
+          return false
+        })
     }
   }
   if (!photoSent) {
     await send(summary)
   }
+  onSummarySent?.()
 
   if (cohorts) {
     const cohortsText = formatCohorts(cohorts)

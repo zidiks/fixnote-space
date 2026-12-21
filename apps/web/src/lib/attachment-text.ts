@@ -143,44 +143,76 @@ export async function extractPdfText(
   return clampText(pages.join('\n\n'))
 }
 
-export async function extractDocxText(blob: Blob): Promise<string> {
-  const mammoth = await import('mammoth')
-  const arrayBuffer = await blob.arrayBuffer()
-  const { value } = await mammoth.extractRawText({ arrayBuffer })
-  return clampText(value)
+const DOC_WORKER_TIMEOUT_MS = 15_000
+
+function runDocWorker(
+  msg:
+    | { kind: 'docx'; buffer: ArrayBuffer }
+    | { kind: 'spreadsheet'; buffer: ArrayBuffer; name?: string },
+): Promise<string> {
+  if (typeof Worker === 'undefined') {
+    if (msg.kind === 'docx') {
+      return import('mammoth')
+        .then((m) => m.extractRawText({ arrayBuffer: msg.buffer }))
+        .then((r) => clampText(r.value))
+    }
+    return import('./spreadsheet').then(({ parseSpreadsheet }) => {
+      const wb = parseSpreadsheet(msg.buffer, msg.name)
+      const sections: string[] = []
+      let totalChars = 0
+      for (const sheet of wb.sheets) {
+        const lines: string[] = []
+        for (const row of sheet.rows) {
+          const cells = row.map((c) => c.trim()).filter(Boolean)
+          if (!cells.length) continue
+          const line = cells.join(' | ')
+          lines.push(line)
+          totalChars += line.length
+          if (totalChars >= MAX_INDEXED_CHARS) break
+        }
+        if (lines.length) {
+          sections.push(
+            wb.sheets.length > 1 ? `[${sheet.name}]\n${lines.join('\n')}` : lines.join('\n'),
+          )
+        }
+        if (totalChars >= MAX_INDEXED_CHARS) break
+      }
+      return clampText(sections.join('\n\n'))
+    })
+  }
+  return new Promise<string>((resolve, reject) => {
+    const worker = new Worker(new URL('./doc-extract.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+    const timer = setTimeout(() => {
+      worker.terminate()
+      reject(new Error('Document text extraction timed out'))
+    }, DOC_WORKER_TIMEOUT_MS)
+    const cleanup = () => {
+      clearTimeout(timer)
+      worker.terminate()
+    }
+    worker.onmessage = (ev: MessageEvent<{ ok: boolean; text?: string; error?: string }>) => {
+      cleanup()
+      if (ev.data?.ok) resolve(ev.data.text ?? '')
+      else reject(new Error(ev.data?.error ?? 'Document extraction failed'))
+    }
+    worker.onerror = (err) => {
+      cleanup()
+      reject(new Error(err.message || 'Document extraction worker error'))
+    }
+    worker.postMessage({ id: 1, ...msg }, [msg.buffer])
+  })
 }
 
-export async function extractSpreadsheetText(blob: Blob): Promise<string> {
-  const XLSX = await import('xlsx')
-  const arrayBuffer = await blob.arrayBuffer()
-  const workbook = XLSX.read(arrayBuffer, { type: 'array' })
-  const sections: string[] = []
-  let totalChars = 0
+export async function extractDocxText(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer()
+  return runDocWorker({ kind: 'docx', buffer })
+}
 
-  for (const sheetName of workbook.SheetNames) {
-    const sheet = workbook.Sheets[sheetName]
-    if (!sheet) continue
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' })
-    const lines: string[] = []
-    for (const row of rows) {
-      const cells = row
-        .map((c) => (c === null || c === undefined ? '' : String(c).trim()))
-        .filter(Boolean)
-      if (!cells.length) continue
-      const line = cells.join(' | ')
-      lines.push(line)
-      totalChars += line.length
-      if (totalChars >= MAX_INDEXED_CHARS) break
-    }
-    if (lines.length) {
-      sections.push(
-        workbook.SheetNames.length > 1 ? `[${sheetName}]\n${lines.join('\n')}` : lines.join('\n'),
-      )
-    }
-    if (totalChars >= MAX_INDEXED_CHARS) break
-  }
-
-  return clampText(sections.join('\n\n'))
+export async function extractSpreadsheetText(blob: Blob, name?: string): Promise<string> {
+  const buffer = await blob.arrayBuffer()
+  return runDocWorker({ kind: 'spreadsheet', buffer, name })
 }
 
 export async function extractPlainText(blob: Blob): Promise<string> {
@@ -220,7 +252,7 @@ export async function extractAttachmentText(
     case 'docx':
       return { kind, text: await extractDocxText(blob) }
     case 'spreadsheet':
-      return { kind, text: await extractSpreadsheetText(blob) }
+      return { kind, text: await extractSpreadsheetText(blob, opts.name) }
     case 'text':
       return { kind, text: await extractPlainText(blob) }
     default:

@@ -42,7 +42,7 @@ const store: BillingStore = {
   async current(userId) {
     const { data, error } = await db
       .from('subscriptions')
-      .select('status, current_period_end, provider_subscription_id')
+      .select('status, current_period_end, provider_subscription_id, revoked_subscription_id')
       .eq('user_id', userId)
       .maybeSingle()
     if (error) throw error
@@ -51,6 +51,7 @@ const store: BillingStore = {
       status: data.status as 'trialing' | 'active' | 'past_due' | 'canceled',
       currentPeriodEnd: (data.current_period_end as string | null) ?? null,
       subscriptionId: (data.provider_subscription_id as string | null) ?? null,
+      revokedSubscriptionId: (data.revoked_subscription_id as string | null) ?? null,
     }
   },
   async save(userId, row) {
@@ -63,6 +64,9 @@ const store: BillingStore = {
         suby_plan: row.paidPlan ?? null,
         provider_customer_id: row.customerId,
         provider_subscription_id: row.subscriptionId,
+        ...(row.revokedSubscriptionId !== undefined
+          ? { revoked_subscription_id: row.revokedSubscriptionId }
+          : {}),
         ...(row.trialEndsAt ? { trial_ends_at: row.trialEndsAt } : {}),
         updated_at: new Date().toISOString(),
       },

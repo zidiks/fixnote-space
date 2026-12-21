@@ -261,5 +261,14 @@ export async function voiceKeys(db: Pick<SqlDriver, 'query'>): Promise<string[]>
   const rows = await db.query<{ voice: string }>(
     'SELECT voice FROM chat_messages WHERE voice IS NOT NULL',
   )
-  return rows.map((r) => (JSON.parse(r.voice) as VoiceClip).key)
+  const keys: string[] = []
+  for (const r of rows) {
+    try {
+      const parsed = JSON.parse(r.voice) as Partial<VoiceClip>
+      if (typeof parsed.key === 'string' && parsed.key) keys.push(parsed.key)
+    } catch {
+      // Ignore corrupt metadata so forgetLocalNotes / clear still succeeds.
+    }
+  }
+  return keys
 }

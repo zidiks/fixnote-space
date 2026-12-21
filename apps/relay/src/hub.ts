@@ -16,6 +16,7 @@ import {
 
 export const MCP_RATE_LIMIT = 60
 export const MCP_RATE_WINDOW_MS = 60_000
+export const ACTIVE_AT_THROTTLE_MS = 60_000
 
 /** In-memory sliding-window rate limiter (per account inside the Durable Object). */
 export class RateLimiter {
@@ -25,10 +26,11 @@ export class RateLimiter {
     private readonly windowMs = MCP_RATE_WINDOW_MS,
   ) {}
 
-  allow(now = Date.now()): boolean {
+  allow(now = Date.now(), cost = 1): boolean {
+    const n = Math.max(1, Math.floor(cost))
     this.timestamps = this.timestamps.filter((t) => now - t < this.windowMs)
-    if (this.timestamps.length >= this.limit) return false
-    this.timestamps.push(now)
+    if (this.timestamps.length + n > this.limit) return false
+    for (let i = 0; i < n; i++) this.timestamps.push(now)
     return true
   }
 }
@@ -226,7 +228,11 @@ export class Hub {
     const waiting = this.pending.get(message.id)
     // Only the device a call went to may answer it.
     if (!waiting || waiting.socket !== socket) return
-    socket.setInfo({ ...socket.info(), activeAt: this.now() })
+    const info = socket.info()
+    const now = this.now()
+    if (now - info.activeAt >= ACTIVE_AT_THROTTLE_MS) {
+      socket.setInfo({ ...info, activeAt: now })
+    }
     waiting.done({
       answer: {
         content: message.content.length ? message.content : [{ type: 'text', text: '' }],

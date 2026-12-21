@@ -350,16 +350,28 @@ export function denoJwtVerifier(): AuthVerifier {
 }
 
 /** Best effort, per isolate: enough to stop a runaway loop from one account. */
-export function rateLimiter() {
+export function rateLimiter(maxKeys = 2000) {
   const recent = new Map<string, number[]>()
   return (user: string, perMinute: number, now: number): boolean => {
     const list = (recent.get(user) ?? []).filter((t) => now - t < 60_000)
     if (list.length >= perMinute) {
+      recent.delete(user)
       recent.set(user, list)
       return false
     }
     list.push(now)
+    recent.delete(user)
     recent.set(user, list)
+    if (recent.size > maxKeys) {
+      for (const [k, v] of recent) {
+        if (!v.some((t) => now - t < 60_000)) recent.delete(k)
+      }
+      while (recent.size > maxKeys) {
+        const oldest = recent.keys().next().value
+        if (oldest === undefined) break
+        recent.delete(oldest)
+      }
+    }
     return true
   }
 }

@@ -5,6 +5,9 @@ import {
   parseConsentResult,
 } from '@fixnote/core/remote-mcp'
 import type { AuthEnv } from './auth'
+import { readLimitedText } from './mcp'
+
+export const MAX_CONSENT_BODY_BYTES = 16 * 1024
 
 /**
  * The connect handoff (docs/remote-mcp.md, "Connecting"): the Fixnote app answers Supabase's OAuth
@@ -150,12 +153,21 @@ export function redirectMatches(redirect: string, expectedUri: string): boolean 
 interface Stored {
   result: ConsentResult
   at: number
+  pollToken?: string
 }
 
 export interface StagedRedirect {
   userId: string
   redirect: string
   at: number
+}
+
+/** Constant-time string comparison for poll tokens. */
+function tokensEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
 }
 
 /** Where a handoff keeps its one value (the Durable Object's storage; a Map in tests). */
@@ -168,7 +180,7 @@ export interface ConsentStorage {
   clearStaged?(): Promise<void>
 }
 
-export type TakeResult = ConsentResult | null | 'limit'
+export type TakeResult = ConsentResult | null | 'limit' | 'unauthorized'
 
 /** One handoff: the first answer wins, it is read once, and it expires. */
 export class ConsentBox {
@@ -202,19 +214,22 @@ export class ConsentBox {
   }
 
   /** The app's answer; 'exists' when one is already waiting (the first answer wins). */
-  async put(result: ConsentResult): Promise<'ok' | 'exists'> {
+  async put(result: ConsentResult, pollToken?: string): Promise<'ok' | 'exists'> {
     const old = await this.store.get()
     if (old && this.now() - old.at < CONSENT_TTL_MS) return 'exists'
-    await this.store.put({ result, at: this.now() })
+    await this.store.put({ result, at: this.now(), ...(pollToken ? { pollToken } : {}) })
     return 'ok'
   }
 
   /** The page asks: the answer once (then it is gone), null while there is none. */
-  async take(): Promise<TakeResult> {
+  async take(pollToken?: string): Promise<TakeResult> {
     this.reads += 1
     if (this.reads > CONSENT_MAX_READS) return 'limit'
     const v = await this.store.get()
     if (!v) return null
+    if (v.pollToken && (!pollToken || !tokensEqual(v.pollToken, pollToken))) {
+      return 'unauthorized'
+    }
     await this.store.clear()
     return this.now() - v.at < CONSENT_TTL_MS ? v.result : null
   }
@@ -222,8 +237,8 @@ export class ConsentBox {
 
 /** What the Worker calls on a handoff's Durable Object. */
 export interface ConsentStub {
-  put(result: ConsentResult): Promise<'ok' | 'exists'>
-  take(): Promise<TakeResult>
+  put(result: ConsentResult, pollToken?: string): Promise<'ok' | 'exists'>
+  take(pollToken?: string): Promise<TakeResult>
   stage?(userId: string, redirect: string): Promise<void>
   consumeStaged?(userId: string): Promise<string | null>
 }
@@ -234,10 +249,15 @@ const json = (body: unknown, status: number, headers: Record<string, string>) =>
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
   })
 
-/** GET /consent/<id> (no auth: the id is the handle): `waiting`, or the answer once. */
-export async function consentPoll(stub: ConsentStub, cors: Record<string, string>) {
-  const r = await stub.take()
+/** GET /consent/<id> (no auth: the id is the handle, optionally bound to pollToken): `waiting`, or the answer once. */
+export async function consentPoll(
+  stub: ConsentStub,
+  cors: Record<string, string>,
+  pollToken?: string,
+) {
+  const r = await stub.take(pollToken)
   if (r === 'limit') return json({ error: 'too_many_requests' }, 429, cors)
+  if (r === 'unauthorized') return json({ error: 'unauthorized' }, 401, cors)
   if (!r) return json({ status: 'waiting' }, 200, cors)
   return json({ status: 'done', approved: r.approved, redirect: r.redirect }, 200, cors)
 }
@@ -273,6 +293,12 @@ function parseAction(body: unknown): 'approve' | 'deny' | null {
   return action === 'approve' || action === 'deny' ? action : null
 }
 
+function parsePollToken(body: unknown): string | undefined {
+  if (!body || typeof body !== 'object') return undefined
+  const token = (body as { pollToken?: unknown }).pollToken
+  return typeof token === 'string' && token.length >= 16 && token.length <= 256 ? token : undefined
+}
+
 /** POST /api/consent/<id> (the app's own session): executes consent at Supabase or verifies redirect. */
 export async function consentPost(
   req: Request,
@@ -288,7 +314,15 @@ export async function consentPost(
   if (!isConsentId(verify.authorizationId)) {
     return json({ error: 'bad_request' }, 400, cors)
   }
-  const body = await req.json().catch(() => null)
+  const raw = await readLimitedText(req, MAX_CONSENT_BODY_BYTES)
+  if (raw === null) return json({ error: 'payload_too_large' }, 413, cors)
+  let body: unknown = null
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    body = null
+  }
+  const pollToken = parsePollToken(body)
   const action = parseAction(body)
   if (action) {
     const approved = action === 'approve'
@@ -303,7 +337,7 @@ export async function consentPost(
       if (!url || !isSafeHttpUrl(url)) return json({ error: 'forbidden' }, 403, cors)
       redirect = url
     }
-    if ((await stub.put({ approved, redirect })) === 'exists') {
+    if ((await stub.put({ approved, redirect }, pollToken)) === 'exists') {
       return json({ error: 'exists' }, 409, cors)
     }
     return new Response(null, { status: 204, headers: cors })
@@ -316,6 +350,6 @@ export async function consentPost(
   if (result.redirect !== null && !redirectMatches(result.redirect, details.redirectUri)) {
     return json({ error: 'forbidden' }, 403, cors)
   }
-  if ((await stub.put(result)) === 'exists') return json({ error: 'exists' }, 409, cors)
+  if ((await stub.put(result, pollToken)) === 'exists') return json({ error: 'exists' }, 409, cors)
   return new Response(null, { status: 204, headers: cors })
 }

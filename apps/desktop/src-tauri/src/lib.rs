@@ -30,7 +30,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use tauri::{Manager, State};
+use tauri::Manager;
 
 /// Read AppKit's final geometry in logical points. The overlay never repositions native
 /// controls itself. A synchronous Tauri command runs on the main thread.
@@ -93,20 +93,30 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
     }
 }
 
-#[tauri::command(async)]
-fn db_execute(state: State<'_, db::Db>, sql: String, params: Vec<Value>) -> Result<u64, String> {
-    let conn = state.0.lock().map_err(|_| "database lock poisoned")?;
-    db::execute(&conn, &sql, &params)
+#[tauri::command]
+async fn db_execute(app: tauri::AppHandle, sql: String, params: Vec<Value>) -> Result<u64, String> {
+    tokio::task::spawn_blocking(move || {
+        let state = app.state::<db::Db>();
+        let conn = state.0.lock().map_err(|_| "database lock poisoned")?;
+        db::execute(&conn, &sql, &params)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-#[tauri::command(async)]
-fn db_query(
-    state: State<'_, db::Db>,
+#[tauri::command]
+async fn db_query(
+    app: tauri::AppHandle,
     sql: String,
     params: Vec<Value>,
 ) -> Result<Vec<Map<String, Value>>, String> {
-    let conn = state.0.lock().map_err(|_| "database lock poisoned")?;
-    db::query(&conn, &sql, &params)
+    tokio::task::spawn_blocking(move || {
+        let state = app.state::<db::Db>();
+        let conn = state.0.lock().map_err(|_| "database lock poisoned")?;
+        db::query(&conn, &sql, &params)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The window starts hidden (tauri.conf.json) and shows once the webview drew its first frame, in

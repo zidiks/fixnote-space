@@ -1,10 +1,25 @@
 import { createSqlDriver, type SqlDriver, type SqlRow, type SqlValue } from '@fixnote/core'
 import { invoke } from '@tauri-apps/api/core'
 
-type Wire = string | number | null | { $blob: number[] }
+type Wire = string | number | null | { $blob64: string } | { $blob: number[] }
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(bin)
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
 
 const toWire = (v: SqlValue): Wire => {
-  if (v instanceof Uint8Array) return { $blob: Array.from(v) }
+  if (v instanceof Uint8Array) return { $blob64: bytesToBase64(v) }
   if (typeof v === 'bigint') {
     if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < BigInt(Number.MIN_SAFE_INTEGER)) {
       throw new RangeError('bigint parameter exceeds the safe integer range')
@@ -14,10 +29,17 @@ const toWire = (v: SqlValue): Wire => {
   return v
 }
 
-const fromWire = (v: unknown): SqlValue =>
-  v !== null && typeof v === 'object' && '$blob' in v
-    ? Uint8Array.from((v as { $blob: number[] }).$blob)
-    : (v as SqlValue)
+const fromWire = (v: unknown): SqlValue => {
+  if (v !== null && typeof v === 'object') {
+    if ('$blob64' in v && typeof (v as { $blob64: unknown }).$blob64 === 'string') {
+      return base64ToBytes((v as { $blob64: string }).$blob64)
+    }
+    if ('$blob' in v && Array.isArray((v as { $blob: unknown }).$blob)) {
+      return Uint8Array.from((v as { $blob: number[] }).$blob)
+    }
+  }
+  return v as SqlValue
+}
 
 /** SQLite in the Rust process (rusqlite, one connection) via Tauri commands. */
 export function openTauriSqlDriver(): SqlDriver {

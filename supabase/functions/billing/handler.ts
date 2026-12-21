@@ -199,9 +199,12 @@ export async function handle(
   if (!plan) return jsonError(400, 'Plan must be "month" or "year"')
   const productId = env.products[plan]
   if (!suby || !productId) return jsonError(503, 'Payments are not set up yet')
-  // Card time still runs: a subscription now would start a second paid period beside it.
+  // Card time still runs or a Suby subscription already renews: refuse a duplicate subscription.
   if (card) {
-    const { prepaidUntil } = await card.store.state(user)
+    const { subyRenews, prepaidUntil } = await card.store.state(user)
+    if (subyRenews) {
+      return jsonError(409, 'A subscription is running', { code: 'subscription_active' })
+    }
     if (prepaidUntil && Date.parse(prepaidUntil) > (card.now ?? Date.now)()) {
       return jsonError(409, 'Pro is paid by card until then', { code: 'prepaid_active' })
     }
@@ -241,10 +244,31 @@ async function manage(
   const { suby, env } = ctx
   const ids = await ctx.accounts.of(ctx.user)
   const subscriptionId = ids?.subscriptionId ?? null
-  const live = subscriptionId ? await suby.subscriptionWithChange(subscriptionId) : null
+  const degradeOverview = action === 'overview' && Boolean(ctx.card)
+  const live = subscriptionId
+    ? degradeOverview
+      ? await suby.subscriptionWithChange(subscriptionId).catch((err: unknown) => {
+          console.error(
+            'billing overview subscription lookup failed',
+            err instanceof Error ? err.message : err,
+          )
+          return null
+        })
+      : await suby.subscriptionWithChange(subscriptionId)
+    : null
   // Suby's customer for this account: kept by the webhook, else found by the account's email.
   const customerId =
-    ids?.customerId ?? live?.subscription.customerId ?? (await suby.customerByEmail(ctx.email))
+    ids?.customerId ??
+    live?.subscription.customerId ??
+    (degradeOverview
+      ? await suby.customerByEmail(ctx.email).catch((err: unknown) => {
+          console.error(
+            'billing overview customer lookup failed',
+            err instanceof Error ? err.message : err,
+          )
+          return null
+        })
+      : await suby.customerByEmail(ctx.email))
   const planOf = (productId: string | null | undefined): Plan | null =>
     productId === env.products.year ? 'year' : productId === env.products.month ? 'month' : null
 
@@ -321,7 +345,17 @@ async function overview(
   planOf: (productId: string | null | undefined) => Plan | null,
 ): Promise<BillingOverview> {
   const [payments, cards] = await Promise.all([
-    customerId ? ctx.suby.payments(customerId, HISTORY) : ([] as SubyPayment[]),
+    customerId
+      ? ctx.card
+        ? ctx.suby.payments(customerId, HISTORY).catch((err: unknown) => {
+            console.error(
+              'billing overview payments lookup failed',
+              err instanceof Error ? err.message : err,
+            )
+            return [] as SubyPayment[]
+          })
+        : ctx.suby.payments(customerId, HISTORY)
+      : ([] as SubyPayment[]),
     ctx.card ? ctx.card.store.paidOrders(ctx.user, HISTORY) : ([] as CardOrder[]),
   ])
   const s: SubySubscription | undefined = live?.subscription

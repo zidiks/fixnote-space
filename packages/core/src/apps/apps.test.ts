@@ -165,7 +165,7 @@ Closing notes.`
     const safeCalc = analyzeAppSafety(STARTER_APP_CODE)
     expect(safeCalc).toEqual({
       tier: 'safe-script',
-      autoRunShared: true,
+      autoRunShared: false,
       autoRunPublic: false,
       reasons: [],
     })

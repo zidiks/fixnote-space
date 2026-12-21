@@ -76,7 +76,7 @@ let current: RemoteBridge | null = null
 /** A scope change waits here until this device is connected. */
 let scopeToSend = false
 /** Last known local MCP access level, included in `hello`/`state` for relay tools/list filtering. */
-let currentAccess: McpAccess = 'read'
+let currentAccess: McpAccess = 'off'
 
 /**
  * The person changed which notes MCP apps may see here, or turned Remote access on: the relay

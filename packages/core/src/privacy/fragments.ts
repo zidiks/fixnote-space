@@ -47,7 +47,8 @@ export class ProtectedFragments {
     key: Uint8Array,
     markdown: string,
   ): Promise<void> {
-    if (!ID.test(identity.fragmentId) || markdown.length > MAX_BYTES)
+    const size = new TextEncoder().encode(markdown).byteLength
+    if (!ID.test(identity.fragmentId) || size === 0 || size > MAX_BYTES)
       throw new Error('Invalid protected fragment')
     await cryptoReady()
     const ciphertext = sealProtectedFragment(key, identity, markdown)

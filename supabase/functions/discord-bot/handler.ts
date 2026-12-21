@@ -51,7 +51,7 @@ export interface BotDeps {
   verify?: (publicKey: string, signature: string, message: string) => Promise<boolean>
 }
 
-const MAX_FILE = 10 * 1024 * 1024
+const MAX_FILE = 8 * 1024 * 1024
 const EPHEMERAL = 64
 const IS_VOICE_MESSAGE = 1 << 13
 
