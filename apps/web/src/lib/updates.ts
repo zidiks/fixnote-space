@@ -13,7 +13,9 @@ import { usePlatform } from './platform'
 export const AUTO_UPDATE = 'updates.auto'
 
 const FIRST_CHECK = 15_000
-const EVERY = 6 * 3600_000
+const EVERY = 2 * 3600_000
+
+let lastCheckedAt = 0
 
 type Phase =
   | { kind: 'idle' }
@@ -36,6 +38,7 @@ const TOAST_ID = 'app-update'
 export async function checkForUpdate(updater: AppUpdater, quiet: boolean) {
   const phase = useUpdates.getState().phase
   if (phase.kind === 'checking' || phase.kind === 'installing') return
+  lastCheckedAt = Date.now()
   set({ kind: 'checking' })
   try {
     const update = await updater.check()
@@ -86,7 +89,7 @@ export async function installUpdate(update: AvailableUpdate) {
   }
 }
 
-/** Desktop only: checks shortly after start and then every few hours, unless turned off. */
+/** Desktop only: checks shortly after start and every couple of hours, plus on window return. */
 export function useAutoUpdateCheck() {
   const updater = usePlatform().updater
   const { driver } = useDb()
@@ -99,14 +102,28 @@ export function useAutoUpdateCheck() {
     }).data ?? false
   useEffect(() => {
     if (!updater || !enabled || localOnly) return
-    const run = () => {
-      if (!document.hidden && !useLlm.getState().localOnly) void checkForUpdate(updater, true)
+    let startupMissed = false
+    const run = (isStartup = false) => {
+      if (useLlm.getState().localOnly) return
+      if (document.hidden) {
+        if (isStartup) startupMissed = true
+        return
+      }
+      startupMissed = false
+      void checkForUpdate(updater, true)
     }
-    const first = setTimeout(run, FIRST_CHECK)
-    const every = setInterval(run, EVERY)
+    const first = setTimeout(() => run(true), FIRST_CHECK)
+    const every = setInterval(() => run(false), EVERY)
+    const onVisibility = () => {
+      if (document.hidden || useLlm.getState().localOnly) return
+      const stale = lastCheckedAt > 0 && Date.now() - lastCheckedAt >= EVERY
+      if (startupMissed || stale) run(false)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       clearTimeout(first)
       clearInterval(every)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [updater, enabled, localOnly])
 }

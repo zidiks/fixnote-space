@@ -136,6 +136,7 @@ let firstRequestAt = 0
 let laterTimer: ReturnType<typeof setTimeout> | undefined
 let syncRunning = false
 let syncQueued = false
+let userKeysVerified = false
 
 const OWNER = 'account.owner'
 const OWNER_EMAIL = 'account.email'
@@ -197,6 +198,7 @@ const isOffline = (err: unknown) =>
 
 export async function initAccount(d: Deps) {
   deps = d
+  userKeysVerified = false
   if (!d.backend) {
     set({ phase: 'disabled' })
     return
@@ -260,6 +262,7 @@ async function checkSession() {
   shared = null
   keys = null
   session = null
+  userKeysVerified = false
   backend().requireSession?.(false)
   useCommentAlerts.getState().clear()
   set({
@@ -275,9 +278,64 @@ async function boundEmail(): Promise<string> {
   return (await kvGet(OWNER)) ? ((await kvGet(OWNER_EMAIL)) ?? '') : ''
 }
 
+/**
+ * Publishes `public_key` and `key_check` when the server row is missing. If another device
+ * published the row concurrently, verifies that it matches `k`; transient network errors rethrow.
+ */
+async function publishMissingUserKeys(k: AccountKeys): Promise<boolean> {
+  try {
+    await backend().createUserKeys({ publicKey: publicKeyB64(k), keyCheck: makeKeyCheck(k) })
+    return true
+  } catch (err) {
+    const existing = await backend()
+      .getUserKeys()
+      .catch(() => null)
+    if (existing) return verifyKeyCheck(k, existing.keyCheck)
+    throw err
+  }
+}
+
+/** Ensures a bound device's key is present on the server and matches `user_keys`. */
+async function ensureBoundUserKeys(k: AccountKeys): Promise<boolean> {
+  const row = await backend().getUserKeys()
+  if (row) {
+    if (!verifyKeyCheck(k, row.keyCheck)) return false
+    userKeysVerified = true
+    return true
+  }
+  const ok = await publishMissingUserKeys(k)
+  if (ok) userKeysVerified = true
+  return ok
+}
+
+async function lockForWrongKey() {
+  stopWatching?.()
+  stopWatching = null
+  clearTimeout(debounce)
+  debounce = undefined
+  debounceAt = 0
+  firstRequestAt = 0
+  clearTimeout(laterTimer)
+  laterTimer = undefined
+  engine = null
+  shared = null
+  keys = null
+  userKeysVerified = false
+  backend().requireSession?.(false)
+  useCommentAlerts.getState().clear()
+  await need()
+    .keyStore.clear()
+    .catch(() => undefined)
+  set({
+    phase: 'needs-phrase',
+    sync: { status: 'idle', lastSyncedAt: null, error: null, pending: 0 },
+  })
+}
+
 /** After sign-in (or on start with a stored session): decide which step the user is at. */
 async function resolveSession(s: Session) {
   session = s
+  userKeysVerified = false
   set({ email: s.email })
   const owner = await kvGet(OWNER)
   if (owner && owner !== s.userId) {
@@ -289,17 +347,40 @@ async function resolveSession(s: Session) {
     .catch(() => null)
   if (stored) {
     const k = deriveKeys(stored)
+    const boundToThisAccount = owner === s.userId
     if (!isLocalOnlyMode()) {
       try {
         const row = await backend().getUserKeys()
-        if (row && !verifyKeyCheck(k, row.keyCheck)) {
-          // The account's keys changed elsewhere; the stored secret no longer opens anything.
-          await need().keyStore.clear()
-          set({ phase: 'needs-phrase' })
+        if (row) {
+          if (!verifyKeyCheck(k, row.keyCheck)) {
+            // The account's keys changed elsewhere; the stored secret no longer opens anything.
+            await need().keyStore.clear()
+            set({ phase: 'needs-phrase' })
+            return
+          }
+          userKeysVerified = true
+        } else if (boundToThisAccount) {
+          // Device is already bound to this account and encrypting with `k`, but its server
+          // `user_keys` row is missing. Publish it now so invites and other devices work.
+          const ok = await publishMissingUserKeys(k)
+          if (!ok) {
+            await need().keyStore.clear()
+            set({ phase: 'needs-phrase' })
+            return
+          }
+          userKeysVerified = true
+        } else {
+          // Stale secret left in the key store (e.g. OS keychain after DB wipe / unbind) for a
+          // brand-new account: never reuse another account's key.
+          await need()
+            .keyStore.clear()
+            .catch(() => undefined)
+          set({ phase: 'new-account', pendingSecret: newRecoverySecret() })
           return
         }
-      } catch {
-        // Offline start: trust the stored key and sync later.
+      } catch (err) {
+        // Offline start: only trust an already-bound device's key (and verify/publish on sync).
+        if (!boundToThisAccount) throw err
       }
     }
     await becomeReady(k)
@@ -451,6 +532,7 @@ export async function finishNewAccount() {
   const k = deriveKeys(secret)
   await backend().createUserKeys({ publicKey: publicKeyB64(k), keyCheck: makeKeyCheck(k) })
   await need().keyStore.save(secret)
+  userKeysVerified = true
   await becomeReady(k)
 }
 
@@ -462,6 +544,7 @@ export async function unlockWithPhrase(phrase: string): Promise<'ok' | 'invalid'
   const row = await backend().getUserKeys()
   if (!row || !verifyKeyCheck(k, row.keyCheck)) return 'wrong'
   await need().keyStore.save(secret)
+  userKeysVerified = true
   await becomeReady(k)
   return 'ok'
 }
@@ -531,6 +614,7 @@ export async function startPairing(): Promise<'ok' | 'expired' | 'cancelled'> {
         .catch(() => undefined)
       await need().keyStore.save(secret)
       set({ pairing: null })
+      userKeysVerified = true
       await becomeReady(derived)
       return 'ok'
     }
@@ -581,6 +665,9 @@ export async function unsyncedLocalChanges(): Promise<number> {
 export async function unbindDevice() {
   await forgetLocalNotes(need().db, need().blobs)
   await clearProtectedDeviceKey()
+  await need()
+    .keyStore.clear()
+    .catch(() => undefined)
   await kvDelete(OWNER)
   await kvDelete(OWNER_EMAIL)
   location.reload()
@@ -608,6 +695,7 @@ export async function signOut() {
   shared = null
   keys = null
   session = null
+  userKeysVerified = false
   backend().requireSession?.(false)
   await need()
     .keyStore.clear()
@@ -816,6 +904,13 @@ async function runSyncOnce(e: SyncEngine) {
   // On Free this device only downloads; the server would refuse its changes anyway.
   const push = usePlan.getState().info?.plan !== 'free'
   try {
+    if (!userKeysVerified && keys && session) {
+      const ok = await ensureBoundUserKeys(keys)
+      if (!ok) {
+        await lockForWrongKey()
+        return
+      }
+    }
     // A stale room permission or a missing file must not stop the membership pull.
     await syncProtectedFragments(need().db, push).catch(() => undefined)
     const report = await e.sync({ push })

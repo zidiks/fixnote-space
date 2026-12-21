@@ -36,6 +36,7 @@ import { useShortcutLabel } from '../lib/shortcuts'
 import { formatCardDate } from '../lib/time'
 import { NotificationsButton } from './Notifications'
 import { RemoteActivityPill } from './RemoteActivityPill'
+import { UpdatePill } from './UpdatePill'
 import { WindowControls } from './WindowControls'
 
 function Tip({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -236,6 +237,7 @@ export function TitleBar({ onNewNote }: { onNewNote: () => void }) {
         <PlaceMenu />
         <div {...drag} className="flex items-center justify-end gap-1">
           <RemoteActivityPill />
+          <UpdatePill />
           <NotificationsButton />
           <Tip label={chatOpen ? t('chat.close') : t('chat.open')} hint={keys.chat}>
             <Button

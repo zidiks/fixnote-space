@@ -1,7 +1,14 @@
 import type { AvailableUpdate } from '@fixnote/core'
 import { releases, SUPPORTED_LANGUAGES } from '@fixnote/i18n'
 import { describe, expect, it, vi } from 'vitest'
-import { latestReceipt, releaseBatch, releaseNotice } from './release-notes'
+import {
+  latestReceipt,
+  RELEASE_MODAL_COOLDOWN_MS,
+  releaseAutoOfferState,
+  releaseBatch,
+  releaseNotice,
+  STARTUP_OFFER_WINDOW_MS,
+} from './release-notes'
 
 const latest = releases[0]
 if (!latest) throw new Error('Missing release announcement')
@@ -115,5 +122,76 @@ describe('multiple releases', () => {
       '99.0.0',
     )
     expect(result.history).toEqual([{ version: '99.0.1', summary: 'Summary', notes: ['Detail'] }])
+  })
+})
+
+describe('releaseAutoOfferState', () => {
+  const base = {
+    firstRun: false,
+    unread: true,
+    hasUpdate: true,
+    version: '1.2.3',
+    offeredVersion: null as string | null,
+    startedAt: 1_000_000,
+    lastModalAt: 0,
+    now: 1_000_000 + 20_000,
+  }
+
+  it('offers an available desktop update even hours after startup', () => {
+    expect(
+      releaseAutoOfferState({
+        ...base,
+        now: base.startedAt + 8 * 3600_000,
+      }),
+    ).toEqual({ kind: 'offer' })
+  })
+
+  it('limits post-install release notes to the startup window', () => {
+    expect(
+      releaseAutoOfferState({
+        ...base,
+        hasUpdate: false,
+        now: base.startedAt + STARTUP_OFFER_WINDOW_MS + 1,
+      }),
+    ).toEqual({ kind: 'skip' })
+    expect(
+      releaseAutoOfferState({
+        ...base,
+        hasUpdate: false,
+        now: base.startedAt + 15_000,
+      }),
+    ).toEqual({ kind: 'offer' })
+  })
+
+  it('throttles rapid daily updates with a 24h cooldown and offers once elapsed', () => {
+    const shownAt = base.startedAt + 20_000
+    const fourHoursLater = shownAt + 4 * 3600_000
+    expect(
+      releaseAutoOfferState({
+        ...base,
+        version: '1.2.6',
+        offeredVersion: '1.2.3',
+        lastModalAt: shownAt,
+        now: fourHoursLater,
+      }),
+    ).toEqual({ kind: 'wait-cooldown', ms: RELEASE_MODAL_COOLDOWN_MS - 4 * 3600_000 })
+
+    expect(
+      releaseAutoOfferState({
+        ...base,
+        version: '1.2.6',
+        offeredVersion: '1.2.3',
+        lastModalAt: shownAt,
+        now: shownAt + RELEASE_MODAL_COOLDOWN_MS,
+      }),
+    ).toEqual({ kind: 'offer' })
+  })
+
+  it('skips on first run, when already read, or when the same version was already offered', () => {
+    expect(releaseAutoOfferState({ ...base, firstRun: true })).toEqual({ kind: 'skip' })
+    expect(releaseAutoOfferState({ ...base, unread: false })).toEqual({ kind: 'skip' })
+    expect(releaseAutoOfferState({ ...base, offeredVersion: base.version })).toEqual({
+      kind: 'skip',
+    })
   })
 })

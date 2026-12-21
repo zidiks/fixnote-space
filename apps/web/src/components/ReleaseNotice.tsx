@@ -9,10 +9,18 @@ import { useDb } from '../lib/db'
 import { kvStore } from '../lib/kv'
 import { useBackLayer } from '../lib/nav-history'
 import { usePlatform } from '../lib/platform'
-import { latestReceipt, releaseBatch, releaseNotice } from '../lib/release-notes'
+import {
+  latestReceipt,
+  releaseAutoOfferState,
+  releaseBatch,
+  releaseNotice,
+  STARTUP_OFFER_WINDOW_MS,
+} from '../lib/release-notes'
 import { installUpdate, useUpdates } from '../lib/updates'
 
 const readKey = (version: string) => `updates.read.${version}`
+const LAST_MODAL_KEY = 'updates.lastModalAt'
+const LAST_MODAL_QUERY = ['updates', 'lastModalAt'] as const
 
 export function useReleaseNotice() {
   const { t } = useTranslation()
@@ -44,6 +52,14 @@ export function useReleaseNotice() {
       return latestReceipt(rows.map((row) => row.key.slice(readKey('').length)))
     },
   }).data
+  const lastModalAt = useQuery({
+    queryKey: LAST_MODAL_QUERY,
+    queryFn: async () => {
+      const raw = await kvStore(driver).get(LAST_MODAL_KEY)
+      const parsed = raw ? Number(raw) : 0
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+    },
+  }).data
   const notice = useMemo(
     () => (latest && receipt !== undefined ? releaseBatch(latest, lang, receipt) : null),
     [latest, lang, receipt],
@@ -58,18 +74,26 @@ export function useReleaseNotice() {
       .set(readKey(id), '1')
       .catch((err) => console.warn('release read state', err))
   }
+  const recordModalShown = useCallback(() => {
+    const now = Date.now()
+    qc.setQueryData(LAST_MODAL_QUERY, now)
+    void kvStore(driver)
+      .set(LAST_MODAL_KEY, String(now))
+      .catch((err) => console.warn('release modal timestamp', err))
+  }, [driver, qc])
 
   // Snapshot the announcement so a new background check cannot swap a dialog under the user.
   const [shown, setShown] = useState<ReturnType<typeof releaseBatch> | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [firstRun] = useState(() => useUi.getState().layout === null)
-  const offered = useRef(false)
+  const offeredVersion = useRef<string | null>(null)
   const open = useCallback(() => {
     if (!notice) return
-    offered.current = true
+    offeredVersion.current = notice.version
+    recordModalShown()
     setExpanded(false)
     setShown(notice)
-  }, [notice])
+  }, [notice, recordModalShown])
   const close = () => {
     if (shown) markRead(shown.version)
     setShown(null)
@@ -77,12 +101,34 @@ export function useReleaseNotice() {
   useBackLayer(Boolean(shown), close)
 
   // On first launch the layout picker has priority. The bell remains available immediately.
-  // Limit automatic offers to startup, including the first desktop update check, never the 6h poll.
+  // Post-install notes only auto-open during startup; available desktop updates can also open
+  // after background checks, throttled to once per 24h so rapid patch releases batch cleanly.
   const [started] = useState(Date.now)
+  const [checkedAt, setCheckedAt] = useState(0)
   useEffect(() => {
-    if (firstRun || !notice || !unread || offered.current || Date.now() - started > 60_000) return
+    if (!notice || lastModalAt === undefined) return
+    const hasUpdate = Boolean(notice.update)
+    const decision = releaseAutoOfferState({
+      firstRun,
+      unread,
+      hasUpdate,
+      version: notice.version,
+      offeredVersion: offeredVersion.current,
+      startedAt: started,
+      lastModalAt,
+      now: Math.max(Date.now(), checkedAt),
+    })
+    if (decision.kind === 'skip') return
+    if (decision.kind === 'wait-cooldown') {
+      const wait = setTimeout(() => setCheckedAt(Date.now()), decision.ms)
+      return () => clearTimeout(wait)
+    }
     const timer = setInterval(() => {
-      if (offered.current || Date.now() - started > 60_000) {
+      if (offeredVersion.current === notice.version) {
+        clearInterval(timer)
+        return
+      }
+      if (!hasUpdate && Date.now() - started > STARTUP_OFFER_WINDOW_MS) {
         clearInterval(timer)
         return
       }
@@ -95,12 +141,12 @@ export function useReleaseNotice() {
         )
       )
         return
-      clearInterval(timer)
       if (document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return
+      clearInterval(timer)
       open()
     }, 850)
     return () => clearInterval(timer)
-  }, [firstRun, notice, unread, started, open])
+  }, [firstRun, notice, unread, started, lastModalAt, checkedAt, open])
 
   return {
     notice,
