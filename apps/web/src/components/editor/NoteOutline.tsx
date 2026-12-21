@@ -18,12 +18,18 @@ const MIN_CONTAINER_WIDTH = 860
 const CLOSE_DELAY_MS = 180
 /** Debounce for re-extracting headings while typing. */
 const EXTRACT_DEBOUNCE_MS = 150
-/** Scroll-spy threshold below the top of the scroll container (px). */
+/** Fallback scroll-spy threshold below the top of the scroll container when no heading is on screen. */
 const SPY_ANCHOR_PX = 96
 /** Top breathing room when scrolling smoothly to a clicked heading (px). */
 const SCROLL_OFFSET_PX = 24
+/** Small inset so a heading barely touching the viewport edge doesn't flicker on/off. */
+const VIEWPORT_EDGE_PX = 6
+/** Safety timeout for unlocking scroll-spy after a programmatic smooth jump. */
+const JUMP_LOCK_FALLBACK_MS = 450
 /** Max dashes shown on the right rail so very long notes stay readable without collapsing or clipping. */
 const MAX_RAIL_DASHES = 32
+
+export type VisibleRange = readonly [start: number, end: number]
 
 export interface RailDash {
   key: number
@@ -32,19 +38,64 @@ export interface RailDash {
 }
 
 /**
+ * Computes the inclusive `[start, end]` range of headings currently visible in the viewport.
+ * If no heading element itself intersects the viewport (inside a long section), falls back to
+ * the single active section heading above the viewport top.
+ */
+export function computeVisibleHeadingRange(
+  rects: readonly { top: number; bottom: number }[],
+  viewTop: number,
+  viewBottom: number,
+): VisibleRange {
+  const count = rects.length
+  if (count === 0) return [0, 0]
+
+  const topEdge = viewTop + VIEWPORT_EDGE_PX
+  const bottomEdge = viewBottom - VIEWPORT_EDGE_PX
+  let firstVisible = -1
+  let lastVisible = -1
+
+  for (let i = 0; i < count; i++) {
+    const r = rects[i]
+    if (!r) continue
+    if (r.bottom > topEdge && r.top < bottomEdge) {
+      if (firstVisible === -1) firstVisible = i
+      lastVisible = i
+    }
+  }
+
+  if (firstVisible !== -1) return [firstVisible, lastVisible]
+
+  // No heading element is on screen: keep the current section heading above the fold highlighted.
+  const anchor = viewTop + SPY_ANCHOR_PX
+  let current = 0
+  for (let i = 0; i < count; i++) {
+    const r = rects[i]
+    if (!r) continue
+    if (r.top <= anchor) {
+      current = i
+    } else {
+      break
+    }
+  }
+  return [current, current]
+}
+
+/**
  * Projects headings onto the right-hand rail dashes. Up to `maxDashes` headings are rendered 1:1;
- * beyond that, the rail evenly downsamples to `maxDashes` minimap ticks while preserving the active
- * heading's relative position and indentation level.
+ * beyond that, the rail evenly downsamples to `maxDashes` minimap ticks and highlights every tick
+ * overlapping the visible heading range.
  */
 export function buildRailDashes(
   headings: readonly OutlineHeading[],
-  activeIndex: number,
+  activeRange: VisibleRange,
   minLevel: number,
   maxDashes = MAX_RAIL_DASHES,
 ): RailDash[] {
   const count = headings.length
   if (count === 0) return []
-  const clampedActive = Math.min(count - 1, Math.max(0, activeIndex))
+  const start = Math.min(count - 1, Math.max(0, activeRange[0]))
+  const end = Math.min(count - 1, Math.max(start, activeRange[1]))
   const toRel = (level: number): 0 | 1 | 2 =>
     Math.min(2, Math.max(0, level - minLevel)) as 0 | 1 | 2
 
@@ -52,21 +103,21 @@ export function buildRailDashes(
     return headings.map((h, i) => ({
       key: h.pos,
       rel: toRel(h.level),
-      active: i === clampedActive,
+      active: i >= start && i <= end,
     }))
   }
 
   const slots = Math.max(2, maxDashes)
-  const activeSlot = Math.round((clampedActive / (count - 1)) * (slots - 1))
   const out: RailDash[] = []
   for (let s = 0; s < slots; s++) {
-    const isActive = s === activeSlot
-    const idx = isActive ? clampedActive : Math.round((s / (slots - 1)) * (count - 1))
-    const h = headings[idx]
+    const slotStart = Math.floor((s * count) / slots)
+    const slotEnd = Math.max(slotStart, Math.floor(((s + 1) * count) / slots) - 1)
+    const repIdx = Math.round((s / (slots - 1)) * (count - 1))
+    const h = headings[repIdx]
     out.push({
       key: s,
       rel: toRel(h ? h.level : minLevel),
-      active: isActive,
+      active: slotEnd >= start && slotStart <= end,
     })
   }
   return out
@@ -109,12 +160,8 @@ function headingDomElement(editor: Editor, pos: number): HTMLElement | null {
   }
 }
 
-const DASH_WIDTH = [
-  { idle: 'w-4', active: 'w-5' },
-  { idle: 'w-3', active: 'w-4' },
-  { idle: 'w-2', active: 'w-3' },
-] as const
-
+// Constant widths per heading level: active state changes only color/opacity, never width or height.
+const DASH_WIDTH = ['w-4', 'w-3', 'w-2'] as const
 const ITEM_INDENT = ['pl-2.5', 'pl-5', 'pl-7.5'] as const
 
 function OutlinePopoverItem({
@@ -129,14 +176,7 @@ function OutlinePopoverItem({
   onSelect: (pos: number) => void
 }) {
   const textRef = useRef<HTMLSpanElement>(null)
-  const itemRef = useRef<HTMLButtonElement>(null)
   const [clamped, setClamped] = useState(false)
-
-  useEffect(() => {
-    if (active) {
-      itemRef.current?.scrollIntoView({ block: 'nearest' })
-    }
-  }, [active])
 
   const checkClamped = () => {
     const el = textRef.current
@@ -146,26 +186,18 @@ function OutlinePopoverItem({
 
   const button = (
     <button
-      ref={itemRef}
       type="button"
+      data-outline-active={active ? 'true' : undefined}
       onClick={() => onSelect(heading.pos)}
       onMouseEnter={checkClamped}
       onFocus={checkClamped}
       aria-current={active ? 'location' : undefined}
       className={cn(
-        'group/item relative flex w-full items-start rounded-md py-1.5 pr-2.5 text-left transition-colors',
+        'flex w-full items-start rounded-md py-1.5 pr-2.5 text-left transition-colors',
         ITEM_INDENT[relLevel],
-        active
-          ? 'bg-accent/70 font-medium text-foreground'
-          : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+        active ? 'text-foreground' : 'text-muted-foreground/55 hover:text-foreground',
       )}
     >
-      {active ? (
-        <span
-          aria-hidden="true"
-          className="absolute top-1.5 bottom-1.5 left-1 w-[2px] rounded-full bg-brand"
-        />
-      ) : null}
       <span ref={textRef} className="line-clamp-2 break-words text-[12.5px] leading-[1.35]">
         {heading.text}
       </span>
@@ -189,9 +221,9 @@ function OutlinePopoverItem({
 }
 
 /**
- * Minimal ChatGPT/Notion-style heading dashes pinned to the right edge of NoteView.
- * Hovering or focusing the rail reveals a floating table of contents with scroll-spy,
- * 2-line clamping for long headings, and a tooltip when a title exceeds 2 lines.
+ * Minimal heading dashes pinned to the right edge of NoteView.
+ * Highlights every heading currently inside the viewport purely via color/opacity (constant dash
+ * widths, no accent bar or background fill in the hover popover).
  */
 export function NoteOutline({
   editor,
@@ -208,11 +240,14 @@ export function NoteOutline({
   const [headings, setHeadings] = useState<OutlineHeading[]>(() =>
     editor.isDestroyed ? [] : extractOutlineHeadings(editor.state.doc),
   )
-  const [activeIndex, setActiveIndex] = useState(0)
+  const [activeRange, setActiveRange] = useState<VisibleRange>([0, 0])
   const [open, setOpen] = useState(false)
   const [wideEnough, setWideEnough] = useState(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const jumpLock = useRef(false)
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const navRef = useRef<HTMLElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
 
   // Track NoteView container width so the rail hides cleanly in narrow panes (Notes 2-col, Chat open, mobile).
   useEffect(() => {
@@ -253,35 +288,20 @@ export function NoteOutline({
 
   const computeActive = useCallback(() => {
     if (!scrollContainer || headings.length === 0 || editor.isDestroyed) return
-    const rect = scrollContainer.getBoundingClientRect()
-    const anchor = rect.top + SPY_ANCHOR_PX
-
-    // Near the very bottom of the note: highlight the last heading if it is on screen.
-    const atBottom =
-      scrollContainer.scrollHeight > scrollContainer.clientHeight + 8 &&
-      scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 12
-    if (atBottom) {
-      const last = headings[headings.length - 1]
-      const lastEl = last ? headingDomElement(editor, last.pos) : null
-      if (lastEl && lastEl.getBoundingClientRect().top <= rect.bottom) {
-        setActiveIndex(headings.length - 1)
-        return
-      }
-    }
-
-    let current = 0
+    const view = scrollContainer.getBoundingClientRect()
+    const rects: { top: number; bottom: number }[] = []
     for (let i = 0; i < headings.length; i++) {
       const h = headings[i]
-      if (!h) continue
-      const el = headingDomElement(editor, h.pos)
-      if (!el) continue
-      if (el.getBoundingClientRect().top <= anchor) {
-        current = i
+      const el = h ? headingDomElement(editor, h.pos) : null
+      if (el) {
+        const r = el.getBoundingClientRect()
+        rects.push({ top: r.top, bottom: r.bottom })
       } else {
-        break
+        rects.push({ top: Number.POSITIVE_INFINITY, bottom: Number.POSITIVE_INFINITY })
       }
     }
-    setActiveIndex(current)
+    const next = computeVisibleHeadingRange(rects, view.top, view.bottom)
+    setActiveRange((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next))
   }, [scrollContainer, headings, editor])
 
   // rAF-throttled scroll-spy on the NoteView scroll container.
@@ -289,21 +309,64 @@ export function NoteOutline({
     if (!scrollContainer || headings.length < 2 || !wideEnough) return
     let frame = 0
     const onScroll = () => {
+      if (jumpLock.current) return
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
-        computeActive()
+        if (!jumpLock.current) computeActive()
       })
+    }
+    const onScrollEnd = () => {
+      if (!jumpLock.current) return
+      jumpLock.current = false
+      clearTimeout(jumpTimer.current)
+      computeActive()
+    }
+    const cancelJumpLock = () => {
+      if (!jumpLock.current) return
+      jumpLock.current = false
+      clearTimeout(jumpTimer.current)
     }
     computeActive()
     scrollContainer.addEventListener('scroll', onScroll, { passive: true })
+    scrollContainer.addEventListener('scrollend', onScrollEnd, { passive: true })
+    scrollContainer.addEventListener('wheel', cancelJumpLock, { passive: true })
+    scrollContainer.addEventListener('touchstart', cancelJumpLock, { passive: true })
+    const ro = new ResizeObserver(() => {
+      if (!jumpLock.current) computeActive()
+    })
+    ro.observe(scrollContainer)
     return () => {
       scrollContainer.removeEventListener('scroll', onScroll)
+      scrollContainer.removeEventListener('scrollend', onScrollEnd)
+      scrollContainer.removeEventListener('wheel', cancelJumpLock)
+      scrollContainer.removeEventListener('touchstart', cancelJumpLock)
+      ro.disconnect()
       if (frame) cancelAnimationFrame(frame)
     }
   }, [scrollContainer, headings.length, wideEnough, computeActive])
 
-  useEffect(() => () => clearTimeout(closeTimer.current), [])
+  // Scroll only the popover list itself once when opened, never ancestor containers.
+  useEffect(() => {
+    if (!open) return
+    const list = listRef.current
+    if (!list) return
+    const first = list.querySelector<HTMLElement>('[data-outline-active="true"]')
+    if (!first) return
+    const top = first.offsetTop
+    const bottom = top + first.offsetHeight
+    if (top < list.scrollTop || bottom > list.scrollTop + list.clientHeight) {
+      list.scrollTop = Math.max(0, top - list.clientHeight / 3)
+    }
+  }, [open])
+
+  useEffect(
+    () => () => {
+      clearTimeout(closeTimer.current)
+      clearTimeout(jumpTimer.current)
+    },
+    [],
+  )
 
   const openPanel = () => {
     clearTimeout(closeTimer.current)
@@ -322,6 +385,19 @@ export function NoteOutline({
       if (!el) return
       const reduced =
         typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      const idx = headings.findIndex((h) => h.pos === pos)
+      if (idx >= 0) {
+        setActiveRange((prev) => (prev[0] === idx && prev[1] === idx ? prev : [idx, idx]))
+      }
+      clearTimeout(jumpTimer.current)
+      if (scrollContainer && !reduced) {
+        // Hold scroll-spy steady while smooth scroll glides to the clicked heading.
+        jumpLock.current = true
+        jumpTimer.current = setTimeout(() => {
+          jumpLock.current = false
+          computeActive()
+        }, JUMP_LOCK_FALLBACK_MS)
+      }
       if (scrollContainer) {
         const containerRect = scrollContainer.getBoundingClientRect()
         const elRect = el.getBoundingClientRect()
@@ -330,18 +406,17 @@ export function NoteOutline({
           scrollContainer.scrollTop + (elRect.top - containerRect.top) - SCROLL_OFFSET_PX,
         )
         scrollContainer.scrollTo({ top, behavior: reduced ? 'auto' : 'smooth' })
+        if (reduced) computeActive()
       } else {
         el.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
       }
-      const idx = headings.findIndex((h) => h.pos === pos)
-      if (idx >= 0) setActiveIndex(idx)
     },
-    [editor, scrollContainer, headings],
+    [editor, scrollContainer, headings, computeActive],
   )
 
   const railDashes = useMemo(
-    () => buildRailDashes(headings, activeIndex, minLevel),
-    [headings, activeIndex, minLevel],
+    () => buildRailDashes(headings, activeRange, minLevel),
+    [headings, activeRange, minLevel],
   )
 
   if (!portal || !wideEnough || headings.length < 2) return null
@@ -372,16 +447,20 @@ export function NoteOutline({
       {/* Floating table of contents popover to the left of the dashes (pr-2.5 acts as hover bridge). */}
       {open ? (
         <div className="absolute top-1/2 right-full -translate-y-1/2 pr-2.5">
-          <div className="max-h-[min(60vh,420px)] w-64 max-w-[min(272px,42vw)] overflow-y-auto rounded-xl border bg-popover/95 p-1.5 text-popover-foreground shadow-float backdrop-blur-sm animate-in fade-in-0 slide-in-from-right-1 duration-150">
+          <div
+            ref={listRef}
+            className="max-h-[min(60vh,420px)] w-64 max-w-[min(272px,42vw)] overflow-y-auto rounded-xl border bg-popover/95 p-1.5 text-popover-foreground shadow-float backdrop-blur-sm animate-in fade-in-0 slide-in-from-right-1 duration-150"
+          >
             <div className="flex flex-col gap-0.5">
               {headings.map((h, i) => {
                 const rel = Math.min(2, Math.max(0, h.level - minLevel)) as 0 | 1 | 2
+                const isActive = i >= activeRange[0] && i <= activeRange[1]
                 return (
                   <OutlinePopoverItem
                     key={h.pos}
                     heading={h}
                     relLevel={rel}
-                    active={i === activeIndex}
+                    active={isActive}
                     onSelect={jumpTo}
                   />
                 )
@@ -402,24 +481,19 @@ export function NoteOutline({
           compactGap,
         )}
       >
-        {railDashes.map((dash) => {
-          const widths = DASH_WIDTH[dash.rel]
-          return (
-            <span
-              key={dash.key}
-              aria-hidden="true"
-              className={cn(
-                'block shrink-0 rounded-full transition-all duration-150',
-                dash.active
-                  ? cn('h-[2.5px] bg-foreground', widths.active)
-                  : cn(
-                      'h-[2px] bg-muted-foreground/30 group-hover/rail:bg-muted-foreground/50',
-                      widths.idle,
-                    ),
-              )}
-            />
-          )
-        })}
+        {railDashes.map((dash) => (
+          <span
+            key={dash.key}
+            aria-hidden="true"
+            className={cn(
+              'block h-[2px] shrink-0 rounded-full transition-colors duration-150',
+              DASH_WIDTH[dash.rel],
+              dash.active
+                ? 'bg-foreground'
+                : 'bg-muted-foreground/25 group-hover/rail:bg-muted-foreground/45',
+            )}
+          />
+        ))}
       </button>
     </nav>
   )

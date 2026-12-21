@@ -102,6 +102,11 @@ const es: LocaleResource = {
     historyRestore: 'Restaurar',
     historyRestored: 'Versión restaurada',
     historyNoDiff: 'Coincide con la versión actual',
+    historyDiffThisEdit: 'Cambios de esta revisión',
+    historyDiffVsCurrent: 'Comparar con la actual',
+    historyFirstVersion: 'Primera versión guardada',
+    historyShowUnchanged: 'Mostrar {{count}} líneas sin cambios',
+    historyImagePlaceholder: 'Imagen',
   },
   daily: {
     carry: 'Tareas sin terminar del {{date}}: {{count}}.',

@@ -75,8 +75,11 @@ import { registerOpenNote } from '../../lib/assistant/open-notes'
 import { attachmentKind, isTextIndexable } from '../../lib/attachment-kind'
 import {
   acquireAttachmentUrl,
+  copyAttachmentImageToClipboard,
+  dataUrlImagesFromHtml,
   FileTooLargeError,
   ImageTooLargeError,
+  readClipboardImages,
   releaseAttachmentUrl,
   saveAttachment,
   storeFileCard,
@@ -194,6 +197,40 @@ function selectedText(editor: Editor) {
   return redactProtectedReferences(editor.state.doc.textBetween(from, to, '\n'))
 }
 
+/** Returns the selected image node if the selection covers a single image and no text. */
+function singleSelectedImage(state: Editor['state']): { id: string; alt: string } | null {
+  const sel = state.selection
+  if (sel.empty) return null
+  if ('node' in sel && sel.node instanceof Object) {
+    const node = sel.node as PmNode
+    if (node.type.name === 'image') {
+      const id = attachmentIdFromUrl(String(node.attrs.src ?? ''))
+      return id ? { id, alt: String(node.attrs.alt ?? '') } : null
+    }
+    return null
+  }
+  let found: { id: string; alt: string } | null = null
+  let valid = true
+  state.doc.nodesBetween(sel.from, sel.to, (node) => {
+    if (!valid) return false
+    if (node.type.name === 'image') {
+      const id = attachmentIdFromUrl(String(node.attrs.src ?? ''))
+      if (!id || found) {
+        valid = false
+        return false
+      }
+      found = { id, alt: String(node.attrs.alt ?? '') }
+      return false
+    }
+    if (node.isText && node.text?.trim()) {
+      valid = false
+      return false
+    }
+    return true
+  })
+  return valid ? found : null
+}
+
 function redactClipboard(fragment: Fragment): Fragment {
   const children: PmNode[] = []
   fragment.forEach((node) => {
@@ -212,6 +249,8 @@ function EditorMenu({
   onComment,
   onInsertImage,
   onInsertFile,
+  onCopyImage,
+  onPasteFiles,
   onRepeat,
   onPreview,
   onDownload,
@@ -229,6 +268,8 @@ function EditorMenu({
   onComment: () => void
   onInsertImage: () => void
   onInsertFile: () => void
+  onCopyImage: (img: { id: string; alt: string }) => Promise<boolean>
+  onPasteFiles: (files: File[]) => void
   onProtect: () => void
   /** Set when the menu was opened on a protected fragment. */
   onUnprotect?: () => void
@@ -264,12 +305,22 @@ function EditorMenu({
   const chain = () => editor.chain().focus()
 
   const copy = async (cut: boolean) => {
-    await navigator.clipboard.writeText(selectedText(editor))
+    const img = singleSelectedImage(editor.state)
+    if (img) {
+      await onCopyImage(img)
+    } else {
+      await navigator.clipboard.writeText(selectedText(editor))
+    }
     if (cut) chain().deleteSelection().run()
     else editor.commands.focus()
   }
   const paste = async () => {
     try {
+      const imgs = await readClipboardImages()
+      if (imgs.length) {
+        onPasteFiles(imgs)
+        return
+      }
       const text = await navigator.clipboard.readText()
       chain().insertContent(text, { contentType: 'markdown' }).run()
     } catch {
@@ -875,14 +926,46 @@ export function NoteEditor({
         links.current.open(href)
         return true
       },
+      handleDOMEvents: {
+        copy: (view) => {
+          const img = singleSelectedImage(view.state)
+          if (img) void copyAttachmentImageToClipboard(images.current, img.id, img.alt)
+          return false
+        },
+        cut: (view) => {
+          const img = singleSelectedImage(view.state)
+          if (img) void copyAttachmentImageToClipboard(images.current, img.id, img.alt)
+          return false
+        },
+      },
       // A long unformatted paste (a dump from a chat or a dictation): offer to tidy it up.
       handlePaste: (_view, event) => {
+        if (readOnlyRef.current) return true
+        const html = event.clipboardData?.getData('text/html') ?? ''
+        // An image copied from Fixnote carries data-attachment-src: let ProseMirror parse it
+        // directly so the existing attachment:<id> (and any surrounding text) stays lossless.
+        if (html.includes('data-attachment-src="attachment:')) return false
         const files = clipboardFiles(event.clipboardData)
         if (files.length) {
           void insertFiles(files)
           return true
         }
         const text = event.clipboardData?.getData('text/plain') ?? ''
+        if (!text.trim() && html) {
+          const dataImages = dataUrlImagesFromHtml(html)
+          if (dataImages.length) {
+            void insertFiles(dataImages)
+            return true
+          }
+        }
+        // WebView2 / WKWebView occasionally fire a paste event with an empty DataTransfer for OS
+        // bitmap screenshots; fall back to the Async Clipboard API to pull the image.
+        if (!text && !html) {
+          void readClipboardImages().then((imgs) => {
+            if (imgs.length) void insertFiles(imgs)
+          })
+          return true
+        }
         // A lone URL: inserted as a bookmark or a link, with a menu to pick another form.
         const url = pastedUrl(text)
         const e = editorRef.current
@@ -891,7 +974,7 @@ export function NoteEditor({
           return true
         }
         // A Markdown table copied as plain text (from a chat, a README) becomes a table.
-        if (e && !event.clipboardData?.getData('text/html') && MD_TABLE.test(text)) {
+        if (e && !html && MD_TABLE.test(text)) {
           e.chain().focus().insertContent(text, { contentType: 'markdown' }).run()
           return true
         }
@@ -1587,6 +1670,8 @@ export function NoteEditor({
             onComment={() => setTimeout(comments.startDraft, 0)}
             onInsertImage={() => fileInput.current?.click()}
             onInsertFile={() => anyFileInput.current?.click()}
+            onCopyImage={(img) => copyAttachmentImageToClipboard(images.current, img.id, img.alt)}
+            onPasteFiles={(files) => void insertFiles(files)}
             onProtect={() => {
               const { from, to } = editor.state.selection
               setManualPrivacy({ from, to })

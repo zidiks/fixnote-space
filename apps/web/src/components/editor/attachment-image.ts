@@ -24,6 +24,9 @@ export const AttachmentImage = Image.extend<ImageOptions & AttachmentImageOption
   draggable: true,
   // attachment: is not a URL the browser can load: in HTML (clipboard, drag) it travels as
   // data-attachment-src, so nothing tries to fetch it.
+  parseHTML() {
+    return [{ tag: 'img[data-attachment-src]' }, ...(this.parent?.() ?? [])]
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -66,7 +69,7 @@ export const AttachmentImage = Image.extend<ImageOptions & AttachmentImageOption
         if (onOpen) {
           img.style.cursor = 'zoom-in'
           img.addEventListener('click', (e) => {
-            if (e.altKey || e.button !== 0) return
+            if (e.altKey || e.shiftKey || e.metaKey || e.ctrlKey || e.button !== 0) return
             e.preventDefault()
             onOpen({ id, name: img.alt || 'image.png' })
           })

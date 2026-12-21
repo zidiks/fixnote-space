@@ -40,4 +40,30 @@ describe('attachment markdown parsing and insertion', () => {
     expect(types).toContain('image')
     e.destroy()
   })
+
+  it('round-trips clipboard HTML for attachment images via data-attachment-src', () => {
+    const e = makeEditor('# Note\n\n![pic](attachment:img-789)\n\nTail')
+    const imageType = e.schema.nodes.image
+    expect(imageType).toBeDefined()
+    const parseRules = imageType?.spec.parseDOM ?? []
+    const attachmentRule = parseRules.find((r) => r.tag === 'img[data-attachment-src]')
+    expect(attachmentRule).toBeDefined()
+
+    const mockEl = {
+      getAttribute: (name: string) =>
+        name === 'data-attachment-src' ? 'attachment:img-789' : name === 'alt' ? 'pic' : null,
+    } as unknown as HTMLElement
+    const attrs =
+      typeof attachmentRule?.getAttrs === 'function' ? attachmentRule.getAttrs(mockEl) : null
+    expect(attrs).toMatchObject({ src: 'attachment:img-789', alt: 'pic' })
+
+    const imgNode = e.state.doc.content.content.find((n) => n.type.name === 'image')
+    expect(imgNode).toBeDefined()
+    const rendered = imgNode && imageType?.spec.toDOM?.(imgNode)
+    expect(rendered).toEqual([
+      'img',
+      expect.objectContaining({ 'data-attachment-src': 'attachment:img-789', alt: 'pic' }),
+    ])
+    e.destroy()
+  })
 })

@@ -34,7 +34,12 @@ import {
   sniffAttachmentKind,
 } from '../../lib/attachment-kind'
 import { extractPlainText, loadPdfJs } from '../../lib/attachment-text'
-import { fileSize, saveAttachment } from '../../lib/attachments'
+import {
+  attachmentImageClipboardHtml,
+  copyImageBlobToClipboard,
+  fileSize,
+  saveAttachment,
+} from '../../lib/attachments'
 import { useDb } from '../../lib/db'
 import { readImageText } from '../../lib/ocr'
 
@@ -954,6 +959,28 @@ export function AttachmentViewerDialog({
   const badge = attachmentBadge(target.name, blob?.type)
   const sizeLabel = target.size || (blob ? fileSize(blob.size) : '')
   const canExtractText = isTextIndexable(kind)
+  const canCopyImage = kind === 'image' && Boolean(blob)
+
+  const copyImage = useCallback(async () => {
+    if (!blob || kind !== 'image') return
+    const ok = await copyImageBlobToClipboard(
+      blob,
+      attachmentImageClipboardHtml(target.id, target.name),
+    )
+    if (ok) toast(t('ocr.copied'))
+  }, [blob, kind, target.id, target.name, t])
+
+  useEffect(() => {
+    if (!canCopyImage || showText) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.code !== 'KeyC') return
+      if (window.getSelection()?.toString()) return
+      e.preventDefault()
+      void copyImage()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [canCopyImage, showText, copyImage])
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -975,6 +1002,17 @@ export function AttachmentViewerDialog({
             </DialogDescription>
           </div>
           <div className="flex items-center gap-1.5">
+            {canCopyImage ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1.5 text-xs"
+                onClick={() => void copyImage()}
+              >
+                <Copy className="size-3.5" />
+                <span className="hidden sm:inline">{t('menu.copy')}</span>
+              </Button>
+            ) : null}
             {canExtractText && blob ? (
               <Button
                 variant={showText ? 'secondary' : 'ghost'}

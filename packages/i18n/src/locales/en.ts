@@ -100,6 +100,11 @@ const en = {
     historyRestore: 'Restore',
     historyRestored: 'Version restored',
     historyNoDiff: 'Matches the current version',
+    historyDiffThisEdit: 'Changes in this revision',
+    historyDiffVsCurrent: 'Compare with current',
+    historyFirstVersion: 'First saved version',
+    historyShowUnchanged: 'Show {{count}} unchanged lines',
+    historyImagePlaceholder: 'Image',
   },
   daily: {
     carry: 'Unfinished tasks from {{date}}: {{count}}.',

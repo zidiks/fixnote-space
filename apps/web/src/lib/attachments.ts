@@ -222,3 +222,157 @@ export async function saveAttachment(attachments: Attachments, id: string, name:
     })
   }
 }
+
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+}
+
+/** Builds Fixnote clipboard HTML for an attached image so pasting back reuses `attachment:<id>`. */
+export function attachmentImageClipboardHtml(id: string, alt = ''): string {
+  const src = escapeAttr(attachmentUrl(id))
+  const safeAlt = escapeAttr(alt)
+  return `<img data-attachment-src="${src}" alt="${safeAlt}">`
+}
+
+/** Converts any browser-decodable image Blob to PNG (required by OS ClipboardItem). */
+async function blobToPng(blob: Blob): Promise<Blob> {
+  if (blob.type === 'image/png') return blob
+  const canvas = document.createElement('canvas')
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(blob)
+    try {
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('No 2d context')
+      ctx.drawImage(bitmap, 0, 0)
+    } finally {
+      bitmap.close()
+    }
+  } else {
+    const url = URL.createObjectURL(blob)
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image()
+        el.onload = () => resolve(el)
+        el.onerror = () => reject(new Error('Image decode failed'))
+        el.src = url
+      })
+      canvas.width = img.naturalWidth || img.width
+      canvas.height = img.naturalHeight || img.height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('No 2d context')
+      ctx.drawImage(img, 0, 0)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+  const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  if (!png) throw new Error('PNG encoding failed')
+  return png
+}
+
+/**
+ * Copies an image blob to the OS clipboard as PNG (for external apps) and optionally Fixnote HTML
+ * (for lossless in-app paste). Uses a Promise inside ClipboardItem when supported so WebKit/WKWebView
+ * preserves user-gesture activation across async decoding.
+ */
+export async function copyImageBlobToClipboard(blob: Blob, html?: string): Promise<boolean> {
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false
+  const pngTask = blobToPng(blob)
+  if (html) {
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'image/png': pngTask,
+          'text/html': new Blob([html], { type: 'text/html' }),
+        }),
+      ])
+      return true
+    } catch {
+      // Some platforms reject combining image/png + text/html in one ClipboardItem; fall back to PNG only.
+    }
+  }
+  try {
+    const png = await pngTask
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Copies an attached image (`attachment:<id>`) to the OS clipboard. */
+export async function copyAttachmentImageToClipboard(
+  attachments: Attachments,
+  id: string,
+  alt = '',
+): Promise<boolean> {
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false
+  const pngTask = (async () => {
+    const blob = await attachments.load(id, attachmentSource())
+    if (!blob) throw new Error('Attachment missing')
+    return blobToPng(blob)
+  })()
+  const html = attachmentImageClipboardHtml(id, alt)
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'image/png': pngTask,
+        'text/html': new Blob([html], { type: 'text/html' }),
+      }),
+    ])
+    return true
+  } catch {
+    try {
+      const png = await pngTask
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+/** Reads any image files currently on the OS clipboard via the Async Clipboard API. */
+export async function readClipboardImages(): Promise<File[]> {
+  if (!navigator.clipboard?.read) return []
+  try {
+    const items = await navigator.clipboard.read()
+    const out: File[] = []
+    for (const item of items) {
+      const type = item.types.find((t) => t.startsWith('image/'))
+      if (!type) continue
+      const blob = await item.getType(type)
+      const ext = type.split('/')[1]?.replace('+xml', '') || 'png'
+      out.push(new File([blob], `pasted.${ext}`, { type }))
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+const DATA_IMG_SRC = /<img\b[^>]*\bsrc=["'](data:image\/([a-z0-9.+-]+);base64,([^"']+))["']/gi
+
+/** Extracts base64 `data:image/*` images from pasted HTML when `clipboardData.files` is empty. */
+export function dataUrlImagesFromHtml(html: string): File[] {
+  const out: File[] = []
+  let index = 0
+  for (const match of html.matchAll(DATA_IMG_SRC)) {
+    const subtype = (match[2] ?? 'png').toLowerCase()
+    const b64 = match[3]
+    if (!b64) continue
+    try {
+      const binary = atob(b64)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      const mime = `image/${subtype}`
+      const ext = subtype.replace('+xml', '') || 'png'
+      out.push(new File([bytes], `pasted-${++index}.${ext}`, { type: mime }))
+    } catch {
+      // Ignore malformed data URIs.
+    }
+  }
+  return out
+}

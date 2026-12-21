@@ -1,35 +1,46 @@
 import {
   type AiAction,
   diffLines,
+  diffWords,
   emailDisplayName,
   type Note,
   NoteHistory,
   type NoteRevision,
   type NoteRevisionSource,
+  redactProtectedReferences,
 } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
-import { Button, Chip, cn, Spinner } from '@fixnote/ui'
+import {
+  Button,
+  Chip,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Spinner,
+} from '@fixnote/ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ChevronDown,
   ChevronRight,
   Cloud,
   Pencil,
   RotateCcw,
   Sparkles,
+  UnfoldVertical,
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { docking, useUi } from '../app/store'
 import { fetchCloudNoteHistory, useAccount } from '../lib/account/account'
 import { useDb } from '../lib/db'
 import { useBackLayer } from '../lib/nav-history'
-import { DiffView } from './editor/AiEdit'
 
 type FilterKind = 'all' | 'edits' | 'ai'
+type CompareMode = 'edit' | 'vsCurrent'
 
 interface HistoryEntry {
   id: string
@@ -38,10 +49,24 @@ interface HistoryEntry {
   heading: string
   detail: string
   content: string
-  /** Previous content right before this change (for inline diff preview). */
+  /** Previous content right before this change. */
   previousContent: string | null
   createdAt: number
 }
+
+interface FlatDiffLine {
+  kind: 'same' | 'add' | 'del'
+  text: string
+  /** Optional paired text for inline word-level highlight on modified lines. */
+  paired?: string
+}
+
+type DiffChunk =
+  | { kind: 'lines'; id: string; lines: FlatDiffLine[] }
+  | { kind: 'collapsed'; id: string; lines: FlatDiffLine[] }
+
+const CONTEXT_LINES = 3
+const MIN_COLLAPSE_LINES = 6
 
 function dayKey(ts: number): string {
   const d = new Date(ts)
@@ -52,6 +77,15 @@ function formatTime(ts: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(
     new Date(ts),
   )
+}
+
+function formatFullTimestamp(ts: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ts))
 }
 
 function formatDayHeading(
@@ -69,22 +103,401 @@ function formatDayHeading(
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(new Date(ts))
 }
 
+/** Replaces raw attachment URIs and protected fragment markers with readable labels for diff display. */
+function formatDiffText(raw: string, imageLabel: string): string {
+  return redactProtectedReferences(raw)
+    .replace(/!\[([^\]]*)\]\(attachment:[^)\s]+(?:\s+"[^"]*")?\)/g, (_m, alt: string) =>
+      alt.trim() ? `[${alt.trim()}]` : `[${imageLabel}]`,
+    )
+    .replace(
+      /\[([^\]]+)\]\(attachment:[^)\s]+(?:\s+"[^"]*")?\)/g,
+      (_m, name: string) => `[${name}]`,
+    )
+}
+
+function splitPartLines(text: string): string[] {
+  const lines = text.split('\n')
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop()
+  return lines
+}
+
 function countLineDelta(before: string, after: string): { added: number; removed: number } {
   let added = 0
   let removed = 0
   for (const part of diffLines(before, after)) {
     if (part.kind === 'same') continue
-    const lines = part.text.split('\n').filter((l, i, arr) => i < arr.length - 1 || l !== '').length
+    const lines = splitPartLines(part.text).length
     if (part.kind === 'add') added += lines
     else removed += lines
   }
   return { added, removed }
 }
 
+/** Builds line-by-line diff rows with word-level pairing and collapsible long unchanged spans. */
+function buildDiffChunks(before: string, after: string, imageLabel: string): DiffChunk[] {
+  const parts = diffLines(formatDiffText(before, imageLabel), formatDiffText(after, imageLabel))
+  const flat: FlatDiffLine[] = []
+  for (const part of parts) {
+    for (const line of splitPartLines(part.text)) {
+      flat.push({ kind: part.kind, text: line })
+    }
+  }
+
+  // Pair equal-length adjacent del/add blocks so inline word edits stand out cleanly.
+  let i = 0
+  while (i < flat.length) {
+    if (flat[i]?.kind !== 'del') {
+      i++
+      continue
+    }
+    const delStart = i
+    while (flat[i]?.kind === 'del') i++
+    const delEnd = i
+    const addStart = i
+    while (flat[i]?.kind === 'add') i++
+    const addEnd = i
+    const delCount = delEnd - delStart
+    const addCount = addEnd - addStart
+    if (delCount > 0 && delCount === addCount) {
+      for (let k = 0; k < delCount; k++) {
+        const delRow = flat[delStart + k]
+        const addRow = flat[addStart + k]
+        if (delRow && addRow) {
+          delRow.paired = addRow.text
+          addRow.paired = delRow.text
+        }
+      }
+    }
+  }
+
+  // Collapse long unchanged runs while keeping CONTEXT_LINES around every edit.
+  const chunks: DiffChunk[] = []
+  let idx = 0
+  let chunkNum = 0
+  while (idx < flat.length) {
+    if (flat[idx]?.kind !== 'same') {
+      const start = idx
+      while (idx < flat.length && flat[idx]?.kind !== 'same') idx++
+      chunks.push({ kind: 'lines', id: `c:${chunkNum++}`, lines: flat.slice(start, idx) })
+      continue
+    }
+    const start = idx
+    while (idx < flat.length && flat[idx]?.kind === 'same') idx++
+    const run = flat.slice(start, idx)
+    const hasBefore = start > 0
+    const hasAfter = idx < flat.length
+    const lead = hasBefore ? CONTEXT_LINES : 0
+    const trail = hasAfter ? CONTEXT_LINES : 0
+    const hidden = run.length - lead - trail
+    if (hidden >= MIN_COLLAPSE_LINES) {
+      if (lead > 0) {
+        chunks.push({ kind: 'lines', id: `c:${chunkNum++}`, lines: run.slice(0, lead) })
+      }
+      chunks.push({
+        kind: 'collapsed',
+        id: `c:${chunkNum++}`,
+        lines: run.slice(lead, run.length - trail),
+      })
+      if (trail > 0) {
+        chunks.push({
+          kind: 'lines',
+          id: `c:${chunkNum++}`,
+          lines: run.slice(run.length - trail),
+        })
+      }
+    } else {
+      chunks.push({ kind: 'lines', id: `c:${chunkNum++}`, lines: run })
+    }
+  }
+  return chunks
+}
+
+function renderDiffRow(line: FlatDiffLine, key: string) {
+  const isAdd = line.kind === 'add'
+  const isDel = line.kind === 'del'
+
+  let content: ReactNode = line.text || '\u00a0'
+  if (line.paired !== undefined && (isAdd || isDel)) {
+    const words = isDel ? diffWords(line.text, line.paired) : diffWords(line.paired, line.text)
+    content = words.map((w, wi) => {
+      if (isDel && w.kind === 'add') return null
+      if (isAdd && w.kind === 'del') return null
+      if (w.kind === 'same') {
+        // biome-ignore lint/suspicious/noArrayIndexKey: word diff tokens have no stable id
+        return <span key={wi}>{w.text}</span>
+      }
+      return (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: word diff tokens have no stable id
+          key={wi}
+          className={cn('rounded-[3px] px-0.5', isDel ? 'bg-destructive/20' : 'bg-success/25')}
+        >
+          {w.text}
+        </span>
+      )
+    })
+  }
+
+  return (
+    <div
+      key={key}
+      className={cn(
+        'flex items-start gap-2.5 px-4 py-0.5 text-[13px] leading-relaxed',
+        isAdd && 'bg-success/[0.10] text-foreground',
+        isDel && 'bg-destructive/[0.08] text-foreground/85',
+        !isAdd && !isDel && 'text-muted-foreground',
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'w-3 shrink-0 select-none text-center font-mono text-xs leading-relaxed',
+          isAdd && 'font-semibold text-success',
+          isDel && 'font-semibold text-destructive',
+          !isAdd && !isDel && 'opacity-30',
+        )}
+      >
+        {isAdd ? '+' : isDel ? '−' : ' '}
+      </span>
+      <span
+        className={cn(
+          'min-w-0 flex-1 whitespace-pre-wrap break-words',
+          isDel && 'line-through decoration-destructive/45',
+        )}
+      >
+        {content}
+      </span>
+    </div>
+  )
+}
+
+/**
+ * Full-width revision diff modal styled to match Tidy's MergeCompareDialog.
+ * Shows word-highlighted line diffs, collapsible unchanged context, optional comparison against
+ * the current note, and a one-click restore action.
+ */
+function NoteRevisionDiffDialog({
+  entry,
+  currentContent,
+  readOnly,
+  busy,
+  icon,
+  onClose,
+  onRestore,
+}: {
+  entry: HistoryEntry | null
+  currentContent: string
+  readOnly: boolean
+  busy: boolean
+  icon: ReactNode
+  onClose: () => void
+  onRestore: (entry: HistoryEntry) => Promise<void>
+}) {
+  const { t, i18n } = useTranslation()
+  const [mode, setMode] = useState<CompareMode>('edit')
+  const [expandedChunks, setExpandedChunks] = useState<Record<string, boolean>>({})
+
+  const isCurrent = Boolean(entry && entry.content === currentContent)
+  const canCompareEdit = Boolean(entry && entry.previousContent !== null)
+  const canCompareCurrent = Boolean(entry && !isCurrent)
+  const activeMode: CompareMode =
+    mode === 'edit' && canCompareEdit ? 'edit' : canCompareCurrent ? 'vsCurrent' : 'edit'
+
+  const beforeText = !entry ? null : activeMode === 'edit' ? entry.previousContent : currentContent
+
+  const imageLabel = t('note.historyImagePlaceholder')
+  const delta = useMemo(
+    () => (entry && beforeText !== null ? countLineDelta(beforeText, entry.content) : null),
+    [entry, beforeText],
+  )
+  const chunks = useMemo(
+    () =>
+      entry && beforeText !== null ? buildDiffChunks(beforeText, entry.content, imageLabel) : [],
+    [entry, beforeText, imageLabel],
+  )
+  const hasChanges = Boolean(delta && (delta.added > 0 || delta.removed > 0))
+  const snapshotLines = useMemo(
+    () =>
+      entry && beforeText === null ? splitPartLines(formatDiffText(entry.content, imageLabel)) : [],
+    [entry, beforeText, imageLabel],
+  )
+
+  if (!entry) return null
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose()
+      }}
+    >
+      <DialogContent
+        data-back-layer
+        className="flex max-h-[88dvh] w-[min(860px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0"
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+              {icon}
+            </span>
+            <div className="min-w-0 space-y-0.5">
+              <DialogTitle className="truncate text-base font-semibold tracking-tight">
+                {entry.heading}
+              </DialogTitle>
+              <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                {entry.detail && entry.detail !== entry.heading ? (
+                  <span>{entry.detail}</span>
+                ) : null}
+                <span>{formatFullTimestamp(entry.createdAt, i18n.language)}</span>
+                {delta && (delta.added > 0 || delta.removed > 0) ? (
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                    {delta.added > 0 ? <span className="text-success">+{delta.added}</span> : null}
+                    {delta.removed > 0 ? (
+                      <span className="text-destructive">−{delta.removed}</span>
+                    ) : null}
+                  </span>
+                ) : null}
+              </DialogDescription>
+            </div>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            disabled={busy}
+            onClick={onClose}
+            aria-label={t('window.close')}
+          >
+            <X />
+          </Button>
+        </div>
+
+        {/* Comparison mode pills */}
+        {canCompareEdit && canCompareCurrent ? (
+          <div className="flex flex-wrap items-center gap-1 px-6 pb-3.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('edit')
+                setExpandedChunks({})
+              }}
+              className={cn(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                activeMode === 'edit'
+                  ? 'border-border bg-card text-foreground shadow-xs'
+                  : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {t('note.historyDiffThisEdit')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('vsCurrent')
+                setExpandedChunks({})
+              }}
+              className={cn(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                activeMode === 'vsCurrent'
+                  ? 'border-border bg-card text-foreground shadow-xs'
+                  : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {t('note.historyDiffVsCurrent')}
+            </button>
+          </div>
+        ) : null}
+
+        {/* Diff body */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5">
+          <div className="overflow-hidden rounded-xl border bg-card">
+            {beforeText !== null ? (
+              !hasChanges ? (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  {t('note.historyNoDiff')}
+                </p>
+              ) : (
+                <div className="divide-y divide-border/40 py-2">
+                  {chunks.map((chunk) => {
+                    if (chunk.kind === 'collapsed' && !expandedChunks[chunk.id]) {
+                      return (
+                        <button
+                          key={chunk.id}
+                          type="button"
+                          onClick={() =>
+                            setExpandedChunks((prev) => ({ ...prev, [chunk.id]: true }))
+                          }
+                          className="my-1 flex w-full items-center justify-center gap-1.5 bg-muted/40 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                        >
+                          <UnfoldVertical className="size-3.5" />
+                          <span>
+                            {t('note.historyShowUnchanged', { count: chunk.lines.length })}
+                          </span>
+                        </button>
+                      )
+                    }
+                    return (
+                      <div key={chunk.id} className="border-none">
+                        {chunk.lines.map((line, li) => renderDiffRow(line, `${chunk.id}:${li}`))}
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            ) : (
+              <div className="py-2">
+                <div className="border-b px-4 pb-2 text-xs font-medium text-muted-foreground">
+                  {t('note.historyFirstVersion')}
+                </div>
+                <div className="space-y-0.5 px-4 pt-2.5 pb-1 text-[13px] leading-relaxed text-foreground">
+                  {snapshotLines.map((line, li) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: snapshot preview lines have no stable id
+                    <p key={li} className="whitespace-pre-wrap break-words">
+                      {line || '\u00a0'}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-3 border-t px-6 py-3.5">
+          <div>
+            {isCurrent ? (
+              <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                {t('note.historyCurrent')}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+              {t('window.close')}
+            </Button>
+            {!isCurrent && !readOnly ? (
+              <Button
+                size="sm"
+                loading={busy}
+                onClick={() => {
+                  void onRestore(entry).then(onClose)
+                }}
+              >
+                <RotateCcw className="size-3.5" />
+                {t('note.historyRestore')}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /**
  * Right-side 340px note change history panel, styled like TidyHistoryPanel with ChatPanel-style
- * rounded card framing. Shows local edits, shared/synced updates, AI actions, inline diffs,
- * and one-click version restore.
+ * rounded card framing. Shows local edits, shared/synced updates, AI actions, a diff modal on
+ * click, and one-click version restore.
  */
 export function NoteHistoryPanel({
   note,
@@ -99,7 +512,7 @@ export function NoteHistoryPanel({
   const { driver, audit } = useDb()
   const qc = useQueryClient()
   const [filter, setFilter] = useState<FilterKind>('all')
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [selected, setSelected] = useState<HistoryEntry | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [syncingCloud, setSyncingCloud] = useState(false)
   const accountPhase = useAccount((s) => s.phase)
@@ -110,15 +523,15 @@ export function NoteHistoryPanel({
   const listWidth = useUi((s) => s.listWidth)
   const overlay = docking({ narrow, width, layout, listWidth, chatOpen: true }).chatOverlay
 
-  useBackLayer(overlay, onClose)
+  useBackLayer(overlay && !selected, onClose)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !selected) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, selected])
 
   // Pull cloud E2EE revisions on demand when the panel opens or switches notes.
   useEffect(() => {
@@ -336,49 +749,37 @@ export function NoteHistoryPanel({
                   {group.entries.map((entry) => {
                     const time = formatTime(entry.createdAt, i18n.language)
                     const isCurrent = entry.content === note.content
-                    const isOpen = Boolean(expanded[entry.id])
                     const delta =
                       entry.previousContent !== null
                         ? countLineDelta(entry.previousContent, entry.content)
                         : null
-                    const diffParts = isOpen
-                      ? entry.previousContent !== null
-                        ? diffLines(entry.previousContent, entry.content)
-                        : null
-                      : null
 
                     return (
                       <div
                         key={entry.id}
-                        className="rounded-lg px-2.5 py-2 transition-colors hover:bg-accent/50"
+                        className="group/row flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition-colors hover:bg-accent/50"
                       >
-                        <div className="flex items-start gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelected(entry)}
+                          className="flex min-w-0 flex-1 items-start gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
                           <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
                             {iconFor(entry.source)}
                           </span>
-                          <div className="min-w-0 flex-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpanded((prev) => ({ ...prev, [entry.id]: !prev[entry.id] }))
-                              }
-                              className="flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-foreground"
-                            >
+                          <span className="min-w-0 flex-1">
+                            <span className="flex max-w-full items-center gap-1 text-[13px] font-medium text-foreground">
                               <span className="truncate">{entry.heading}</span>
-                              {isOpen ? (
-                                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-                              ) : (
-                                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-                              )}
-                            </button>
+                              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform group-hover/row:translate-x-0.5" />
+                            </span>
 
                             {entry.detail && entry.detail !== entry.heading ? (
-                              <p className="truncate text-xs text-muted-foreground">
+                              <span className="block truncate text-xs text-muted-foreground">
                                 {entry.detail}
-                              </p>
+                              </span>
                             ) : null}
 
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground/80 tabular-nums">
+                            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground/80 tabular-nums">
                               <span>{time}</span>
                               {delta && (delta.added > 0 || delta.removed > 0) ? (
                                 <span className="inline-flex items-center gap-1 font-mono text-[10px]">
@@ -390,44 +791,25 @@ export function NoteHistoryPanel({
                                   ) : null}
                                 </span>
                               ) : null}
-                            </div>
-                          </div>
-
-                          {isCurrent ? (
-                            <span className="mt-1 shrink-0 text-[11px] text-muted-foreground">
-                              {t('note.historyCurrent')}
                             </span>
-                          ) : !note.readOnly ? (
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              loading={busyId === entry.id}
-                              disabled={busyId !== null}
-                              onClick={() => void restore(entry)}
-                              className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
-                            >
-                              {t('note.historyRestore')}
-                            </Button>
-                          ) : null}
-                        </div>
+                          </span>
+                        </button>
 
-                        {isOpen ? (
-                          <div className="mt-2 max-h-56 overflow-y-auto rounded-md border bg-background/70 p-2.5 text-xs">
-                            {diffParts ? (
-                              diffParts.every((p) => p.kind === 'same') ? (
-                                <p className="text-muted-foreground">{t('note.historyNoDiff')}</p>
-                              ) : (
-                                <DiffView
-                                  parts={diffParts}
-                                  className="text-xs leading-relaxed break-words"
-                                />
-                              )
-                            ) : (
-                              <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/85">
-                                {entry.content}
-                              </p>
-                            )}
-                          </div>
+                        {isCurrent ? (
+                          <span className="mt-1 shrink-0 text-[11px] text-muted-foreground">
+                            {t('note.historyCurrent')}
+                          </span>
+                        ) : !note.readOnly ? (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            loading={busyId === entry.id}
+                            disabled={busyId !== null}
+                            onClick={() => void restore(entry)}
+                            className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            {t('note.historyRestore')}
+                          </Button>
                         ) : null}
                       </div>
                     )
@@ -441,20 +823,36 @@ export function NoteHistoryPanel({
     </aside>
   )
 
-  return createPortal(
-    overlay ? (
-      <>
-        <button
-          type="button"
-          aria-label={t('window.close')}
-          className="fixed inset-0 z-30 bg-scrim"
-          onClick={onClose}
-        />
-        <div className="fixed inset-y-0 right-0 z-40 flex max-w-full max-sm:left-0">{panel}</div>
-      </>
-    ) : (
-      panel
-    ),
-    slot,
+  return (
+    <>
+      {createPortal(
+        overlay ? (
+          <>
+            <button
+              type="button"
+              aria-label={t('window.close')}
+              className="fixed inset-0 z-30 bg-scrim"
+              onClick={onClose}
+            />
+            <div className="fixed inset-y-0 right-0 z-40 flex max-w-full max-sm:left-0">
+              {panel}
+            </div>
+          </>
+        ) : (
+          panel
+        ),
+        slot,
+      )}
+      <NoteRevisionDiffDialog
+        key={selected?.id ?? 'none'}
+        entry={selected}
+        currentContent={note.content}
+        readOnly={Boolean(note.readOnly)}
+        busy={Boolean(selected && busyId === selected.id)}
+        icon={selected ? iconFor(selected.source) : null}
+        onClose={() => setSelected(null)}
+        onRestore={restore}
+      />
+    </>
   )
 }

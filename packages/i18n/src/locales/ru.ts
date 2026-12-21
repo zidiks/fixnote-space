@@ -102,6 +102,11 @@ const ru: LocaleResource = {
     historyRestore: 'Восстановить',
     historyRestored: 'Версия восстановлена',
     historyNoDiff: 'Совпадает с текущей версией',
+    historyDiffThisEdit: 'Изменения этой правки',
+    historyDiffVsCurrent: 'Сравнить с текущей',
+    historyFirstVersion: 'Первая сохранённая версия',
+    historyShowUnchanged: 'Показать ещё {{count}} без изменений',
+    historyImagePlaceholder: 'Изображение',
   },
   daily: {
     carry: 'В заметке за {{date}} не закрыто задач: {{count}}.',
