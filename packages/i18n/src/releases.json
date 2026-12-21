@@ -1,5 +1,115 @@
 [
   {
+    "version": "0.2.33",
+    "date": "2026-12-21",
+    "summary": {
+      "ru": "Большое обновление безопасности и скорости: сжатая E2EE-история изменений, изолированный просмотр документов и более быстрая синхронизация.",
+      "en": "Major security and performance update: compressed E2EE revision history, isolated document previews, and faster sync across devices.",
+      "es": "Gran actualización de seguridad y rendimiento: historial E2EE comprimido, vista previa aislada de documentos y sincronización más rápida."
+    },
+    "notes": {
+      "ru": [
+        "Облачная история версий сжимается перед сквозным шифрованием и сохраняется компактными снимками после паузы в наборе.",
+        "Усилена песочница HTML-виджетов и просмотра файлов: статические схемы открываются сразу с автовысотой, скрипты в общих заметках запускаются по клику, а .docx и таблицы открываются без доступа в сеть.",
+        "Ускорены синхронизация, открытие больших папок и старт веб-приложения за счёт новых индексов базы данных и отложенной загрузки модулей.",
+        "Усилена защита общих папок, локального и удалённого MCP, а выход из аккаунта полностью очищает локальные секреты и ключи из памяти."
+      ],
+      "en": [
+        "Cloud revision history is now compressed before end-to-end encryption and saved in compact snapshots once you pause typing.",
+        "Hardened sandbox for HTML widgets and file previews: static diagrams open immediately with auto-height, scripts in shared notes require one-click approval, and .docx/spreadsheet previews run offline.",
+        "Faster sync, large folder loading, and web app startup with new SQLite/Postgres indexes and lazy-loaded bundles.",
+        "Tightened security across shared folders, local and remote MCP, and full local secret/key cleanup on sign-out."
+      ],
+      "es": [
+        "El historial de versiones en la nube ahora se comprime antes del cifrado de extremo a extremo y se guarda en instantáneas compactas al pausar la escritura.",
+        "Sandbox reforzado para widgets HTML y archivos: los diagramas estáticos se abren al instante con altura automática, los scripts en notas compartidas piden confirmación y las vistas previas de .docx y hojas de cálculo funcionan sin red.",
+        "Sincronización, apertura de carpetas grandes y arranque de la app web más rápidos gracias a nuevos índices y carga diferida.",
+        "Mayor seguridad en carpetas compartidas, MCP local y remoto, y limpieza completa de claves y secretos locales al cerrar sesión."
+      ]
+    }
+  },
+  {
+    "version": "0.2.32",
+    "date": "2026-12-20",
+    "summary": {
+      "ru": "История изменений заметок с просмотром отличий, оглавление для длинных текстов и сквозная синхронизация папок ссылок.",
+      "en": "Note revision history with diff previews, a floating outline for long notes, and end-to-end synced link folders.",
+      "es": "Historial de cambios con vista de diferencias, índice lateral para notas largas y carpetas de enlaces sincronizadas con E2EE."
+    },
+    "notes": {
+      "ru": [
+        "История изменений для личных и общих заметок: сравнивайте версии по строкам и восстанавливайте любую версию в один клик, с E2EE-синхронизацией между устройствами.",
+        "Личные папки ссылок теперь синхронизируются между всеми устройствами со сквозным шифрованием.",
+        "Появилось боковое оглавление (Outline) для длинных заметок с подсветкой текущего раздела и быстрый поиск по заметке (Ctrl+F / Cmd+F).",
+        "Добавлены копирование и вставка изображений с клавиатуры и аккуратный индикатор обновлений в заголовке окна."
+      ],
+      "en": [
+        "Version history for personal and shared notes: inspect line-by-line diffs and restore any snapshot in one click, synced end-to-end across devices.",
+        "Personal link folders now sync end-to-end across all your devices.",
+        "Added a side outline rail for long notes with active-section highlighting, plus in-note search and replace (Ctrl+F / Cmd+F).",
+        "Added keyboard image copy/paste and a subtle update indicator in the window titlebar."
+      ],
+      "es": [
+        "Historial de versiones para notas personales y compartidas: revisa diferencias línea por línea y restaura cualquier versión en un clic, sincronizado con E2EE.",
+        "Las carpetas personales de enlaces ahora se sincronizan de extremo a extremo entre dispositivos.",
+        "Se añadió un índice lateral para notas largas con sección activa y búsqueda/reemplazo dentro de la nota (Ctrl+F / Cmd+F).",
+        "Ahora puedes copiar y pegar imágenes con el teclado y ver un aviso discreto de actualizaciones en la barra superior."
+      ]
+    }
+  },
+  {
+    "version": "0.2.25",
+    "date": "2026-12-18",
+    "summary": {
+      "ru": "Живой предпросмотр ссылок, поиск по смыслу в закладках, расширение для браузера и обновлённый локальный AI.",
+      "en": "Live link peek previews, semantic bookmark search, browser clipper extension, and an upgraded on-device LLM runtime.",
+      "es": "Vista previa en vivo de enlaces, búsqueda semántica en marcadores, extensión de navegador y motor de IA local renovado."
+    },
+    "notes": {
+      "ru": [
+        "Сохранённые ссылки получили поиск по смыслу, автоматическое обогащение карточек и живой предпросмотр страниц долгим нажатием (Peek).",
+        "Расширение для браузера сохраняет заметки и закладки в один клик и доступно для Chrome, Firefox и Edge.",
+        "Обновлён локальный движок AI-моделей (ONNX/WebGPU): стабильнее установка, меньше потребление памяти и улучшенная запись звука на звонках."
+      ],
+      "en": [
+        "Saved links now support semantic search, automatic card enrichment, and live long-press page previews (Peek).",
+        "Browser extension clips notes and bookmarks in one click with packages for Chrome, Firefox, and Edge.",
+        "Overhauled the on-device LLM runtime (ONNX/WebGPU) for smoother model installs, lower memory usage, and cleaner call audio capture."
+      ],
+      "es": [
+        "Los enlaces guardados ahora incluyen búsqueda semántica, enriquecimiento automático y vista previa en vivo al mantener pulsado (Peek).",
+        "La extensión de navegador guarda notas y marcadores en un clic con paquetes para Chrome, Firefox y Edge.",
+        "Se renovó el motor de modelos LLM en el dispositivo (ONNX/WebGPU) con instalaciones más estables, menor consumo de memoria y mejor audio en llamadas."
+      ]
+    }
+  },
+  {
+    "version": "0.2.20",
+    "date": "2026-12-16",
+    "summary": {
+      "ru": "Интерактивные HTML-виджеты в заметках, плавающий виджет звонка, автозапуск и подарки друзьям.",
+      "en": "Interactive HTML widgets inside notes, floating call widget, OS autostart, and friend gift invites.",
+      "es": "Widgets HTML interactivos en las notas, widget flotante para llamadas, inicio automático y regalos para amigos."
+    },
+    "notes": {
+      "ru": [
+        "В заметки теперь можно вставлять интерактивные HTML/SVG-виджеты и диаграммы с поддержкой светлой и тёмной темы, параметров и настроек по правому клику.",
+        "Добавлены плавающий виджет записи звонка, автозапуск Fixnote при входе в систему и обновлённый интерфейс Skills.",
+        "Появились реферальные награды и подарочные приглашения для друзей с пробным Pro-доступом."
+      ],
+      "en": [
+        "Embed interactive HTML/SVG widgets and diagrams directly inside notes with automatic light/dark theming, parameters, and right-click settings.",
+        "Added a floating call-recording pill, OS autostart, and a refreshed Skills interface.",
+        "Introduced referral rewards and shareable friend gift invites with Pro trial access."
+      ],
+      "es": [
+        "Inserta widgets y diagramas HTML/SVG interactivos directamente en tus notas con tema claro/oscuro automático, parámetros y ajustes con clic derecho.",
+        "Se añadieron un widget flotante para llamadas, inicio automático con el sistema y una interfaz renovada de Skills.",
+        "Nuevas recompensas por recomendación e invitaciones de regalo para amigos con acceso de prueba a Pro."
+      ]
+    }
+  },
+  {
     "version": "0.2.10",
     "date": "2026-12-12",
     "summary": {

@@ -7,6 +7,7 @@ import {
   APP_BOOTSTRAP_HASH,
   APP_BOOTSTRAP_SCRIPT,
   APP_SANDBOX_CSP,
+  APP_STATIC_SANDBOX_CSP,
   buildAppSrcdoc,
   extractWidgetScripts,
   hashAppCode,
@@ -72,6 +73,27 @@ describe('app-sandbox', () => {
     expect(res.html).toContain('<div id="__fn_root__"><div>Hello</div></div>')
     // User script payload lives inside #__fn_boot__ with `<` escaped so tags cannot break out.
     expect(res.html).toContain('\\u003cb>hi\\u003c/b>')
+  })
+
+  it('staticMode keeps auto-height bootstrap while forbidding blob: and dropping all user scripts', () => {
+    const res = buildAppSrcdoc({
+      code: '<svg width="400" height="320"></svg><script>alert(1)</script>',
+      themeMode: 'auto',
+      theme: readFixnoteTheme(),
+      token: 'tok-static',
+      readOnly: false,
+      staticMode: true,
+    })
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(APP_STATIC_SANDBOX_CSP).toContain(`script-src ${APP_BOOTSTRAP_HASH}`)
+    expect(APP_STATIC_SANDBOX_CSP).not.toContain('blob:')
+    expect(res.html).toContain(
+      `<head>\n<meta http-equiv="Content-Security-Policy" content="${APP_STATIC_SANDBOX_CSP}">`,
+    )
+    expect(res.html).toContain('"scripts":[]')
+    expect(res.html).not.toContain('alert(1)')
+    expect(res.html).toContain(APP_BOOTSTRAP_SCRIPT)
   })
 
   it('omits base kit component CSS when themeMode is custom while still exposing --fn-* vars', () => {

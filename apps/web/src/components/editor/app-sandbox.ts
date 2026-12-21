@@ -10,7 +10,12 @@ import {
 } from '@fixnote/core'
 
 export const APP_IFRAME_SANDBOX = 'allow-scripts'
-export const APP_STATIC_IFRAME_SANDBOX = ''
+/**
+ * Static HTML/CSS/SVG widgets still allow our SHA-256-hashed bootstrap script (for auto-height,
+ * live theme sync, and context menu), while `APP_STATIC_SANDBOX_CSP` omits `blob:` so no user
+ * script can ever execute.
+ */
+export const APP_STATIC_IFRAME_SANDBOX = 'allow-scripts'
 
 /**
  * Byte-exact bootstrap script executed inside every `fixnote-app` `srcdoc` iframe.
@@ -243,10 +248,13 @@ export const APP_SANDBOX_CSP = [
   "base-uri 'none'",
 ].join('; ')
 
-/** Zero-script CSP for pure static HTML/CSS/SVG widgets (rendered with `sandbox=""`, no `blob:`). */
+/**
+ * Static HTML/CSS/SVG CSP: allows ONLY our SHA-256-hashed bootstrap script (for auto-height and
+ * theme updates) and omits `blob:` so user scripts can never run.
+ */
 export const APP_STATIC_SANDBOX_CSP = [
   "default-src 'none'",
-  "script-src 'none'",
+  `script-src ${APP_BOOTSTRAP_HASH}`,
   "style-src 'unsafe-inline'",
   'img-src data:',
   'font-src data:',
@@ -572,6 +580,16 @@ export function buildAppSrcdoc(
   const baseCss = opts.themeMode === 'custom' ? CUSTOM_BASE_CSS : BASE_KIT_CSS
 
   if (opts.staticMode) {
+    const bootPayload = escapeJsonScript({
+      token: opts.token,
+      mode: opts.theme.mode,
+      state: null,
+      params: {},
+      readOnly: true,
+      minH,
+      maxH,
+      scripts: [],
+    })
     const html = `<!doctype html>
 <html data-theme="${opts.theme.mode}">
 <head>
@@ -579,9 +597,10 @@ export function buildAppSrcdoc(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style id="__fn_vars__">:root{color-scheme:${opts.theme.mode};${cssVarBlock(opts.theme.vars)}}</style>
-<style>${baseCss}html,body{overflow-y:auto;}</style>
+<style>${baseCss}</style>
+<script type="application/json" id="__fn_boot__">${bootPayload}</script>
 </head>
-<body><div id="__fn_root__">${markup}</div></body>
+<body><div id="__fn_root__">${markup}</div><script>${APP_BOOTSTRAP_SCRIPT}</script></body>
 </html>`
     return { ok: true, html }
   }
