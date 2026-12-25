@@ -24,6 +24,13 @@ import { useFolderCommentCounts } from '../lib/comments/store'
 import { useRepo } from '../lib/db'
 import { useDeleteKeyHandler } from '../lib/delete-key'
 import { errorMessage } from '../lib/errors'
+import {
+  computeReorderedSiblingIds,
+  isFolderDrag,
+  lastVisibleDescendantId,
+  siblingAncestorOf,
+  startFolderDrag,
+} from '../lib/folder-drag'
 import { useListRoute } from '../lib/layout'
 import { draggedNoteIds, isNoteDrag, moveNotes } from '../lib/note-drag'
 import { useFolderMutations, useFolders, useInvalidateNotes } from '../lib/queries'
@@ -94,7 +101,7 @@ function NameInput({
 export function SidebarFolders() {
   const { t } = useTranslation()
   const folders = useFolders().data ?? EMPTY_FOLDERS
-  const { create, rename, remove } = useFolderMutations()
+  const { create, rename, reorder, remove } = useFolderMutations()
   // The folder listed: on screen, or (notes layout) beside the open note.
   const list = useListRoute()
   const navigate = useUi((s) => s.navigate)
@@ -135,8 +142,14 @@ export function SidebarFolders() {
   })
 
   // Notes dragged from a list: the folder under them lights up; a folded one unfolds after a
-  // moment, as in Finder.
+  // moment, as in Finder. Folders dragged within the sidebar reorder siblings personally per account.
   const [dropOn, setDropOn] = useState<string | null>(null)
+  const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null)
+  const [folderDrop, setFolderDrop] = useState<{
+    targetId: string
+    side: 'before' | 'after'
+  } | null>(null)
+  const draggingFolderRef = useRef<{ id: string; parentId: string | null } | null>(null)
   const unfold = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null)
   const stopUnfold = () => {
     if (unfold.current) clearTimeout(unfold.current.timer)
@@ -145,6 +158,9 @@ export function SidebarFolders() {
   useEffect(() => {
     const end = () => {
       setDropOn(null)
+      setDraggingFolderId(null)
+      setFolderDrop(null)
+      draggingFolderRef.current = null
       if (unfold.current) clearTimeout(unfold.current.timer)
       unfold.current = null
     }
@@ -156,33 +172,122 @@ export function SidebarFolders() {
     }
   }, [])
 
-  const dropTarget = (f: Folder, kids: number, open: boolean) =>
-    f.access === 'view'
-      ? {}
-      : {
-          onDragOver: (e: React.DragEvent) => {
-            if (!isNoteDrag(e.dataTransfer)) return
-            e.preventDefault()
-            e.dataTransfer.dropEffect = 'move'
-            setDropOn(f.id)
-            if (kids && !open && unfold.current?.id !== f.id) {
-              stopUnfold()
-              unfold.current = { id: f.id, timer: setTimeout(() => toggle(f.id), UNFOLD_MS) }
-            }
-          },
-          onDragLeave: (e: React.DragEvent) => {
-            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
-            setDropOn((id) => (id === f.id ? null : id))
-            if (unfold.current?.id === f.id) stopUnfold()
-          },
-          onDrop: (e: React.DragEvent) => {
-            if (!isNoteDrag(e.dataTransfer)) return
-            e.preventDefault()
-            setDropOn(null)
-            stopUnfold()
-            void dropNotes(draggedNoteIds(e.dataTransfer), f)
-          },
+  // A folder counts the notes of its subfolders too, as its list shows them.
+  const totals = useMemo(() => subtreeCounts(folders), [folders])
+  const commentCounts = useFolderCommentCounts(folders)
+  const children = useMemo(() => {
+    const map = new Map<string | null, Folder[]>()
+    for (const f of folders) {
+      const list = map.get(f.parentId) ?? []
+      list.push(f)
+      map.set(f.parentId, list)
+    }
+    return map
+  }, [folders])
+
+  // Visual row where the folder-reorder insertion line renders: for `after` on an expanded folder,
+  // place it beneath the last visible descendant so the indicator matches the resulting position.
+  const folderDropIndicator = useMemo(() => {
+    if (!folderDrop) return null
+    if (folderDrop.side === 'before') {
+      return { rowId: folderDrop.targetId, edge: 'top' as const }
+    }
+    return {
+      rowId: lastVisibleDescendantId(children, collapsed, folderDrop.targetId),
+      edge: 'bottom' as const,
+    }
+  }, [children, collapsed, folderDrop])
+
+  const rowDragProps = (f: Folder, kids: number, open: boolean) => ({
+    draggable: renaming !== f.id,
+    onDragStart: (e: React.DragEvent) => {
+      if (renaming !== null || (e.target instanceof Element && e.target.closest('input'))) {
+        e.preventDefault()
+        return
+      }
+      e.stopPropagation()
+      startFolderDrag(e.dataTransfer, f.id)
+      draggingFolderRef.current = { id: f.id, parentId: f.parentId }
+      setDraggingFolderId(f.id)
+      setFolderDrop(null)
+    },
+    onDragEnd: () => {
+      draggingFolderRef.current = null
+      setDraggingFolderId(null)
+      setFolderDrop(null)
+    },
+    onDragOver: (e: React.DragEvent) => {
+      if (isNoteDrag(e.dataTransfer)) {
+        if (f.access === 'view') return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        setDropOn(f.id)
+        if (kids && !open && unfold.current?.id !== f.id) {
+          stopUnfold()
+          unfold.current = { id: f.id, timer: setTimeout(() => toggle(f.id), UNFOLD_MS) }
         }
+        return
+      }
+      const dragged = draggingFolderRef.current
+      if (!dragged || !isFolderDrag(e.dataTransfer)) return
+      const sibling = siblingAncestorOf(folders, f.id, dragged.parentId)
+      if (!sibling || sibling.id === dragged.id) {
+        setFolderDrop(null)
+        return
+      }
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      let side: 'before' | 'after' = 'after'
+      if (sibling.id === f.id) {
+        const rect = e.currentTarget.getBoundingClientRect()
+        side = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      }
+      setFolderDrop((prev) =>
+        prev?.targetId === sibling.id && prev.side === side ? prev : { targetId: sibling.id, side },
+      )
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+      setDropOn((id) => (id === f.id ? null : id))
+      if (unfold.current?.id === f.id) stopUnfold()
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (isNoteDrag(e.dataTransfer)) {
+        if (f.access === 'view') return
+        e.preventDefault()
+        setDropOn(null)
+        stopUnfold()
+        void dropNotes(draggedNoteIds(e.dataTransfer), f)
+        return
+      }
+      const dragged = draggingFolderRef.current
+      if (!dragged || !isFolderDrag(e.dataTransfer)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const sibling = siblingAncestorOf(folders, f.id, dragged.parentId)
+      const drop =
+        folderDrop ??
+        (sibling && sibling.id !== dragged.id
+          ? {
+              targetId: sibling.id,
+              side:
+                sibling.id === f.id &&
+                e.clientY <
+                  e.currentTarget.getBoundingClientRect().top +
+                    e.currentTarget.getBoundingClientRect().height / 2
+                  ? ('before' as const)
+                  : ('after' as const),
+            }
+          : null)
+      draggingFolderRef.current = null
+      setDraggingFolderId(null)
+      setFolderDrop(null)
+      if (!drop) return
+      const siblingIds = (children.get(dragged.parentId) ?? EMPTY_FOLDERS).map((x) => x.id)
+      const nextIds = computeReorderedSiblingIds(siblingIds, dragged.id, drop.targetId, drop.side)
+      if (nextIds) reorder.mutate(nextIds)
+    },
+  })
 
   const dropNotes = async (ids: string[], folder: Folder) => {
     const { moved, error } = await moveNotes(repo, ids, folder.id, folders)
@@ -207,19 +312,6 @@ export function SidebarFolders() {
       },
     )
   }
-
-  // A folder counts the notes of its subfolders too, as its list shows them.
-  const totals = useMemo(() => subtreeCounts(folders), [folders])
-  const commentCounts = useFolderCommentCounts(folders)
-  const children = useMemo(() => {
-    const map = new Map<string | null, Folder[]>()
-    for (const f of folders) {
-      const list = map.get(f.parentId) ?? []
-      list.push(f)
-      map.set(f.parentId, list)
-    }
-    return map
-  }, [folders])
 
   const rows = useMemo(() => {
     const visible: FolderRow[] = []
@@ -264,6 +356,7 @@ export function SidebarFolders() {
     const open = !collapsed.has(f.id)
     const active = list?.kind === 'folder' && list.id === f.id
     const unread = commentCounts.get(f.id)
+    const dropEdge = folderDropIndicator?.rowId === f.id ? folderDropIndicator.edge : null
     return renaming === f.id ? (
       <NameInput
         initial={f.name}
@@ -278,16 +371,27 @@ export function SidebarFolders() {
         <ContextMenuTrigger asChild>
           <div
             data-folder-id={f.id}
-            {...dropTarget(f, kids, open)}
+            {...rowDragProps(f, kids, open)}
             className={cn(
-              'group flex items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform] duration-75 ease-out hover:bg-sidebar-accent/70 active:scale-[0.992] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
+              'group relative flex items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform,opacity] duration-75 ease-out hover:bg-sidebar-accent/70 active:scale-[0.992] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
               active && 'bg-sidebar-accent font-medium text-foreground',
               dropOn === f.id && 'bg-brand/10 text-foreground ring-2 ring-brand/40 ring-inset',
+              draggingFolderId === f.id && 'opacity-45',
             )}
             // Same left edge as Inbox and tags; subfolders step in. The expand arrow
             // sits on the right, so a folder without subfolders has no gap before it.
             style={{ height: FOLDER_ROW_PX, paddingLeft: 10 + depth * 14 }}
           >
+            {dropEdge ? (
+              <div
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute right-2 z-20 h-0.5 rounded-full bg-brand',
+                  dropEdge === 'top' ? 'top-0' : 'bottom-0',
+                )}
+                style={{ left: 10 + depth * 14 }}
+              />
+            ) : null}
             <button
               type="button"
               onClick={() => navigate({ kind: 'folder', id: f.id })}

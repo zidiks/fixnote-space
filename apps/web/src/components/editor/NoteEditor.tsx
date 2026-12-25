@@ -31,6 +31,7 @@ import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/r
 import { updateYFragment, ySyncPluginKey, yUndoPluginKey } from '@tiptap/y-tiptap'
 import {
   Bold,
+  ChevronRightSquare,
   Clipboard,
   Code,
   Copy,
@@ -54,6 +55,7 @@ import {
   Strikethrough,
   TextSelect,
   Trash2,
+  Type,
 } from 'lucide-react'
 import {
   type Ref,
@@ -141,6 +143,8 @@ import type {
   AppInsertRequest,
   AppSettingsTarget,
 } from './app-block'
+import { BlockHandle } from './BlockHandle'
+import { BlockHighlight } from './block-ops'
 import { CommentsLayer } from './CommentsPanel'
 import { CollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
@@ -301,6 +305,15 @@ function EditorMenu({
       h2: e.isActive('heading', { level: 2 }),
       bulletList: e.isActive('bulletList'),
       taskList: e.isActive('taskList'),
+      details: e.isActive('details'),
+      plainText:
+        e.isActive('paragraph') &&
+        !e.isActive('bulletList') &&
+        !e.isActive('orderedList') &&
+        !e.isActive('taskList') &&
+        !e.isActive('blockquote') &&
+        !e.isActive('details') &&
+        !e.isActive('callout'),
     }),
   })
   const hasSelection = state.hasSelection
@@ -414,6 +427,17 @@ function EditorMenu({
       : []),
     'sep',
     {
+      icon: Type,
+      label: t('menu.text'),
+      hint: '',
+      run: () => {
+        let c = chain()
+        if (editor.isActive('details')) c = c.unsetDetails()
+        c.clearNodes().setParagraph().run()
+      },
+      active: state.plainText,
+    },
+    {
       icon: Heading1,
       label: t('menu.heading1'),
       hint: combo('1'),
@@ -440,6 +464,13 @@ function EditorMenu({
       hint: combo('9', { shift: true }),
       run: () => chain().toggleTaskList().run(),
       active: state.taskList,
+    },
+    {
+      icon: ChevronRightSquare,
+      label: t('menu.toggle'),
+      hint: '',
+      run: () => (state.details ? chain().unsetDetails().run() : chain().setDetails().run()),
+      active: state.details,
     },
   ]
   if (readOnly) {
@@ -869,6 +900,7 @@ export function NoteEditor({
         onHoverThread: (threadId) => hoverCommentRef.current(threadId),
       }),
       FindHighlight,
+      BlockHighlight,
       CollapsibleLists.configure({ noteId: note.id }),
       HeadingShortcuts,
       Extension.create({
@@ -1672,6 +1704,16 @@ export function NoteEditor({
           aria-hidden="true"
           style={{ top: dropLineY }}
           className="fixnote-external-drop-line pointer-events-none absolute inset-x-0 z-20"
+        />
+      ) : null}
+      {editor && !readOnly ? (
+        <BlockHandle
+          editor={editor}
+          hostRef={editorHostRef}
+          scrollContainer={scrollContainer ?? null}
+          readOnly={readOnly}
+          onAskAi={() => ai.open('selection')}
+          onComment={() => comments.startDraft()}
         />
       ) : null}
       <ContextMenu onOpenChange={setMenuOpen}>

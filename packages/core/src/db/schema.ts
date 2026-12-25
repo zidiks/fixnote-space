@@ -437,6 +437,19 @@ export const MIGRATIONS: readonly string[] = [
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS note_attachments_att ON note_attachments(attachment_id);
   `,
+  // 30: Per-account personal sidebar folder ordering (applies independently per user for both
+  // personal folders and shared folders/subfolders without mutating shared layout).
+  `
+  CREATE TABLE folder_order (
+    folder_key   TEXT PRIMARY KEY,
+    sort         REAL NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    sync_version INTEGER NOT NULL DEFAULT 0,
+    dirty        INTEGER NOT NULL DEFAULT 1,
+    local_rev    INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE INDEX folder_order_dirty ON folder_order(dirty) WHERE dirty = 1;
+  `,
 ]
 
 /** Splits a migration into statements, keeping trigger bodies (BEGIN … END;) whole. */

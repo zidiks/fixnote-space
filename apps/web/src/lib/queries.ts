@@ -424,6 +424,7 @@ export function useSetPinned() {
 
 export function useFolderMutations() {
   const repo = useRepo()
+  const qc = useQueryClient()
   const invalidate = useInvalidateNotes()
   return {
     create: useMutation({
@@ -437,6 +438,23 @@ export function useFolderMutations() {
     }),
     reorder: useMutation({
       mutationFn: (orderedIds: string[]) => repo.reorderFolders(orderedIds),
+      onMutate: async (orderedIds: string[]) => {
+        await qc.cancelQueries({ queryKey: keys.navigation })
+        const rank = new Map(orderedIds.map((id, i) => [id, i + 1]))
+        qc.setQueryData<Awaited<ReturnType<NotesRepo['navigation']>>>(keys.navigation, (prev) => {
+          if (!prev) return prev
+          const folders = prev.folders
+            .map((f) => {
+              const sort = rank.get(f.id)
+              return sort !== undefined ? { ...f, sort } : f
+            })
+            .sort(
+              (a, b) =>
+                a.sort - b.sort || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+            )
+          return { ...prev, folders }
+        })
+      },
       onSuccess: invalidate,
     }),
     remove: useMutation({

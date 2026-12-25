@@ -30,6 +30,7 @@ import { scrubProtectedCopies } from '../privacy/scrub'
 import { merge3 } from './merge'
 import type {
   RemoteFolder,
+  RemoteFolderOrder,
   RemoteLinkFolder,
   RemoteLinkFolderItem,
   RemoteNote,
@@ -45,6 +46,7 @@ const CURSOR_NOTES = 'sync.notes.seq'
 const CURSOR_FOLDERS = 'sync.folders.seq'
 const CURSOR_LINK_FOLDERS = 'sync.link_folders.seq'
 const CURSOR_LINK_FOLDER_ITEMS = 'sync.link_folder_items.seq'
+const CURSOR_FOLDER_ORDER = 'sync.folder_order.seq'
 
 interface LocalNote extends SqlRow {
   id: string
@@ -97,6 +99,15 @@ interface LocalLinkFolder extends SqlRow {
 interface LocalLinkFolderItem extends SqlRow {
   note_id: string
   link_folder_id: string | null
+  updated_at: number
+  sync_version: number
+  dirty: number
+  local_rev: number
+}
+
+interface LocalFolderOrder extends SqlRow {
+  folder_key: string
+  sort: number
   updated_at: number
   sync_version: number
   dirty: number
@@ -183,11 +194,13 @@ export class SyncEngine {
     await this.pullNotes(report)
     await this.pullLinkFolders(report)
     await this.pullLinkFolderItems(report)
+    await this.pullFolderOrder(report)
     if (push) {
       await this.pushFolders(report)
       await this.pushNotes(report)
       await this.pushLinkFolders(report)
       await this.pushLinkFolderItems(report)
+      await this.pushFolderOrder(report)
       await this.pushRevisions()
     }
     return report
@@ -313,6 +326,47 @@ export class SyncEngine {
        ON CONFLICT (note_id) DO UPDATE SET link_folder_id = excluded.link_folder_id,
          updated_at = excluded.updated_at, sync_version = excluded.sync_version, dirty = 0`,
       [r.noteId, r.linkFolderId, r.updatedAt, r.version],
+    )
+    return true
+  }
+
+  private async pullFolderOrder(report: SyncReport) {
+    if (!this.remote.pullFolderOrder) return
+    let cursor = await getCursor(this.db, CURSOR_FOLDER_ORDER)
+    const rows: RemoteFolderOrder[] = []
+    for (;;) {
+      const page = await this.remote.pullFolderOrder(cursor, PAGE)
+      if (!page.length) break
+      rows.push(...page)
+      cursor = Math.max(cursor, ...page.map((r) => r.seq))
+      if (page.length < PAGE) break
+    }
+    if (!rows.length) return
+    await this.db.transaction(async (tx) => {
+      for (const row of rows) if (await this.applyFolderOrder(tx, row)) report.pulled++
+      await setCursor(tx, CURSOR_FOLDER_ORDER, cursor)
+    })
+  }
+
+  private async applyFolderOrder(tx: Tx, r: RemoteFolderOrder): Promise<boolean> {
+    const [local] = await tx.query<LocalFolderOrder>(
+      'SELECT * FROM folder_order WHERE folder_key = ?',
+      [r.folderKey],
+    )
+    if (local && r.version <= local.sync_version) return false
+    if (local?.dirty && local.updated_at >= r.updatedAt) {
+      await tx.execute('UPDATE folder_order SET sync_version = ? WHERE folder_key = ?', [
+        r.version,
+        r.folderKey,
+      ])
+      return true
+    }
+    await tx.execute(
+      `INSERT INTO folder_order (folder_key, sort, updated_at, sync_version, dirty, local_rev)
+       VALUES (?, ?, ?, ?, 0, 1)
+       ON CONFLICT (folder_key) DO UPDATE SET sort = excluded.sort,
+         updated_at = excluded.updated_at, sync_version = excluded.sync_version, dirty = 0`,
+      [r.folderKey, r.sort, r.updatedAt, r.version],
     )
     return true
   }
@@ -765,6 +819,45 @@ export class SyncEngine {
     }
   }
 
+  private async pushFolderOrder(report: SyncReport) {
+    if (!this.remote.pushFolderOrder) return
+    const rows = await this.db.query<{ folder_key: string }>(
+      'SELECT folder_key FROM folder_order WHERE dirty = 1',
+    )
+    for (const { folder_key } of rows) {
+      let [local] = await this.db.query<LocalFolderOrder>(
+        'SELECT * FROM folder_order WHERE folder_key = ? AND dirty = 1',
+        [folder_key],
+      )
+      for (let attempt = 0; local && attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+        const res = await this.remote.pushFolderOrder(
+          {
+            folderKey: local.folder_key,
+            sort: Number(local.sort),
+            updatedAt: Number(local.updated_at),
+          },
+          Number(local.sync_version),
+        )
+        if (!res) return
+        if (res.ok) {
+          await this.db.execute(
+            `UPDATE folder_order
+                SET sync_version = ?, dirty = CASE WHEN local_rev = ? THEN 0 ELSE 1 END
+              WHERE folder_key = ?`,
+            [res.version, local.local_rev, local.folder_key],
+          )
+          report.pushed++
+          break
+        }
+        await this.db.transaction((tx) => this.applyFolderOrder(tx, res.current))
+        ;[local] = await this.db.query<LocalFolderOrder>(
+          'SELECT * FROM folder_order WHERE folder_key = ? AND dirty = 1',
+          [folder_key],
+        )
+      }
+    }
+  }
+
   /** Uploads dirty local revision snapshots of personal notes, E2EE per revision. */
   private async pushRevisions(noteId?: string) {
     if (!this.remote.pushRevision) return
@@ -894,7 +987,8 @@ export class SyncEngine {
       `SELECT (SELECT count(*) FROM notes WHERE dirty = 1 AND shared_id IS NULL)
             + (SELECT count(*) FROM folders WHERE dirty = 1 AND shared_id IS NULL)
             + (SELECT count(*) FROM link_folders WHERE dirty = 1)
-            + (SELECT count(*) FROM link_folder_items WHERE dirty = 1) AS n`,
+            + (SELECT count(*) FROM link_folder_items WHERE dirty = 1)
+            + (SELECT count(*) FROM folder_order WHERE dirty = 1) AS n`,
     )
     return Number(row?.n ?? 0)
   }

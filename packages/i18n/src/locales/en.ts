@@ -274,12 +274,90 @@ const en = {
     placeholder: 'Ask, or ask me to do something…',
     empty: 'Ask about your notes or edit them here.',
     menu: 'Assistant options',
-    welcomeHeading: 'How can I help?',
-    welcomeBody: 'I’ll answer from your notes and show where each answer came from.',
-    suggestions: {
-      one: 'What’s left to do for the launch?',
-      two: 'Summarize my last call',
-      three: 'Find notes about dark mode',
+    welcomeHeading: 'How can I help you today?',
+    emptyActions: {
+      summarizeNote: 'Summarize this note',
+      summarizeNotePrompt: 'Summarize this note in clear bullet points.',
+      extractTasks: 'Extract action items',
+      extractTasksPrompt: 'Extract all action items, tasks, and follow-ups from this note.',
+      translateNote: 'Translate this note',
+      translateNotePrefill: 'Translate this note to ',
+      analyzeNote: 'Analyze for insights',
+      analyzeNotePrompt:
+        'Analyze this note for key insights, open questions, and anything missing or unclear.',
+      reviewDailyTasks: 'Review open tasks',
+      reviewDailyTasksPrompt:
+        'List all unfinished tasks in this daily note and group them by priority.',
+      summarizeDaily: 'Summarize today’s notes',
+      summarizeDailyPrompt: 'Summarize the key events, decisions, and notes from this day.',
+      prioritizeDaily: 'Prioritize what’s left',
+      prioritizeDailyPrompt:
+        'Suggest a practical order to tackle the remaining tasks and follow-ups in this daily note.',
+      dailyFollowups: 'Spot follow-ups & blockers',
+      dailyFollowupsPrompt:
+        'Find any open questions, blockers, or follow-ups mentioned in this daily note.',
+      summarizeLink: 'Summarize this link',
+      summarizeLinkPrompt: 'Summarize the main points of this saved link.',
+      linkTakeaways: 'Extract key takeaways',
+      linkTakeawaysPrompt:
+        'Extract the most actionable takeaways and key facts from this saved link.',
+      relatedToLink: 'Find related notes',
+      relatedToLinkPrompt:
+        'Find notes in my workspace that relate to the topic of this saved link and explain how they connect.',
+      summarizeSkill: 'Summarize this skill',
+      summarizeSkillPrompt:
+        'Summarize what this skill instructs AI agents to do and when it applies.',
+      improveSkill: 'Review and improve',
+      improveSkillPrompt:
+        'Review this skill for clarity, ambiguity, or verbose parts and suggest concrete improvements.',
+      skillEdgeCases: 'Check gaps & edge cases',
+      skillEdgeCasesPrompt:
+        'Identify missing edge cases, failure modes, or unclear boundaries in this skill.',
+      skillTestPrompts: 'Suggest test prompts',
+      skillTestPromptsPrompt:
+        'Suggest 4–5 realistic test prompts to verify that an AI agent follows this skill properly.',
+      summarizeFolder: 'Summarize this folder',
+      summarizeFolderPrompt:
+        'Give me a concise overview of the notes in this folder and their main topics.',
+      folderTasks: 'Find open tasks',
+      folderTasksPrompt: 'Find all open tasks and action items across the notes in this folder.',
+      folderInsights: 'Find themes & insights',
+      folderInsightsPrompt:
+        'Identify recurring themes, connections, and open questions across the notes in this folder.',
+      folderBrief: 'Draft a brief from these notes',
+      folderBriefPrompt:
+        'Synthesize the notes in this folder into one structured brief with key conclusions and next steps.',
+      allTasks: 'Review my open tasks',
+      allTasksPrompt: 'Find my open tasks across recent notes and highlight the most urgent ones.',
+      recapRecent: 'Recap recent notes',
+      recapRecentPrompt: 'Recap what I have been working on recently based on my latest notes.',
+      allInsights: 'Find connections & insights',
+      allInsightsPrompt:
+        'Analyze my recent notes for interesting connections, recurring themes, and unresolved questions.',
+      organizeNotes: 'Help organize my notes',
+      organizeNotesPrompt:
+        'Look at my recent unsorted notes and suggest how to organize or follow up on them.',
+      recapDays: 'Recap my recent days',
+      recapDaysPrompt:
+        'Summarize key accomplishments, decisions, and unfinished items from my recent daily notes.',
+      prioritizeToday: 'Suggest priorities for today',
+      prioritizeTodayPrompt:
+        'Based on my recent daily notes and open tasks, suggest top priorities for today.',
+      summarizeLinks: 'Summarize recent links',
+      summarizeLinksPrompt:
+        'Summarize my recently saved links and highlight the most useful insights.',
+      groupLinks: 'Group saved links by topic',
+      groupLinksPrompt: 'Group my saved links by topic and summarize what each group covers.',
+      findLinksPrefill: 'Search links by topic',
+      findLinksPrefillText: 'Find my saved links about ',
+      overviewSkills: 'Overview my skills',
+      overviewSkillsPrompt:
+        'Give me a concise overview of my active skills and what each one covers.',
+      auditSkills: 'Spot overlaps or gaps',
+      auditSkillsPrompt:
+        'Check my skills for overlapping instructions, conflicts, or missing coverage.',
+      draftSkill: 'Draft a new skill',
+      draftSkillPrefill: 'Help me draft a new skill for ',
     },
   },
   updates: {
@@ -418,10 +496,12 @@ const en = {
     code: 'Code',
     link: 'Add link',
     editLink: 'Edit link',
+    text: 'Text',
     heading1: 'Heading 1',
     heading2: 'Heading 2',
     bulletList: 'Bulleted list',
     taskList: 'Checklist',
+    toggle: 'Toggle list',
     newNote: 'New note',
     newFolder: 'New folder',
     pasteBlocked: 'Paste with Ctrl+V: clipboard access was denied.',
@@ -432,6 +512,7 @@ const en = {
   },
   slash: {
     title: 'Insert block',
+    text: 'Text',
     h1: 'Heading 1',
     h2: 'Heading 2',
     h3: 'Heading 3',
@@ -448,6 +529,38 @@ const en = {
     divider: 'Divider',
     image: 'Image',
     file: 'Attach file',
+  },
+  blockMenu: {
+    handleLabel: 'Drag to move, click for block actions',
+    searchPlaceholder: 'Search actions…',
+    noActions: 'No matching actions',
+    turnInto: 'Turn into',
+    duplicate: 'Duplicate',
+    copy: 'Copy',
+    copied: 'Block copied',
+    delete: 'Delete',
+    comment: 'Comment',
+    askAi: 'Ask AI',
+    stats: '{{words}} words, {{chars}} characters',
+    types: {
+      text: 'Text',
+      h1: 'Heading 1',
+      h2: 'Heading 2',
+      h3: 'Heading 3',
+      h4: 'Heading 4',
+      bulletList: 'Bulleted list',
+      orderedList: 'Numbered list',
+      taskList: 'Checklist',
+      details: 'Toggle list',
+      quote: 'Quote',
+      callout: 'Callout',
+      codeBlock: 'Code block',
+      table: 'Table',
+      divider: 'Divider',
+      image: 'Image',
+      file: 'File',
+      appBlock: 'Interactive app',
+    },
   },
   appBlock: {
     untitled: 'Interactive app',

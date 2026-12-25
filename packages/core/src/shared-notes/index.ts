@@ -912,6 +912,7 @@ export class SharedNotes {
        VALUES (?, ?, 'owner', ?, ?, ?)`,
       [sharedId, localFolderId, folderKey, this.userId, folder.name],
     )
+    await this.migrateFolderOrder(localFolderId, sharedId, true)
     // Its notes go up now, so people invited next find them there.
     await this.sync()
     return sharedId
@@ -1336,6 +1337,7 @@ export class SharedNotes {
          VALUES (?, ?, ?, ?, ?, ?)`,
         [f.folderId, folderId, f.role, folderKey, f.ownerId, serverName],
       )
+      if (own) await this.migrateFolderOrder(folderId, f.folderId, false)
       report.folders++
       row = {
         shared_id: f.folderId,
@@ -1540,10 +1542,34 @@ export class SharedNotes {
     )
   }
 
+  /** Copies any personal folder-order entry to the new canonical key when sharing/unsharing. */
+  private async migrateFolderOrder(fromKey: string, toKey: string, overwrite: boolean) {
+    if (fromKey === toKey) return
+    const ts = this.now()
+    const conflictClause = overwrite
+      ? `ON CONFLICT (folder_key) DO UPDATE SET
+           sort = excluded.sort,
+           updated_at = excluded.updated_at,
+           dirty = 1,
+           local_rev = folder_order.local_rev + 1`
+      : 'ON CONFLICT (folder_key) DO NOTHING'
+    await this.db.execute(
+      `INSERT INTO folder_order (folder_key, sort, updated_at, sync_version, dirty, local_rev)
+       SELECT ?, sort, ?, 0, 1, 1
+         FROM folder_order
+        WHERE folder_key = ?
+       ${conflictClause}`,
+      [toKey, ts, fromKey],
+    )
+  }
+
   /** Forgets a shared folder here: a member's copy is deleted, the owner's folder stays. */
   private async dropFolder(row: FolderRow) {
     await this.db.execute('DELETE FROM shared_folders WHERE shared_id = ?', [row.shared_id])
-    if (row.owner_id === this.userId) return
+    if (row.owner_id === this.userId) {
+      await this.migrateFolderOrder(row.shared_id, row.folder_id, true)
+      return
+    }
     const [local] = await this.db.query<{ shared_id: string | null }>(
       'SELECT shared_id FROM folders WHERE id = ?',
       [row.folder_id],

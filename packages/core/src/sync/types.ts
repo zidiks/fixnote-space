@@ -69,10 +69,20 @@ export interface RemoteLinkFolderItem {
   seq: number
 }
 
+export interface RemoteFolderOrder {
+  /** Canonical folder key: `shared_id` for root shared folders, `folder.id` for personal folders and shared subfolders. */
+  folderKey: string
+  sort: number
+  updatedAt: number
+  version: number
+  seq: number
+}
+
 export type RemoteNoteWrite = Omit<RemoteNote, 'version' | 'seq'>
 export type RemoteFolderWrite = Omit<RemoteFolder, 'version' | 'seq'>
 export type RemoteLinkFolderWrite = Omit<RemoteLinkFolder, 'version' | 'seq'>
 export type RemoteLinkFolderItemWrite = Omit<RemoteLinkFolderItem, 'version' | 'seq'>
+export type RemoteFolderOrderWrite = Omit<RemoteFolderOrder, 'version' | 'seq'>
 
 export type PushResult<T> = { ok: true; version: number; seq: number } | { ok: false; current: T }
 
@@ -96,6 +106,12 @@ export interface SyncRemote {
     row: RemoteLinkFolderItemWrite,
     baseVersion: number,
   ): Promise<PushResult<RemoteLinkFolderItem> | null>
+  /** Per-account personal sidebar folder ordering (optional for older backends/tests). */
+  pullFolderOrder?(afterSeq: number, limit: number): Promise<RemoteFolderOrder[]>
+  pushFolderOrder?(
+    row: RemoteFolderOrderWrite,
+    baseVersion: number,
+  ): Promise<PushResult<RemoteFolderOrder> | null>
   /** Cloud E2EE note revision snapshots (optional for older backends/tests). */
   pushRevision?(row: RemoteNoteRevision): Promise<void>
   pullRevisions?(noteId: string, limit?: number): Promise<RemoteNoteRevision[]>

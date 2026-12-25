@@ -27,7 +27,11 @@ export function tauriUpdater(): AppUpdater {
     },
     check: async () => {
       if (!(await load()).updates) return null
-      const update = await check()
+      // Bypass intermediate proxy caches and bound stalled sockets so background checks stay crisp.
+      const update = await check({
+        headers: { 'Cache-Control': 'no-cache' },
+        timeout: 15_000,
+      })
       if (!update) return null
       return {
         version: update.version,

@@ -41,7 +41,7 @@ import { platform } from '../lib/platform'
 import { useDeleteWithUndo, useFolders, useMoveNote, useSetPinned } from '../lib/queries'
 import { useNotePress } from '../lib/selection'
 import { formatCardDate } from '../lib/time'
-import { CheckSquareIcon, FolderIcon, PinIcon } from './SidebarIcons'
+import { CheckSquareIcon, FolderIcon } from './SidebarIcons'
 import { exportSkillMarkdown } from './SkillDialogs'
 
 const LOCAL_IMG_SRC = /^(data:image\/|blob:)/i
@@ -133,7 +133,7 @@ function Thumb({ src, small = false }: { src: string; small?: boolean }) {
       draggable={false}
       className={cn(
         'shrink-0 rounded-lg border object-cover',
-        small ? 'mt-0.5 size-11 self-start rounded-md' : 'size-16 self-center',
+        small ? 'mt-0.5 size-9 self-start rounded-md' : 'size-16 self-center',
       )}
       onError={(e) => {
         e.currentTarget.style.display = 'none'
@@ -264,7 +264,7 @@ function CommentBadge({ sharedId }: { sharedId: string | null }) {
 function useMarks(
   note: NoteSummary,
   inFolder: string | undefined,
-  opts?: { quietIcons?: boolean; hideShared?: boolean },
+  opts?: { quietIcons?: boolean; hideShared?: boolean; hidePin?: boolean },
 ) {
   const { t } = useTranslation()
   const folders = useFolders().data ?? []
@@ -275,15 +275,8 @@ function useMarks(
   const quiet = opts?.quietIcons
   return (
     <>
-      {note.pinnedAt !== null ? (
-        quiet ? (
-          <PinIcon
-            className="size-3.5 shrink-0 text-muted-foreground"
-            aria-label={t('pin.pinned')}
-          />
-        ) : (
-          <Pin className="size-3.5 shrink-0 text-brand" aria-label={t('pin.pinned')} />
-        )
+      {note.pinnedAt !== null && !opts?.hidePin ? (
+        <Pin className="size-3.5 shrink-0 text-brand" aria-label={t('pin.pinned')} />
       ) : null}
       {note.sharedId && !opts?.hideShared ? (
         <Users className="size-3.5 shrink-0 text-brand" aria-label={t('people.badge')} />
@@ -512,7 +505,7 @@ function NoteSnippetView({
   const hasUnreadComments = useCommentAlerts((s) =>
     Boolean(note.sharedId && s.bySharedId[note.sharedId]),
   )
-  const marks = useMarks(note, inFolder, { quietIcons: true, hideShared: true })
+  const marks = useMarks(note, inFolder, { quietIcons: true, hideShared: true, hidePin: true })
   const press = useNotePress(note)
   const text = excerpt ?? note.excerpt
   const hasSubfolder = Boolean(
@@ -523,7 +516,6 @@ function NoteSnippetView({
   )
   const hasMeta = Boolean(
     note.type === 'daily' ||
-      note.pinnedAt !== null ||
       hasUnreadComments ||
       note.skill ||
       note.url ||

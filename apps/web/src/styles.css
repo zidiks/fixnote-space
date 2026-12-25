@@ -1619,3 +1619,32 @@
   background: color-mix(in oklab, var(--color-brand) 32%, transparent);
   outline: 1.5px solid color-mix(in oklab, var(--color-brand) 80%, transparent);
 }
+
+/* Notion-style block handle: selected block tint, dragging fade & insertion line (BlockHandle.tsx). */
+.fixnote-block-active {
+  background: color-mix(in oklab, var(--color-brand) 12%, transparent);
+  border-radius: 6px;
+  box-shadow: 0 0 0 5px color-mix(in oklab, var(--color-brand) 12%, transparent);
+}
+
+.fixnote-block-dragging {
+  opacity: 0.35;
+  transition: opacity 120ms ease;
+}
+
+.fixnote-block-drop-line {
+  height: 2px;
+  border-radius: 999px;
+  background: var(--color-brand);
+}
+
+.fixnote-block-drop-line::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-brand);
+}

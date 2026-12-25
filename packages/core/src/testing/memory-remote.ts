@@ -1,6 +1,8 @@
 import type {
   PushResult,
   RemoteFolder,
+  RemoteFolderOrder,
+  RemoteFolderOrderWrite,
   RemoteFolderWrite,
   RemoteLinkFolder,
   RemoteLinkFolderItem,
@@ -18,6 +20,7 @@ export class MemoryRemote implements SyncRemote {
   readonly folders = new Map<string, RemoteFolder>()
   readonly linkFolders = new Map<string, RemoteLinkFolder>()
   readonly linkFolderItems = new Map<string, RemoteLinkFolderItem>()
+  readonly folderOrder = new Map<string, RemoteFolderOrder>()
   /** Called before a push is applied; lets tests simulate edits racing the network. */
   beforePush?: () => Promise<void>
 
@@ -55,6 +58,7 @@ export class MemoryRemote implements SyncRemote {
   pullLinkFolders = (after: number, limit: number) => this.read(this.linkFolders, after, limit)
   pullLinkFolderItems = (after: number, limit: number) =>
     this.read(this.linkFolderItems, after, limit)
+  pullFolderOrder = (after: number, limit: number) => this.read(this.folderOrder, after, limit)
   pushNote = (row: RemoteNoteWrite, base: number) => this.writeByKey(this.notes, row.id, row, base)
   pushFolder = (row: RemoteFolderWrite, base: number) =>
     this.writeByKey(this.folders, row.id, row, base)
@@ -62,4 +66,6 @@ export class MemoryRemote implements SyncRemote {
     this.writeByKey(this.linkFolders, row.id, row, base)
   pushLinkFolderItem = (row: RemoteLinkFolderItemWrite, base: number) =>
     this.writeByKey(this.linkFolderItems, row.noteId, row, base)
+  pushFolderOrder = (row: RemoteFolderOrderWrite, base: number) =>
+    this.writeByKey(this.folderOrder, row.folderKey, row, base)
 }

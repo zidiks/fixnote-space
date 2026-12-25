@@ -64,7 +64,7 @@ const FOLDER_COUNTS_CTE = `WITH folder_counts(folder_id, cnt) AS (
   ) GROUP BY folder_id
 )`
 
-const FOLDER_COLUMNS = `f.id, f.parent_id, f.name, f.sort,
+const FOLDER_COLUMNS = `f.id, f.parent_id, f.name, COALESCE(fo.sort, f.sort) AS sort,
   COALESCE(fc.cnt, 0) AS note_count,
   sf.role AS shared_role`
 
@@ -937,7 +937,8 @@ export class NotesRepo {
        LEFT JOIN folders f ON f.deleted_at IS NULL
        LEFT JOIN folder_counts fc ON fc.folder_id = f.id
        LEFT JOIN shared_folders sf ON sf.folder_id = f.id
-       ORDER BY f.sort, f.name COLLATE NOCASE`,
+       LEFT JOIN folder_order fo ON fo.folder_key = COALESCE(sf.shared_id, f.id)
+       ORDER BY COALESCE(fo.sort, f.sort), f.name COLLATE NOCASE`,
     )
     const row = rows[0]
     return {
@@ -1177,8 +1178,9 @@ export class NotesRepo {
          FROM folders f
          LEFT JOIN folder_counts fc ON fc.folder_id = f.id
          LEFT JOIN shared_folders sf ON sf.folder_id = f.id
+         LEFT JOIN folder_order fo ON fo.folder_key = COALESCE(sf.shared_id, f.id)
         WHERE f.deleted_at IS NULL
-        ORDER BY f.sort, f.name COLLATE NOCASE`,
+        ORDER BY COALESCE(fo.sort, f.sort), f.name COLLATE NOCASE`,
     )
     return foldersFromRows(rows)
   }
@@ -1190,7 +1192,11 @@ export class NotesRepo {
     const id = this.newId()
     const ts = this.now()
     const [max] = await this.db.query<{ m: number | null }>(
-      'SELECT max(sort) AS m FROM folders WHERE parent_id IS ? AND deleted_at IS NULL',
+      `SELECT max(COALESCE(fo.sort, f.sort)) AS m
+         FROM folders f
+         LEFT JOIN shared_folders sf ON sf.folder_id = f.id
+         LEFT JOIN folder_order fo ON fo.folder_key = COALESCE(sf.shared_id, f.id)
+        WHERE f.parent_id IS ? AND f.deleted_at IS NULL`,
       [parentId],
     )
     const sort = Number(max?.m ?? 0) + 1
@@ -1221,7 +1227,12 @@ export class NotesRepo {
     )
   }
 
-  /** Persists explicit sibling folder order (`sort = 1, 2, …`), synced with the folder rows. */
+  /**
+   * Persists explicit sibling folder order (`sort = 1, 2, …`) for this account only.
+   * Stored in `folder_order` keyed by canonical folder key (`COALESCE(sf.shared_id, f.id)`),
+   * so reordering personal, shared, or view-only folders syncs across this user's devices
+   * without affecting any other collaborator's sidebar order.
+   */
   async reorderFolders(orderedIds: string[]): Promise<void> {
     if (!orderedIds.length) return
     const ts = this.now()
@@ -1229,11 +1240,38 @@ export class NotesRepo {
       for (let i = 0; i < orderedIds.length; i++) {
         const id = orderedIds[i]
         if (!id) continue
-        await tx.execute(
-          `UPDATE folders SET sort = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
-            WHERE id = ? AND deleted_at IS NULL AND sort IS NOT ?`,
-          [i + 1, ts, id, i + 1],
+        const [row] = await tx.query<{
+          id: string
+          shared_id: string | null
+          folder_key: string
+        }>(
+          `SELECT f.id, f.shared_id, COALESCE(sf.shared_id, f.id) AS folder_key
+             FROM folders f
+             LEFT JOIN shared_folders sf ON sf.folder_id = f.id
+            WHERE f.id = ? AND f.deleted_at IS NULL`,
+          [id],
         )
+        if (!row) continue
+        const sort = i + 1
+        await tx.execute(
+          `INSERT INTO folder_order (folder_key, sort, updated_at, sync_version, dirty, local_rev)
+           VALUES (?, ?, ?, 0, 1, 1)
+           ON CONFLICT (folder_key) DO UPDATE SET
+             sort = excluded.sort,
+             updated_at = excluded.updated_at,
+             dirty = 1,
+             local_rev = folder_order.local_rev + 1`,
+          [row.folder_key, sort, ts],
+        )
+        // Personal folders also update `folders.sort` for backward compatibility with older servers;
+        // shared member folders (`shared_id IS NOT NULL`) never touch `folders` or shared layout.
+        if (row.shared_id === null) {
+          await tx.execute(
+            `UPDATE folders SET sort = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+              WHERE id = ? AND deleted_at IS NULL AND shared_id IS NULL AND sort IS NOT ?`,
+            [sort, ts, id, sort],
+          )
+        }
       }
     })
   }

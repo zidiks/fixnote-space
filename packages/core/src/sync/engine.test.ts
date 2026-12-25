@@ -503,4 +503,70 @@ describe('SyncEngine', () => {
     expect(await a.engine.pendingCount()).toBe(0)
     expect(await b.engine.pendingCount()).toBe(0)
   })
+
+  it('syncs per-account personal folder ordering across devices, including member shared folders with distinct local IDs', async () => {
+    const a = await device('a')
+    const b = await device('b')
+
+    const personal1 = await a.repo.createFolder('Personal 1')
+    const personal2 = await a.repo.createFolder('Personal 2')
+    await a.engine.sync()
+    await b.engine.sync()
+
+    // Simulate a view-only shared folder from another user: Device A and Device B have DIFFERENT
+    // local folder IDs, linked to the same canonical `shared_id`.
+    const sharedId = 'shared-folder-canonical-id'
+    await a.db.execute(
+      `INSERT INTO folders (id, parent_id, name, sort, created_at, updated_at, shared_id, dirty)
+       VALUES ('local-shared-a', NULL, 'Team Docs', 10, 1000, 1000, ?, 0)`,
+      [sharedId],
+    )
+    await a.db.execute(
+      `INSERT INTO shared_folders (shared_id, folder_id, role, folder_key, owner_id, name)
+       VALUES (?, 'local-shared-a', 'view', 'k', 'other-owner', 'Team Docs')`,
+      [sharedId],
+    )
+    await b.db.execute(
+      `INSERT INTO folders (id, parent_id, name, sort, created_at, updated_at, shared_id, dirty)
+       VALUES ('local-shared-b', NULL, 'Team Docs', 10, 1000, 1000, ?, 0)`,
+      [sharedId],
+    )
+    await b.db.execute(
+      `INSERT INTO shared_folders (shared_id, folder_id, role, folder_key, owner_id, name)
+       VALUES (?, 'local-shared-b', 'view', 'k', 'other-owner', 'Team Docs')`,
+      [sharedId],
+    )
+
+    // Device A puts the view-only shared folder first, then Personal 2, then Personal 1.
+    await a.repo.reorderFolders(['local-shared-a', personal2.id, personal1.id])
+    expect((await a.repo.listFolders()).map((f) => f.name)).toEqual([
+      'Team Docs',
+      'Personal 2',
+      'Personal 1',
+    ])
+    // Member shared folder must NOT mark `folders` dirty (never pushed as personal or into shared layout).
+    const [sharedRow] = await a.db.query<{ dirty: number }>(
+      "SELECT dirty FROM folders WHERE id = 'local-shared-a'",
+    )
+    expect(Number(sharedRow?.dirty)).toBe(0)
+
+    // Sync Device A -> server -> Device B.
+    await a.engine.sync()
+    expect(await a.engine.pendingCount()).toBe(0)
+    expect(remote.folderOrder.get(sharedId)?.sort).toBe(1)
+
+    await b.engine.sync()
+    expect(await b.engine.pendingCount()).toBe(0)
+    // Device B (with its own local ID 'local-shared-b') gets the exact same personal ordering!
+    expect((await b.repo.listFolders()).map((f) => f.name)).toEqual([
+      'Team Docs',
+      'Personal 2',
+      'Personal 1',
+    ])
+    expect((await b.repo.navigation()).folders.map((f) => f.name)).toEqual([
+      'Team Docs',
+      'Personal 2',
+      'Personal 1',
+    ])
+  })
 })

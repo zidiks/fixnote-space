@@ -11,6 +11,8 @@ import {
   type InboxItem,
   type PushResult,
   type RemoteFolder,
+  type RemoteFolderOrder,
+  type RemoteFolderOrderWrite,
   type RemoteFolderWrite,
   type RemoteLinkFolder,
   type RemoteLinkFolderItem,
@@ -57,6 +59,7 @@ interface ServerState {
   folders: Record<string, RemoteFolder>
   linkFolders?: Record<string, RemoteLinkFolder>
   linkFolderItems?: Record<string, RemoteLinkFolderItem>
+  folderOrder?: Record<string, RemoteFolderOrder>
   revisions?: Record<string, RemoteNoteRevision[]>
   keys: Record<string, UserKeysRow>
   session: Session | null
@@ -228,6 +231,19 @@ const remote: SyncRemote = {
     const next: RemoteLinkFolderItem = { ...row, version: base + 1, seq: ++s.seq }
     map[row.noteId] = next
     s.linkFolderItems = map
+    save(s)
+    return { ok: true, version: next.version, seq: next.seq }
+  },
+  pullFolderOrder: async (after, limit) => read(load().folderOrder ?? {}, after, limit),
+  pushFolderOrder: async (row: RemoteFolderOrderWrite, base) => {
+    devRequirePro()
+    const s = load()
+    const map = s.folderOrder ?? {}
+    const current = map[row.folderKey]
+    if ((current?.version ?? 0) !== base && current) return { ok: false, current }
+    const next: RemoteFolderOrder = { ...row, version: base + 1, seq: ++s.seq }
+    map[row.folderKey] = next
+    s.folderOrder = map
     save(s)
     return { ok: true, version: next.version, seq: next.seq }
   },

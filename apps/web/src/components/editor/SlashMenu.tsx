@@ -18,6 +18,7 @@ import {
   Paperclip,
   StickyNote,
   Table2,
+  Type,
   Zap,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -87,6 +88,17 @@ export function SlashMenu({
 
   const allItems = useMemo<SlashItem[]>(
     () => [
+      {
+        id: 'text',
+        icon: Type,
+        label: t('slash.text'),
+        keywords: 'text paragraph normal plain body default текст абзац обычный texto parrafo',
+        run: (e, r) => {
+          let c = e.chain().focus().deleteRange(r)
+          if (e.isActive('details')) c = c.unsetDetails()
+          c.clearNodes().setParagraph().run()
+        },
+      },
       {
         id: 'h1',
         icon: Heading1,

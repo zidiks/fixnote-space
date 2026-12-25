@@ -3,6 +3,8 @@ import type {
   NoteType,
   PushResult,
   RemoteFolder,
+  RemoteFolderOrder,
+  RemoteFolderOrderWrite,
   RemoteFolderWrite,
   RemoteLinkFolder,
   RemoteLinkFolderItem,
@@ -66,6 +68,14 @@ interface LinkFolderItemRow {
   seq: number
 }
 
+interface FolderOrderRow {
+  folder_key: string
+  sort: number
+  updated_at: number
+  version: number
+  seq: number
+}
+
 type PushResponse<Row> = { ok: true; version: number; seq: number } | { ok: false; current: Row }
 
 // All columns: a server without a newer column (pinned_at before its migration) still syncs.
@@ -75,6 +85,7 @@ const FOLDER_COLUMNS =
 const LINK_FOLDER_COLUMNS =
   'id, name_sealed, sort, created_at, updated_at, deleted_at, version, seq'
 const LINK_FOLDER_ITEM_COLUMNS = 'note_id, link_folder_id, updated_at, version, seq'
+const FOLDER_ORDER_COLUMNS = 'folder_key, sort, updated_at, version, seq'
 
 const n = (v: number | string | null) => (v === null ? null : Number(v))
 
@@ -121,6 +132,14 @@ const toLinkFolder = (r: LinkFolderRow): RemoteLinkFolder => ({
 const toLinkFolderItem = (r: LinkFolderItemRow): RemoteLinkFolderItem => ({
   noteId: r.note_id,
   linkFolderId: r.link_folder_id,
+  updatedAt: Number(r.updated_at),
+  version: Number(r.version),
+  seq: Number(r.seq),
+})
+
+const toFolderOrder = (r: FolderOrderRow): RemoteFolderOrder => ({
+  folderKey: r.folder_key,
+  sort: Number(r.sort),
   updatedAt: Number(r.updated_at),
   version: Number(r.version),
   seq: Number(r.seq),
@@ -250,6 +269,34 @@ export function supabaseRemote(client: SupabaseClient): SyncRemote {
         throw toError(error)
       }
       return unwrap(data as PushResponse<LinkFolderItemRow>, toLinkFolderItem)
+    },
+    async pullFolderOrder(after, limit) {
+      const { data, error } = await client
+        .from('folder_order')
+        .select(FOLDER_ORDER_COLUMNS)
+        .gt('seq', after)
+        .order('seq')
+        .limit(limit)
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') return []
+        throw toError(error)
+      }
+      return (data as FolderOrderRow[]).map(toFolderOrder)
+    },
+    async pushFolderOrder(row: RemoteFolderOrderWrite, baseVersion) {
+      const { data, error } = await client.rpc('push_folder_order', {
+        p_row: {
+          folder_key: row.folderKey,
+          sort: row.sort,
+          updated_at: row.updatedAt,
+        },
+        p_base_version: baseVersion,
+      })
+      if (error) {
+        if (error.code === '42883' || error.code === 'PGRST202') return null
+        throw toError(error)
+      }
+      return unwrap(data as PushResponse<FolderOrderRow>, toFolderOrder)
     },
     async pushRevision(row: RemoteNoteRevision) {
       const { error } = await client.rpc('push_note_revision', {

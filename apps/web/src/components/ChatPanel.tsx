@@ -22,16 +22,24 @@ import {
 } from '@fixnote/ui'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import {
+  AlignLeft,
   ArrowUp,
+  Calendar,
   Check,
   ChevronDown,
+  Clock,
   Ellipsis,
   FileText,
   Folder,
+  Languages,
   Layers,
+  ListChecks,
+  ListOrdered,
   Mic,
   RotateCcw,
+  Search,
   Settings,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -70,18 +78,23 @@ import { registerVoiceSink, toggleVoice, useVoice } from '../lib/voice/voice'
 import { AssistantAvatar } from './AssistantAvatar'
 import { AgentActivity, AgentConfirm, AnswerChanges, ContextRing } from './chat/AgentParts'
 import { AnswerText } from './chat/AnswerText'
+import {
+  buildChatEmptyActions,
+  type ChatEmptyAction,
+  type ChatEmptyActionIcon,
+} from './chat/empty-actions'
 import { ModelPicker } from './chat/ModelPicker'
 import { VoiceMessage } from './chat/VoiceMessage'
 import { WindowControls } from './WindowControls'
 
-/** Scope that follows what is open: the note, the folder, or everything. */
-function useRouteScope(): ChatScope {
+/** Scope and active note context following what is open on screen. */
+function useRouteContext() {
   const route = useUi((s) => s.route)
   const folders = useFolders().data
   // The open note, or the one shown beside a list in the notes layout.
   const openId = useOpenNoteId()
   const note = useNote(openId ?? '', { enabled: Boolean(openId) })
-  return useMemo(() => {
+  const routeScope = useMemo<ChatScope>(() => {
     if (openId && note.data) return { kind: 'note', id: note.data.id, title: note.data.title }
     if (route.kind === 'folder') {
       const f = folders?.find((x) => x.id === route.id)
@@ -89,6 +102,20 @@ function useRouteScope(): ChatScope {
     }
     return { kind: 'all' }
   }, [openId, route, folders, note.data])
+  return { route, routeScope, openNote: openId ? (note.data ?? null) : null }
+}
+
+const EMPTY_ACTION_ICONS: Record<ChatEmptyActionIcon, typeof AlignLeft> = {
+  summary: AlignLeft,
+  tasks: ListChecks,
+  translate: Languages,
+  insights: Search,
+  priority: ListOrdered,
+  sparkles: Sparkles,
+  brief: FileText,
+  calendar: Calendar,
+  folder: Folder,
+  clock: Clock,
 }
 
 function useScopeLabel() {
@@ -504,7 +531,7 @@ export function ChatPanel() {
   const messages = useAssistant((s) => s.messages)
   const status = useAssistant((s) => s.status)
   const scopeMode = useAssistant((s) => s.scopeMode)
-  const routeScope = useRouteScope()
+  const { route, routeScope, openNote } = useRouteContext()
   const label = useScopeLabel()
   const scope: ChatScope = scopeMode === 'all' ? { kind: 'all' } : routeScope
   const [confirmClear, setConfirmClear] = useState(false)
@@ -564,12 +591,26 @@ export function ChatPanel() {
 
   const send = () => sendPrompt(draft)
 
-  const suggestions = [
-    t('chat.suggestions.one'),
-    t('chat.suggestions.two'),
-    t('chat.suggestions.three'),
-  ]
+  const emptyActions = useMemo(
+    () => buildChatEmptyActions({ scope, scopeMode, route, openNote }),
+    [openNote, route, scope, scopeMode],
+  )
   const canSend = !busy && !(needsAccount && phase !== 'ready')
+
+  const runEmptyAction = (action: ChatEmptyAction) => {
+    const text = t(action.textKey)
+    if (action.mode === 'prefill') {
+      setDraft(text)
+      requestAnimationFrame(() => {
+        const el = input.current
+        if (!el) return
+        el.focus()
+        el.setSelectionRange(text.length, text.length)
+      })
+      return
+    }
+    sendPrompt(text)
+  }
 
   const retry = (m: ChatEntry) => {
     const i = messages.findIndex((x) => x.id === m.id)
@@ -662,26 +703,29 @@ export function ChatPanel() {
       {messages.length ? (
         <ChatHistory messages={messages} onRetry={retry} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-5 py-6 text-center">
-          <AssistantAvatar size={48} />
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            {t('chat.welcomeHeading')}
-          </h2>
-          <p className="max-w-[306px] text-[13px] leading-5 text-muted-foreground">
-            {t('chat.welcomeBody')}
-          </p>
-          <div className="flex flex-col items-center gap-2">
-            {suggestions.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                disabled={!canSend}
-                onClick={() => sendPrompt(prompt)}
-                className="inline-flex h-8 max-w-full items-center rounded-full border bg-card px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
-              >
-                <span className="truncate">{prompt}</span>
-              </button>
-            ))}
+        <div className="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 pt-6 pb-4">
+          <div className="flex flex-col items-start">
+            <AssistantAvatar size={40} />
+            <h2 className="mt-3 text-[17px] font-semibold tracking-tight text-foreground">
+              {t('chat.welcomeHeading')}
+            </h2>
+            <div className="mt-2.5 flex w-full flex-col gap-0.5">
+              {emptyActions.map((action) => {
+                const Icon = EMPTY_ACTION_ICONS[action.icon]
+                return (
+                  <button
+                    key={action.id}
+                    type="button"
+                    disabled={!canSend}
+                    onClick={() => runEmptyAction(action)}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{t(action.labelKey)}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </div>
       )}
