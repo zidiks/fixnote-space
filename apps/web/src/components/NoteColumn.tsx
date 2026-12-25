@@ -406,13 +406,14 @@ function Notes({
     if (section.group) rows.push({ key: section.key, title: label(section.group) })
     rows.push(...section.notes)
   }
+  const startsWithNote = Boolean(rows[0] && 'id' in rows[0])
   return (
     <>
       <VirtualList
         items={rows}
         itemKey={(row) => ('id' in row ? row.id : `header:${row.key}`)}
         estimate={(row) => ('id' in row ? 68 : 32)}
-        className="relative z-[1]"
+        className={cn('relative z-[1]', startsWithNote && 'pt-3')}
         render={(row) =>
           'id' in row ? (
             <div className="pb-0.5">
@@ -457,7 +458,7 @@ function SearchResults({
         items={hits}
         itemKey={(hit) => hit.note.id}
         estimate={() => 68}
-        className="relative z-[1]"
+        className="relative z-[1] pt-3"
         render={(h) => (
           <div className="pb-0.5">
             <NoteSnippet

@@ -77,7 +77,7 @@ import {
   type NoteEditorHandle,
   type SaveState,
 } from './editor/NoteEditor'
-import { LiveBar, useSharedLive } from './LiveBar'
+import { LiveBar, PendingLiveBar, useSharedLive } from './LiveBar'
 import { NewFolderDialog } from './NewFolderDialog'
 import { NoteHistoryPanel } from './NoteHistoryPanel'
 import { ShareDialog } from './ShareDialog'
@@ -153,7 +153,8 @@ export function NoteView({ id }: { id: string }) {
     Boolean(note.data?.skill),
   )
   // Links live on the server: not in a build without one, and never in local-only mode.
-  const hasServer = useAccount((s) => s.phase !== 'disabled')
+  const accountPhase = useAccount((s) => s.phase)
+  const hasServer = accountPhase !== 'disabled'
   const localOnly = useLlm((s) => s.localOnly)
   const canShare = hasServer && !localOnly
   const sharedId = note.data?.sharedId ?? null
@@ -546,11 +547,22 @@ export function NoteView({ id }: { id: string }) {
               await invalidate()
               if (saved.folderId) void syncLinkedProjectsForFolder(driver, saved.folderId)
             }
+            const inSharedFolder = Boolean(folder?.shared || folder?.access)
+            const showSharedBar = Boolean(
+              shared.live ||
+                (canShare &&
+                  (accountPhase === 'ready' || accountPhase === 'loading') &&
+                  ((n.sharedId && !shared.failed) || inSharedFolder)),
+            )
             return (
               <>
-                {shared.live && n.skill ? (
+                {showSharedBar && n.skill ? (
                   <div className="mt-3 overflow-hidden rounded-xl border border-sidebar-border bg-card/80 divide-y divide-border/60">
-                    <LiveBar live={shared.live} isSkill embedded />
+                    {shared.live ? (
+                      <LiveBar live={shared.live} isSkill embedded />
+                    ) : (
+                      <PendingLiveBar isSkill readOnly={Boolean(n.readOnly)} embedded />
+                    )}
                     <SkillHeader
                       note={n}
                       folderName={folder?.name}
@@ -561,7 +573,11 @@ export function NoteView({ id }: { id: string }) {
                   </div>
                 ) : (
                   <>
-                    {shared.live ? <LiveBar live={shared.live} /> : null}
+                    {shared.live ? (
+                      <LiveBar live={shared.live} />
+                    ) : showSharedBar ? (
+                      <PendingLiveBar readOnly={Boolean(n.readOnly)} />
+                    ) : null}
                     {n.skill ? (
                       <SkillHeader
                         note={n}

@@ -164,6 +164,30 @@ describe('link notes', () => {
     expect((await repo.listNotes({ filter: { folderId: a.id } })).items).toHaveLength(1)
   })
 
+  it('moves folders into another folder, between folders, and back to root while rejecting cycles', async () => {
+    const a = await repo.createFolder('Alpha')
+    const b = await repo.createFolder('Beta')
+    const c = await repo.createFolder('Gamma')
+
+    // Move Gamma inside Alpha.
+    await repo.moveFolder(c.id, a.id)
+    expect((await repo.listFolders()).find((f) => f.id === c.id)?.parentId).toBe(a.id)
+
+    // Move Alpha (with child Gamma) inside Beta -> allowed.
+    await repo.moveFolder(a.id, b.id)
+    expect((await repo.listFolders()).find((f) => f.id === a.id)?.parentId).toBe(b.id)
+
+    // Cycle: moving Beta inside Gamma or Alpha must fail.
+    await expect(repo.moveFolder(b.id, c.id)).rejects.toThrow()
+    await expect(repo.moveFolder(b.id, a.id)).rejects.toThrow()
+    await expect(repo.moveFolder(b.id, b.id)).rejects.toThrow()
+
+    // Pull Gamma back out to root right before Beta in one atomic call.
+    await repo.moveFolder(c.id, null, [c.id, b.id])
+    const roots = (await repo.listFolders()).filter((f) => f.parentId === null)
+    expect(roots.map((f) => f.id)).toEqual([c.id, b.id])
+  })
+
   it('manages personal link folders independently of sidebar workspace folders', async () => {
     const sidebarFolder = await repo.createFolder('Workspace Project')
     const lf1 = await repo.createLinkFolder('Design')

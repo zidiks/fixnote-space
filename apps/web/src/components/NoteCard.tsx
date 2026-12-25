@@ -264,7 +264,7 @@ function CommentBadge({ sharedId }: { sharedId: string | null }) {
 function useMarks(
   note: NoteSummary,
   inFolder: string | undefined,
-  opts?: { quietIcons?: boolean; hideShared?: boolean; hidePin?: boolean },
+  opts?: { quietIcons?: boolean; hideShared?: boolean; hidePin?: boolean; hideComments?: boolean },
 ) {
   const { t } = useTranslation()
   const folders = useFolders().data ?? []
@@ -281,7 +281,7 @@ function useMarks(
       {note.sharedId && !opts?.hideShared ? (
         <Users className="size-3.5 shrink-0 text-brand" aria-label={t('people.badge')} />
       ) : null}
-      <CommentBadge sharedId={note.sharedId} />
+      {!opts?.hideComments ? <CommentBadge sharedId={note.sharedId} /> : null}
       {note.skill ? (
         <>
           <span className="inline-flex shrink-0 items-center rounded bg-brand/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-brand">
@@ -502,10 +502,15 @@ function NoteSnippetView({
 }: ItemProps & { active?: boolean; excerpt?: React.ReactNode }) {
   const { t } = useTranslation()
   const folders = useFolders().data ?? []
-  const hasUnreadComments = useCommentAlerts((s) =>
-    Boolean(note.sharedId && s.bySharedId[note.sharedId]),
+  const unreadComments = useCommentAlerts((s) =>
+    note.sharedId ? s.bySharedId[note.sharedId] : undefined,
   )
-  const marks = useMarks(note, inFolder, { quietIcons: true, hideShared: true, hidePin: true })
+  const marks = useMarks(note, inFolder, {
+    quietIcons: true,
+    hideShared: true,
+    hidePin: true,
+    hideComments: true,
+  })
   const press = useNotePress(note)
   const text = excerpt ?? note.excerpt
   const hasSubfolder = Boolean(
@@ -515,12 +520,7 @@ function NoteSnippetView({
       folders.some((f) => f.id === note.folderId),
   )
   const hasMeta = Boolean(
-    note.type === 'daily' ||
-      hasUnreadComments ||
-      note.skill ||
-      note.url ||
-      hasSubfolder ||
-      note.tasks,
+    note.type === 'daily' || note.skill || note.url || hasSubfolder || note.tasks,
   )
 
   return (
@@ -538,16 +538,28 @@ function NoteSnippetView({
         {press.selecting ? <SelectMark selected={press.selected} className="mt-0.5" /> : null}
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
           <span className="flex flex-col gap-0.5">
-            <span className="flex items-center gap-1.5">
-              {note.skill || note.url ? <NoteItemIcon note={note} className="size-3.5" /> : null}
-              <span
-                className={cn(
-                  'block min-w-0 flex-1 truncate text-sm font-medium leading-5',
-                  !note.title && 'text-muted-foreground',
-                )}
-              >
-                {note.title || t('common.untitled')}
+            <span className="flex items-center gap-3">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                {note.skill || note.url ? <NoteItemIcon note={note} className="size-3.5" /> : null}
+                <span
+                  className={cn(
+                    'block min-w-0 flex-1 truncate text-sm font-medium leading-5',
+                    !note.title && 'text-muted-foreground',
+                  )}
+                >
+                  {note.title || t('common.untitled')}
+                </span>
               </span>
+              {unreadComments && unreadComments.total > 0 ? (
+                <span
+                  className="inline-block size-[5px] shrink-0 rounded-full bg-[#f14d4c]"
+                  title={t('comments.unreadBadge', { count: unreadComments.total })}
+                >
+                  <span className="sr-only">
+                    {t('comments.unreadBadge', { count: unreadComments.total })}
+                  </span>
+                </span>
+              ) : null}
             </span>
             {text ? (
               <span className="line-clamp-1 text-[13px] leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">

@@ -457,6 +457,46 @@ export function useFolderMutations() {
       },
       onSuccess: invalidate,
     }),
+    move: useMutation({
+      mutationFn: ({
+        id,
+        parentId,
+        orderedIds,
+      }: {
+        id: string
+        parentId: string | null
+        orderedIds?: string[]
+      }) => repo.moveFolder(id, parentId, orderedIds),
+      onMutate: async ({
+        id,
+        parentId,
+        orderedIds,
+      }: {
+        id: string
+        parentId: string | null
+        orderedIds?: string[]
+      }) => {
+        await qc.cancelQueries({ queryKey: keys.navigation })
+        const rank = orderedIds ? new Map(orderedIds.map((fid, i) => [fid, i + 1])) : null
+        qc.setQueryData<Awaited<ReturnType<NotesRepo['navigation']>>>(keys.navigation, (prev) => {
+          if (!prev) return prev
+          const folders = prev.folders
+            .map((f) => {
+              const sort = rank?.get(f.id)
+              if (f.id === id) {
+                return { ...f, parentId, ...(sort !== undefined ? { sort } : {}) }
+              }
+              return sort !== undefined ? { ...f, sort } : f
+            })
+            .sort(
+              (a, b) =>
+                a.sort - b.sort || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+            )
+          return { ...prev, folders }
+        })
+      },
+      onSuccess: invalidate,
+    }),
     remove: useMutation({
       mutationFn: (id: string) => repo.deleteFolder(id),
       onSuccess: invalidate,

@@ -46,11 +46,15 @@ export function ModelPicker() {
         <button
           type="button"
           aria-label={t('deviceModels.pick')}
-          className="flex max-w-[180px] min-w-0 items-center gap-1 rounded-full border bg-card px-2 py-0.5 font-medium text-foreground hover:bg-accent [&_svg]:size-3 [&_svg]:shrink-0"
+          className="flex h-7 max-w-[180px] min-w-0 items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs font-medium leading-none text-foreground hover:bg-accent"
         >
-          {settings.kind === 'fixnote' ? <Sparkles /> : <Cpu />}
+          {settings.kind === 'fixnote' ? (
+            <Sparkles className="size-3.5 shrink-0" />
+          ) : (
+            <Cpu className="size-3.5 shrink-0" />
+          )}
           <span className="truncate">{label}</span>
-          <ChevronDown className="opacity-60" />
+          <ChevronDown className="size-3 shrink-0 opacity-60" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">

@@ -236,7 +236,7 @@ export function MentionMenu({
       role="listbox"
       aria-label={t('comments.mentionHint')}
       style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: MENU_WIDTH }}
-      className="fixed z-50 max-h-70 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.97] duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]"
+      className="fixed z-50 max-h-70 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.97] duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]"
       onMouseDown={(e) => e.preventDefault()}
     >
       {items.map(({ member, display }, i) => {
@@ -256,7 +256,7 @@ export function MentionMenu({
               insert({ from: match.from, to: match.to }, member, display)
             }}
             className={cn(
-              'flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors',
+              'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left outline-none transition-colors',
               active && 'bg-accent text-accent-foreground',
             )}
           >

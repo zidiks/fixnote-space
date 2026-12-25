@@ -1228,6 +1228,156 @@ export class NotesRepo {
   }
 
   /**
+   * Moves a folder to a new parent (`null` = root) and optionally updates explicit per-account
+   * sibling order in the same transaction. Enforces cycle prevention, write permissions, and
+   * shared-folder boundaries (personal folders stay personal; subfolders of a shared folder stay
+   * within that same shared folder so private notes are never accidentally shared).
+   */
+  async moveFolder(id: string, parentId: string | null, orderedIds?: string[]): Promise<void> {
+    if (id === parentId) throw new Error('Cannot move folder into itself')
+    await this.assertWritableFolder(id)
+    await this.assertWritableFolder(parentId)
+    const [folder] = await this.db.query<{
+      id: string
+      parent_id: string | null
+      shared_id: string | null
+    }>('SELECT id, parent_id, shared_id FROM folders WHERE id = ? AND deleted_at IS NULL', [id])
+    if (!folder) throw new Error(`Folder ${id} not found`)
+
+    // Root shared folders stay top-level (they can be reordered via `reorderFolders`).
+    const [isSharedRoot] = await this.db.query<{ folder_id: string }>(
+      'SELECT folder_id FROM shared_folders WHERE folder_id = ?',
+      [id],
+    )
+    if (isSharedRoot && parentId !== null) {
+      throw new Error('Cannot move a shared folder inside another folder')
+    }
+
+    if (parentId !== null) {
+      const [target] = await this.db.query<{ id: string }>(
+        'SELECT id FROM folders WHERE id = ? AND deleted_at IS NULL',
+        [parentId],
+      )
+      if (!target) throw new Error(`Target folder ${parentId} not found`)
+
+      // Cycle check: target cannot be a descendant of `id`.
+      const [cycle] = await this.db.query<{ id: string }>(
+        `WITH RECURSIVE up(id, parent_id) AS (
+            SELECT id, parent_id FROM folders WHERE id = ?
+            UNION SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+          SELECT id FROM up WHERE id = ? LIMIT 1`,
+        [parentId, id],
+      )
+      if (cycle) throw new Error('Cannot move a folder into its own subfolder')
+    }
+
+    // Enforce shared-folder boundary: personal <-> personal, or within the same shared folder.
+    const sharedRootId = async (folderId: string | null): Promise<string | null> => {
+      if (!folderId) return null
+      const [row] = await this.db.query<{ shared_id: string }>(
+        `WITH RECURSIVE up(id, parent_id) AS (
+            SELECT id, parent_id FROM folders WHERE id = ?
+            UNION SELECT f.id, f.parent_id FROM folders f JOIN up ON f.id = up.parent_id)
+          SELECT s.shared_id FROM shared_folders s JOIN up ON s.folder_id = up.id LIMIT 1`,
+        [folderId],
+      )
+      return row?.shared_id ?? null
+    }
+    const [sourceShared, targetShared] = await Promise.all([
+      sharedRootId(id),
+      sharedRootId(parentId),
+    ])
+    if (sourceShared !== targetShared) {
+      throw new Error('Cannot move a folder across shared folder boundaries')
+    }
+
+    const ts = this.now()
+    await this.db.transaction(async (tx) => {
+      if (folder.parent_id !== parentId) {
+        await tx.execute(
+          `UPDATE folders SET parent_id = ?, updated_at = ?,
+                  dirty = CASE WHEN shared_id IS NULL THEN 1 ELSE 0 END, local_rev = local_rev + 1
+            WHERE id = ? AND deleted_at IS NULL`,
+          [parentId, ts, id],
+        )
+      }
+
+      if (orderedIds?.length) {
+        for (let i = 0; i < orderedIds.length; i++) {
+          const sibId = orderedIds[i]
+          if (!sibId) continue
+          const [row] = await tx.query<{
+            id: string
+            shared_id: string | null
+            folder_key: string
+          }>(
+            `SELECT f.id, f.shared_id, COALESCE(sf.shared_id, f.id) AS folder_key
+               FROM folders f
+               LEFT JOIN shared_folders sf ON sf.folder_id = f.id
+              WHERE f.id = ? AND f.deleted_at IS NULL`,
+            [sibId],
+          )
+          if (!row) continue
+          const sort = i + 1
+          await tx.execute(
+            `INSERT INTO folder_order (folder_key, sort, updated_at, sync_version, dirty, local_rev)
+             VALUES (?, ?, ?, 0, 1, 1)
+             ON CONFLICT (folder_key) DO UPDATE SET
+               sort = excluded.sort,
+               updated_at = excluded.updated_at,
+               dirty = 1,
+               local_rev = folder_order.local_rev + 1`,
+            [row.folder_key, sort, ts],
+          )
+          if (row.shared_id === null) {
+            await tx.execute(
+              `UPDATE folders SET sort = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+                WHERE id = ? AND deleted_at IS NULL AND shared_id IS NULL AND sort IS NOT ?`,
+              [sort, ts, sibId, sort],
+            )
+          }
+        }
+      } else if (folder.parent_id !== parentId) {
+        const [max] = await tx.query<{ m: number | null }>(
+          `SELECT max(COALESCE(fo.sort, f.sort)) AS m
+             FROM folders f
+             LEFT JOIN shared_folders sf ON sf.folder_id = f.id
+             LEFT JOIN folder_order fo ON fo.folder_key = COALESCE(sf.shared_id, f.id)
+            WHERE f.parent_id IS ? AND f.id != ? AND f.deleted_at IS NULL`,
+          [parentId, id],
+        )
+        const sort = Number(max?.m ?? 0) + 1
+        const [row] = await tx.query<{ shared_id: string | null; folder_key: string }>(
+          `SELECT f.shared_id, COALESCE(sf.shared_id, f.id) AS folder_key
+             FROM folders f
+             LEFT JOIN shared_folders sf ON sf.folder_id = f.id
+            WHERE f.id = ? AND f.deleted_at IS NULL`,
+          [id],
+        )
+        if (row) {
+          await tx.execute(
+            `INSERT INTO folder_order (folder_key, sort, updated_at, sync_version, dirty, local_rev)
+             VALUES (?, ?, ?, 0, 1, 1)
+             ON CONFLICT (folder_key) DO UPDATE SET
+               sort = excluded.sort,
+               updated_at = excluded.updated_at,
+               dirty = 1,
+               local_rev = folder_order.local_rev + 1`,
+            [row.folder_key, sort, ts],
+          )
+          if (row.shared_id === null) {
+            await tx.execute(
+              `UPDATE folders SET sort = ?, updated_at = ?, dirty = 1, local_rev = local_rev + 1
+                WHERE id = ? AND deleted_at IS NULL AND shared_id IS NULL AND sort IS NOT ?`,
+              [sort, ts, id, sort],
+            )
+          }
+        }
+      }
+    })
+  }
+
+  /**
    * Persists explicit sibling folder order (`sort = 1, 2, …`) for this account only.
    * Stored in `folder_order` keyed by canonical folder key (`COALESCE(sf.shared_id, f.id)`),
    * so reordering personal, shared, or view-only folders syncs across this user's devices

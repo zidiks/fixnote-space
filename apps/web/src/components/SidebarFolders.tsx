@@ -15,7 +15,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@fixnote/ui'
-import { FolderPlus, LogOut, MoreHorizontal, Pencil, Plug, Trash2, Users } from 'lucide-react'
+import {
+  CornerDownRight,
+  FolderPlus,
+  LogOut,
+  MoreHorizontal,
+  Pencil,
+  Plug,
+  Trash2,
+  Users,
+} from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
@@ -25,10 +34,13 @@ import { useRepo } from '../lib/db'
 import { useDeleteKeyHandler } from '../lib/delete-key'
 import { errorMessage } from '../lib/errors'
 import {
-  computeReorderedSiblingIds,
+  canReparentFolder,
+  computeOrderedSiblingIdsForMove,
+  type FolderDropTarget,
+  isDescendantFolder,
   isFolderDrag,
   lastVisibleDescendantId,
-  siblingAncestorOf,
+  resolveFolderDropTarget,
   startFolderDrag,
 } from '../lib/folder-drag'
 import { useListRoute } from '../lib/layout'
@@ -101,7 +113,7 @@ function NameInput({
 export function SidebarFolders() {
   const { t } = useTranslation()
   const folders = useFolders().data ?? EMPTY_FOLDERS
-  const { create, rename, reorder, remove } = useFolderMutations()
+  const { create, rename, reorder, move, remove } = useFolderMutations()
   // The folder listed: on screen, or (notes layout) beside the open note.
   const list = useListRoute()
   const navigate = useUi((s) => s.navigate)
@@ -142,18 +154,25 @@ export function SidebarFolders() {
   })
 
   // Notes dragged from a list: the folder under them lights up; a folded one unfolds after a
-  // moment, as in Finder. Folders dragged within the sidebar reorder siblings personally per account.
+  // moment, as in Finder. Folders dragged within the sidebar can reorder siblings or move into /
+  // out of folders with sticky hysteresis and zero-jitter visual slot indicators.
   const [dropOn, setDropOn] = useState<string | null>(null)
   const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null)
-  const [folderDrop, setFolderDrop] = useState<{
-    targetId: string
-    side: 'before' | 'after'
-  } | null>(null)
-  const draggingFolderRef = useRef<{ id: string; parentId: string | null } | null>(null)
+  const [folderDrop, setFolderDrop] = useState<FolderDropTarget | null>(null)
+  const draggingFolderRef = useRef<Folder | null>(null)
+  const folderDropRef = useRef<FolderDropTarget | null>(null)
+  folderDropRef.current = folderDrop
   const unfold = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null)
   const stopUnfold = () => {
     if (unfold.current) clearTimeout(unfold.current.timer)
     unfold.current = null
+  }
+  const clearFolderDrag = () => {
+    setDraggingFolderId(null)
+    setFolderDrop(null)
+    draggingFolderRef.current = null
+    folderDropRef.current = null
+    stopUnfold()
   }
   useEffect(() => {
     const end = () => {
@@ -161,6 +180,7 @@ export function SidebarFolders() {
       setDraggingFolderId(null)
       setFolderDrop(null)
       draggingFolderRef.current = null
+      folderDropRef.current = null
       if (unfold.current) clearTimeout(unfold.current.timer)
       unfold.current = null
     }
@@ -185,18 +205,55 @@ export function SidebarFolders() {
     return map
   }, [folders])
 
-  // Visual row where the folder-reorder insertion line renders: for `after` on an expanded folder,
-  // place it beneath the last visible descendant so the indicator matches the resulting position.
-  const folderDropIndicator = useMemo(() => {
-    if (!folderDrop) return null
-    if (folderDrop.side === 'before') {
-      return { rowId: folderDrop.targetId, edge: 'top' as const }
+  const draggedFolder = useMemo(
+    () => (draggingFolderId ? (folders.find((x) => x.id === draggingFolderId) ?? null) : null),
+    [draggingFolderId, folders],
+  )
+  const canDragToRoot = Boolean(
+    draggedFolder &&
+      draggedFolder.parentId !== null &&
+      canReparentFolder(folders, draggedFolder.id, null),
+  )
+
+  const commitFolderDrop = (dragged: Folder, drop: FolderDropTarget | null) => {
+    clearFolderDrag()
+    if (!drop) return
+    if (drop.mode === 'inside') {
+      const nextIds = computeOrderedSiblingIdsForMove(children, dragged, drop.targetId, null, 'end')
+      if (!nextIds) return
+      if (collapsed.has(drop.targetId)) toggle(drop.targetId)
+      move.mutate({ id: dragged.id, parentId: drop.targetId, orderedIds: nextIds })
+      return
     }
-    return {
-      rowId: lastVisibleDescendantId(children, collapsed, folderDrop.targetId),
-      edge: 'bottom' as const,
+    const nextIds = computeOrderedSiblingIdsForMove(
+      children,
+      dragged,
+      drop.parentId,
+      drop.targetId,
+      drop.mode,
+    )
+    if (!nextIds) return
+    if (dragged.parentId === drop.parentId) {
+      reorder.mutate(nextIds)
+    } else {
+      if (drop.parentId && collapsed.has(drop.parentId)) toggle(drop.parentId)
+      move.mutate({ id: dragged.id, parentId: drop.parentId, orderedIds: nextIds })
     }
-  }, [children, collapsed, folderDrop])
+  }
+
+  const sameDropTarget = (a: FolderDropTarget | null, b: FolderDropTarget | null): boolean => {
+    if (a === b) return true
+    if (!a || !b || a.mode !== b.mode || a.targetId !== b.targetId) return false
+    if (a.mode === 'inside' && b.mode === 'inside') return true
+    if (a.mode !== 'inside' && b.mode !== 'inside') {
+      return (
+        a.parentId === b.parentId &&
+        a.visualRowId === b.visualRowId &&
+        a.visualEdge === b.visualEdge
+      )
+    }
+    return false
+  }
 
   const rowDragProps = (f: Folder, kids: number, open: boolean) => ({
     draggable: renaming !== f.id,
@@ -206,16 +263,12 @@ export function SidebarFolders() {
         return
       }
       e.stopPropagation()
-      startFolderDrag(e.dataTransfer, f.id)
-      draggingFolderRef.current = { id: f.id, parentId: f.parentId }
+      startFolderDrag(e.dataTransfer, f.id, f.name)
+      draggingFolderRef.current = f
       setDraggingFolderId(f.id)
       setFolderDrop(null)
     },
-    onDragEnd: () => {
-      draggingFolderRef.current = null
-      setDraggingFolderId(null)
-      setFolderDrop(null)
-    },
+    onDragEnd: clearFolderDrag,
     onDragOver: (e: React.DragEvent) => {
       if (isNoteDrag(e.dataTransfer)) {
         if (f.access === 'view') return
@@ -230,21 +283,38 @@ export function SidebarFolders() {
       }
       const dragged = draggingFolderRef.current
       if (!dragged || !isFolderDrag(e.dataTransfer)) return
-      const sibling = siblingAncestorOf(folders, f.id, dragged.parentId)
-      if (!sibling || sibling.id === dragged.id) {
-        setFolderDrop(null)
+      const rect = e.currentTarget.getBoundingClientRect()
+      const ratioY =
+        rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0.5
+      const offsetX = e.clientX - rect.left
+      const next = resolveFolderDropTarget({
+        folders,
+        children,
+        collapsed,
+        draggedId: dragged.id,
+        hoveredId: f.id,
+        ratioY,
+        offsetX,
+        prev: folderDropRef.current,
+      })
+      if (!next) {
+        if (folderDropRef.current !== null) setFolderDrop(null)
+        if (unfold.current?.id === f.id) stopUnfold()
         return
       }
       e.preventDefault()
       e.dataTransfer.dropEffect = 'move'
-      let side: 'before' | 'after' = 'after'
-      if (sibling.id === f.id) {
-        const rect = e.currentTarget.getBoundingClientRect()
-        side = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      if (!sameDropTarget(folderDropRef.current, next)) {
+        setFolderDrop(next)
       }
-      setFolderDrop((prev) =>
-        prev?.targetId === sibling.id && prev.side === side ? prev : { targetId: sibling.id, side },
-      )
+      if (next.mode === 'inside' && kids && !open) {
+        if (unfold.current?.id !== f.id) {
+          stopUnfold()
+          unfold.current = { id: f.id, timer: setTimeout(() => toggle(f.id), UNFOLD_MS) }
+        }
+      } else if (unfold.current?.id === f.id) {
+        stopUnfold()
+      }
     },
     onDragLeave: (e: React.DragEvent) => {
       if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
@@ -264,28 +334,64 @@ export function SidebarFolders() {
       if (!dragged || !isFolderDrag(e.dataTransfer)) return
       e.preventDefault()
       e.stopPropagation()
-      const sibling = siblingAncestorOf(folders, f.id, dragged.parentId)
+      const rect = e.currentTarget.getBoundingClientRect()
+      const ratioY =
+        rect.height > 0 ? Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)) : 0.5
       const drop =
-        folderDrop ??
-        (sibling && sibling.id !== dragged.id
+        folderDropRef.current ??
+        resolveFolderDropTarget({
+          folders,
+          children,
+          collapsed,
+          draggedId: dragged.id,
+          hoveredId: f.id,
+          ratioY,
+          offsetX: e.clientX - rect.left,
+          prev: null,
+        })
+      commitFolderDrop(dragged, drop)
+    },
+  })
+
+  const rootEdgeDragProps = (edge: 'top' | 'bottom') => ({
+    onDragOver: (e: React.DragEvent) => {
+      const dragged = draggingFolderRef.current
+      if (!dragged || !isFolderDrag(e.dataTransfer)) return
+      if (dragged.parentId === null || !canReparentFolder(folders, dragged.id, null)) return
+      const roots = children.get(null) ?? EMPTY_FOLDERS
+      const anchor = edge === 'top' ? roots[0] : roots[roots.length - 1]
+      if (!anchor) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      const next: FolderDropTarget =
+        edge === 'top'
           ? {
-              targetId: sibling.id,
-              side:
-                sibling.id === f.id &&
-                e.clientY <
-                  e.currentTarget.getBoundingClientRect().top +
-                    e.currentTarget.getBoundingClientRect().height / 2
-                  ? ('before' as const)
-                  : ('after' as const),
+              mode: 'before',
+              targetId: anchor.id,
+              parentId: null,
+              depth: 0,
+              visualRowId: anchor.id,
+              visualEdge: 'top',
+              sourceRowId: '__root_top__',
             }
-          : null)
-      draggingFolderRef.current = null
-      setDraggingFolderId(null)
-      setFolderDrop(null)
-      if (!drop) return
-      const siblingIds = (children.get(dragged.parentId) ?? EMPTY_FOLDERS).map((x) => x.id)
-      const nextIds = computeReorderedSiblingIds(siblingIds, dragged.id, drop.targetId, drop.side)
-      if (nextIds) reorder.mutate(nextIds)
+          : {
+              mode: 'after',
+              targetId: anchor.id,
+              parentId: null,
+              depth: 0,
+              visualRowId: lastVisibleDescendantId(children, collapsed, anchor.id),
+              visualEdge: 'bottom',
+              sourceRowId: '__root_bottom__',
+            }
+      if (!sameDropTarget(folderDropRef.current, next)) setFolderDrop(next)
+    },
+    onDrop: (e: React.DragEvent) => {
+      const dragged = draggingFolderRef.current
+      if (!dragged || !isFolderDrag(e.dataTransfer)) return
+      if (dragged.parentId === null || !canReparentFolder(folders, dragged.id, null)) return
+      e.preventDefault()
+      e.stopPropagation()
+      commitFolderDrop(dragged, folderDropRef.current)
     },
   })
 
@@ -334,6 +440,27 @@ export function SidebarFolders() {
     return visible
   }, [children, collapsed, creatingIn])
 
+  // Rows flanking a between-folder drop slot part smoothly on their inner wrapper only
+  // (leaving the stationary hit-test container untouched so dragover never jitters), while the
+  // dashed drop-slot pill itself renders in a single overlay above VirtualList so row stacking
+  // contexts never clip it.
+  const dropSlotOverlay = useMemo(() => {
+    if (!folderDrop || folderDrop.mode === 'inside') return null
+    const idx = rows.findIndex((r) => r.kind === 'folder' && r.folder.id === folderDrop.visualRowId)
+    if (idx === -1) return null
+    const aboveIdx = folderDrop.visualEdge === 'top' ? idx - 1 : idx
+    const belowIdx = folderDrop.visualEdge === 'top' ? idx : idx + 1
+    const aboveRow = rows[aboveIdx]
+    const belowRow = rows[belowIdx]
+    const y = (folderDrop.visualEdge === 'top' ? idx : idx + 1) * FOLDER_ROW_PX - 11
+    return {
+      y,
+      left: 8 + folderDrop.depth * 14,
+      aboveId: aboveRow?.kind === 'folder' ? aboveRow.folder.id : null,
+      belowId: belowRow?.kind === 'folder' ? belowRow.folder.id : null,
+    }
+  }, [folderDrop, rows])
+
   const renderRow = (row: FolderRow) => {
     const { depth } = row
     if (row.kind === 'input') {
@@ -356,7 +483,16 @@ export function SidebarFolders() {
     const open = !collapsed.has(f.id)
     const active = list?.kind === 'folder' && list.id === f.id
     const unread = commentCounts.get(f.id)
-    const dropEdge = folderDropIndicator?.rowId === f.id ? folderDropIndicator.edge : null
+    const isNestTarget = folderDrop?.mode === 'inside' && folderDrop.targetId === f.id
+    const isDraggedSubtree =
+      draggingFolderId !== null &&
+      (draggingFolderId === f.id || isDescendantFolder(folders, f.id, draggingFolderId))
+    const partShift =
+      dropSlotOverlay?.aboveId === f.id
+        ? '-translate-y-[4px]'
+        : dropSlotOverlay?.belowId === f.id
+          ? 'translate-y-[4px]'
+          : ''
     return renaming === f.id ? (
       <NameInput
         initial={f.name}
@@ -372,122 +508,134 @@ export function SidebarFolders() {
           <div
             data-folder-id={f.id}
             {...rowDragProps(f, kids, open)}
-            className={cn(
-              'group relative flex items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform,opacity] duration-75 ease-out hover:bg-sidebar-accent/70 active:scale-[0.992] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
-              active && 'bg-sidebar-accent font-medium text-foreground',
-              dropOn === f.id && 'bg-brand/10 text-foreground ring-2 ring-brand/40 ring-inset',
-              draggingFolderId === f.id && 'opacity-45',
-            )}
-            // Same left edge as Inbox and tags; subfolders step in. The expand arrow
-            // sits on the right, so a folder without subfolders has no gap before it.
-            style={{ height: FOLDER_ROW_PX, paddingLeft: 10 + depth * 14 }}
+            className="relative"
+            style={{ height: FOLDER_ROW_PX }}
           >
-            {dropEdge ? (
-              <div
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute right-2 z-20 h-0.5 rounded-full bg-brand',
-                  dropEdge === 'top' ? 'top-0' : 'bottom-0',
-                )}
-                style={{ left: 10 + depth * 14 }}
-              />
-            ) : null}
-            <button
-              type="button"
-              onClick={() => navigate({ kind: 'folder', id: f.id })}
-              onDoubleClick={() => renameable(f) && setRenaming(f.id)}
-              className="flex min-w-0 flex-1 items-center gap-2.5 py-1 text-left pointer-coarse:py-2"
+            <div
+              className={cn(
+                'group flex h-full items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform,opacity,box-shadow] duration-120 ease-out hover:bg-sidebar-accent/70 active:scale-[0.992] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
+                active && !isNestTarget && 'bg-sidebar-accent font-medium text-foreground',
+                (dropOn === f.id || isNestTarget) &&
+                  'bg-brand/12 text-foreground ring-1 ring-brand/55 ring-inset',
+                isDraggedSubtree && 'opacity-35',
+                partShift,
+              )}
+              // Same left edge as Inbox and tags; subfolders step in. The expand arrow
+              // sits on the right, so a folder without subfolders has no gap before it.
+              style={{ paddingLeft: 10 + depth * 14 }}
             >
-              <FolderIcon
-                className={cn('size-4 shrink-0 opacity-70', active && 'text-muted-foreground')}
-              />
-              <span className="truncate">{f.name}</span>
-              {f.shared ? (
-                <span
-                  className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
-                  role="img"
-                  aria-label={t('people.sharedFolder')}
-                >
-                  <SharedFolder className="size-4 shrink-0" />
-                </span>
-              ) : null}
-              {unread && unread.total > 0 ? (
-                <span
-                  className="inline-block size-[5px] shrink-0 rounded-full bg-[#f14d4c]"
-                  title={t('comments.unreadBadge', { count: unread.total })}
-                >
-                  <span className="sr-only">
-                    {t('comments.unreadBadge', { count: unread.total })}
-                  </span>
-                </span>
-              ) : null}
-            </button>
-            <span className="pl-1 pr-1.5 text-xs font-medium text-muted-foreground tabular-nums group-hover:hidden pointer-coarse:hidden">
-              {totals.get(f.id) || ''}
-            </span>
-            {kids ? (
               <button
                 type="button"
-                aria-label={f.name}
-                aria-expanded={open}
-                onClick={() => toggle(f.id)}
-                className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground pointer-coarse:size-8"
+                onClick={() => navigate({ kind: 'folder', id: f.id })}
+                onDoubleClick={() => renameable(f) && setRenaming(f.id)}
+                className="flex min-w-0 flex-1 items-center gap-2.5 py-1 text-left pointer-coarse:py-2"
               >
-                <ChevronRight
-                  className={cn('size-3.5 transition-transform', open && 'rotate-90')}
+                <FolderIcon
+                  className={cn(
+                    'size-4 shrink-0 opacity-70 transition-colors',
+                    active && !isNestTarget && 'text-muted-foreground',
+                    isNestTarget && 'text-brand opacity-100',
+                  )}
                 />
+                <span className="truncate">{f.name}</span>
+                {f.shared ? (
+                  <span
+                    className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground"
+                    role="img"
+                    aria-label={t('people.sharedFolder')}
+                  >
+                    <SharedFolder className="size-4 shrink-0" />
+                  </span>
+                ) : null}
+                {unread && unread.total > 0 ? (
+                  <span
+                    className="inline-block size-[5px] shrink-0 rounded-full bg-[#f14d4c]"
+                    title={t('comments.unreadBadge', { count: unread.total })}
+                  >
+                    <span className="sr-only">
+                      {t('comments.unreadBadge', { count: unread.total })}
+                    </span>
+                  </span>
+                ) : null}
               </button>
-            ) : null}
-            <DropdownMenu onOpenChange={(open) => open && setMenu({ id: f.id, kind: 'dropdown' })}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="hidden size-6 group-hover:inline-flex data-[state=open]:inline-flex pointer-coarse:inline-flex pointer-coarse:size-8"
-                  aria-label={t('sidebar.folderActions')}
+              {isNestTarget ? (
+                <span
+                  aria-hidden="true"
+                  className="mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-brand/15 text-brand"
                 >
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              {menu?.id === f.id && menu.kind === 'dropdown' ? (
-                <DropdownMenuContent align="start" onCloseAutoFocus={keepFocus}>
-                  {f.access === 'view' ? null : (
-                    <>
-                      <DropdownMenuItem onSelect={startEdit(() => setCreatingIn(f.id))}>
-                        <FolderPlus />
-                        {t('sidebar.newSubfolder')}
-                      </DropdownMenuItem>
-                      {renameable(f) ? (
-                        <DropdownMenuItem onSelect={startEdit(() => setRenaming(f.id))}>
-                          <Pencil />
-                          {t('common.rename')}
-                        </DropdownMenuItem>
-                      ) : null}
-                    </>
-                  )}
-                  {/* A subfolder of a shared folder goes with it, not on its own. */}
-                  {canShare && (f.shared || !f.access) ? (
-                    <DropdownMenuItem onSelect={() => setSharing(f)}>
-                      <Users />
-                      {t('people.shareFolder')}
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuItem onSelect={() => setConnecting(f)}>
-                    <Plug />
-                    {t('skills.connectProject')}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  {f.access === 'view' && !f.shared ? null : (
-                    <DropdownMenuItem destructive onSelect={() => setConfirm(f)}>
-                      {f.shared && f.shared !== 'owner' ? <LogOut /> : <Trash2 />}
-                      {f.shared && f.shared !== 'owner'
-                        ? t('people.leaveFolder')
-                        : t('common.delete')}
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
+                  <CornerDownRight className="size-3" />
+                </span>
+              ) : (
+                <span className="pl-1 pr-1.5 text-xs font-medium text-muted-foreground tabular-nums group-hover:hidden pointer-coarse:hidden">
+                  {totals.get(f.id) || ''}
+                </span>
+              )}
+              {kids ? (
+                <button
+                  type="button"
+                  aria-label={f.name}
+                  aria-expanded={open}
+                  onClick={() => toggle(f.id)}
+                  className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground pointer-coarse:size-8"
+                >
+                  <ChevronRight
+                    className={cn('size-3.5 transition-transform', open && 'rotate-90')}
+                  />
+                </button>
               ) : null}
-            </DropdownMenu>
+              <DropdownMenu
+                onOpenChange={(open) => open && setMenu({ id: f.id, kind: 'dropdown' })}
+              >
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="hidden size-6 group-hover:inline-flex data-[state=open]:inline-flex pointer-coarse:inline-flex pointer-coarse:size-8"
+                    aria-label={t('sidebar.folderActions')}
+                  >
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                {menu?.id === f.id && menu.kind === 'dropdown' ? (
+                  <DropdownMenuContent align="start" onCloseAutoFocus={keepFocus}>
+                    {f.access === 'view' ? null : (
+                      <>
+                        <DropdownMenuItem onSelect={startEdit(() => setCreatingIn(f.id))}>
+                          <FolderPlus />
+                          {t('sidebar.newSubfolder')}
+                        </DropdownMenuItem>
+                        {renameable(f) ? (
+                          <DropdownMenuItem onSelect={startEdit(() => setRenaming(f.id))}>
+                            <Pencil />
+                            {t('common.rename')}
+                          </DropdownMenuItem>
+                        ) : null}
+                      </>
+                    )}
+                    {/* A subfolder of a shared folder goes with it, not on its own. */}
+                    {canShare && (f.shared || !f.access) ? (
+                      <DropdownMenuItem onSelect={() => setSharing(f)}>
+                        <Users />
+                        {t('people.shareFolder')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    <DropdownMenuItem onSelect={() => setConnecting(f)}>
+                      <Plug />
+                      {t('skills.connectProject')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    {f.access === 'view' && !f.shared ? null : (
+                      <DropdownMenuItem destructive onSelect={() => setConfirm(f)}>
+                        {f.shared && f.shared !== 'owner' ? <LogOut /> : <Trash2 />}
+                        {f.shared && f.shared !== 'owner'
+                          ? t('people.leaveFolder')
+                          : t('common.delete')}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                ) : null}
+              </DropdownMenu>
+            </div>
           </div>
         </ContextMenuTrigger>
         {menu?.id === f.id && menu.kind === 'context' ? (
@@ -531,15 +679,26 @@ export function SidebarFolders() {
   }
 
   return (
-    <div className="mt-5">
-      <div className="group flex h-8 items-center justify-between pr-1 pl-2.5">
+    // biome-ignore lint/a11y/noStaticElementInteractions: clears folder drag preview when leaving the folders list
+    <div
+      className="mt-5"
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+        setFolderDrop(null)
+        stopUnfold()
+      }}
+    >
+      <div
+        {...(canDragToRoot ? rootEdgeDragProps('top') : {})}
+        className="group flex h-8 items-center justify-between pr-1 pl-2.5"
+      >
         <span className="text-[11px] font-medium leading-4 text-muted-foreground uppercase">
           {t('sidebar.folders')}
         </span>
         <Button
           variant="ghost"
           size="icon-xs"
-          className="size-6 pointer-coarse:size-8"
+          className="size-6 text-muted-foreground hover:text-foreground pointer-coarse:size-8"
           aria-label={t('sidebar.newFolder')}
           onClick={() => setCreatingIn(null)}
         >
@@ -547,16 +706,35 @@ export function SidebarFolders() {
         </Button>
       </div>
       {rows.length ? (
-        <VirtualList
-          items={rows}
-          itemKey={(row) => row.key}
-          estimate={() => FOLDER_ROW_PX}
-          fixedSize
-          render={renderRow}
-          keepKey={
-            creatingIn !== undefined ? inputKey(creatingIn) : renaming ? folderKey(renaming) : null
-          }
-        />
+        <div className="relative">
+          <VirtualList
+            items={rows}
+            itemKey={(row) => row.key}
+            estimate={() => FOLDER_ROW_PX}
+            fixedSize
+            render={renderRow}
+            keepKey={
+              creatingIn !== undefined
+                ? inputKey(creatingIn)
+                : renaming
+                  ? folderKey(renaming)
+                  : null
+            }
+          />
+          {dropSlotOverlay ? (
+            <div
+              aria-hidden="true"
+              style={{ top: dropSlotOverlay.y, left: dropSlotOverlay.left }}
+              className="pointer-events-none absolute right-1.5 z-30 flex h-[22px] items-center gap-1.5 rounded-[6px] border border-dashed border-brand/55 bg-sidebar/95 px-2 text-[11px] font-medium text-brand shadow-xs backdrop-blur-[2px] transition-[top,left] duration-100 ease-out"
+            >
+              <FolderIcon className="size-3 shrink-0 opacity-85" />
+              <span className="truncate">{draggedFolder?.name ?? ''}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {canDragToRoot ? (
+        <div aria-hidden="true" {...rootEdgeDragProps('bottom')} className="h-8" />
       ) : null}
       {!folders.length && creatingIn !== null ? (
         <p className="px-2.5 text-xs leading-relaxed text-muted-foreground/80">

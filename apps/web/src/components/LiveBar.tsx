@@ -45,8 +45,20 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void, isSk
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` rejoins the room
   useEffect(() => {
-    if (!sharedId || phase !== 'ready' || localOnly) {
+    if (!sharedId || localOnly) {
       setFailed(Boolean(sharedId))
+      setOpening(false)
+      return
+    }
+    if (phase === 'loading') {
+      // Wait for account unlock instead of flashing a solo fallback editor.
+      setOpening(true)
+      setFailed(false)
+      return
+    }
+    if (phase !== 'ready') {
+      setFailed(true)
+      setOpening(false)
       return
     }
     let alive = true
@@ -79,6 +91,38 @@ export function useSharedLive(sharedId: string | null, onLost?: () => void, isSk
 const MAX_FACES = 4
 /** Grace period before showing "Offline" while joining a room or during a brief reconnect. */
 const OFFLINE_GRACE_MS = 2500
+
+/**
+ * Immediate placeholder bar shown while a shared note (or a brand-new note in a shared folder)
+ * connects to its live room, matching `LiveBar`'s exact geometry so the editor never shifts down
+ * mid-typing when live presence arrives.
+ */
+export function PendingLiveBar({
+  isSkill = false,
+  readOnly = false,
+  embedded = false,
+}: {
+  isSkill?: boolean
+  readOnly?: boolean
+  embedded?: boolean
+}) {
+  const { t } = useTranslation()
+  return (
+    <div
+      className={
+        embedded
+          ? 'flex min-h-10 items-center gap-2 py-2 pr-3 pl-3.5 text-sm'
+          : 'mt-3 flex min-h-11 items-center gap-2 rounded-md border border-sidebar-border bg-card py-2 pr-2.5 pl-3.5 text-sm'
+      }
+    >
+      <Users className="size-4 shrink-0 text-brand" />
+      <span className="min-w-0 flex-1 truncate">
+        {isSkill ? t('people.sharedSkill') : t('people.shared')}
+        {readOnly ? <span className="text-muted-foreground"> · {t('people.readOnly')}</span> : null}
+      </span>
+    </div>
+  )
+}
 
 /** Under the note header of a shared note/skill: that it is shared, and who is in it now. */
 export function LiveBar({

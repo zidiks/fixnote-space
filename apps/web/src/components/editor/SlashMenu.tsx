@@ -400,7 +400,7 @@ export function SlashMenu({
       role="listbox"
       aria-label={t('slash.title')}
       style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: MENU_WIDTH }}
-      className="fixed z-50 max-h-80 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.97] duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]"
+      className="fixed z-50 max-h-80 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.97] duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]"
       onMouseDown={(e) => e.preventDefault()}
     >
       {items.map((item, i) => {
@@ -419,7 +419,7 @@ export function SlashMenu({
               item.run(editor, { from: match.from, to: match.to })
             }}
             className={cn(
-              'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] outline-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:opacity-70',
+              'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-left text-[13px] outline-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:opacity-70',
               active && 'bg-accent text-accent-foreground [&_svg]:opacity-100',
             )}
           >

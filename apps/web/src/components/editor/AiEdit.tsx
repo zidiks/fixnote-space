@@ -70,16 +70,27 @@ type Phase =
   | { kind: 'error'; message: string }
   | { kind: 'unavailable'; reason: LlmUnavailable }
 
+export interface AiAnchorRect {
+  left: number
+  top: number
+  bottom: number
+}
+
 interface Session {
   target: Target
   original: string
   phase: Phase
+  anchorRect?: AiAnchorRect
   last?: { action: EditAction; instruction?: string }
 }
 
 export interface AiEditHandle {
   /** Opens the AI popover for the selection, or for the whole note when nothing is selected. */
-  open(target?: Target, action?: EditAction): void
+  open(
+    target?: Target,
+    action?: EditAction,
+    opts?: { range?: AiRange; anchorRect?: AiAnchorRect },
+  ): void
 }
 
 const CONTEXT_CHARS = 600
@@ -190,17 +201,27 @@ export function useAiEdit(
   )
 
   const open = useCallback(
-    (target: Target = 'selection', action?: EditAction) => {
+    (
+      target: Target = 'selection',
+      action?: EditAction,
+      opts?: { range?: AiRange; anchorRect?: AiAnchorRect },
+    ) => {
       if (!editor || editor.isDestroyed) return
+      const explicit = opts?.range
       const { from, to, empty } = editor.state.selection
-      const whole = target === 'note' || empty
-      const range: AiRange = whole ? { from: 0, to: editor.state.doc.content.size } : { from, to }
+      const whole = target === 'note' || (!explicit && empty)
+      const range: AiRange = whole
+        ? { from: 0, to: editor.state.doc.content.size }
+        : explicit
+          ? explicit
+          : { from, to }
       setAiRange(editor, range)
       const original = rangeMarkdown(editor, range)
       const next: Session = {
         target: whole ? 'note' : 'selection',
         original,
         phase: { kind: 'ask' },
+        anchorRect: opts?.anchorRect,
       }
       sessionRef.current = next
       setSession(next)
@@ -310,7 +331,7 @@ function ActionButton({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground',
+        'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent [&_svg]:size-4 [&_svg]:text-muted-foreground',
         danger && 'text-destructive [&_svg]:text-destructive',
       )}
     >
@@ -406,7 +427,12 @@ function TranslatePicker({
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
   const recent = useMemo(() => readRecentLanguages(), [])
+
+  useEffect(() => {
+    inputRef.current?.focus({ preventScroll: true })
+  }, [])
 
   const q = query.trim()
   const lower = q.toLowerCase()
@@ -466,8 +492,7 @@ function TranslatePicker({
           <ArrowLeft />
         </Button>
         <input
-          // biome-ignore lint/a11y/noAutofocus: opened on demand to filter or type a target language
-          autoFocus
+          ref={inputRef}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -515,7 +540,7 @@ function TranslatePicker({
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => pick(item.name)}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none',
+                  'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-left text-sm outline-none',
                   safeActiveIndex === idx
                     ? 'bg-accent text-accent-foreground'
                     : 'hover:bg-accent/60',
@@ -537,7 +562,7 @@ function TranslatePicker({
               onMouseEnter={() => setActiveIndex(idx)}
               onClick={() => pick(item.name)}
               className={cn(
-                'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none',
+                'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-left text-sm outline-none',
                 safeActiveIndex === idx ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60',
               )}
             >
@@ -552,7 +577,7 @@ function TranslatePicker({
             onMouseEnter={() => setActiveIndex(recentItems.length + mainItems.length)}
             onClick={() => pick(customOption.name)}
             className={cn(
-              'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none',
+              'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-left text-sm outline-none',
               safeActiveIndex === recentItems.length + mainItems.length
                 ? 'bg-accent text-accent-foreground'
                 : 'hover:bg-accent/60',
@@ -584,7 +609,12 @@ function AiEditBody({
   const { t } = useTranslation()
   const openSettings = useUi((s) => s.openSettings)
   const [instruction, setInstruction] = useState('')
+  const askInputRef = useRef<HTMLInputElement>(null)
   const s = ai.session
+  const isAsking = s?.phase.kind === 'ask' && !pickingLang
+  useEffect(() => {
+    if (isAsking) askInputRef.current?.focus({ preventScroll: true })
+  }, [isAsking])
   if (!s) return null
   const phase = s.phase
   const retry = () => (s.last ? void ai.run(s.last.action, s.last.instruction) : undefined)
@@ -611,8 +641,7 @@ function AiEditBody({
         <div className="flex items-center gap-2 rounded-lg px-2">
           <Sparkles className="size-4 shrink-0 text-brand" />
           <input
-            // biome-ignore lint/a11y/noAutofocus: the popover opens on request and exists to take this input
-            autoFocus
+            ref={askInputRef}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
             onKeyDown={(e) => {
@@ -768,32 +797,136 @@ function AiEditBody({
   )
 }
 
+function isValidCoord(rect: { left: number; top: number; bottom: number } | null): boolean {
+  return Boolean(rect && (rect.left !== 0 || rect.top !== 0 || rect.bottom !== 0))
+}
+
+/**
+ * Resolves the visible viewport bounding box of an AI edit range.
+ * Prefers actual visible DOM client rects (ignoring hidden/folded sublists and using the
+ * visual left edge across multi-line selections) and falls back cleanly to ProseMirror coords
+ * or the explicit block anchor rect.
+ */
+function measureAiAnchorRect(
+  editor: Editor,
+  range: AiRange,
+  fallback?: AiAnchorRect,
+): AiAnchorRect | null {
+  try {
+    const startDom = editor.view.domAtPos(range.from)
+    const endDom = editor.view.domAtPos(range.to)
+    const domRange = document.createRange()
+    domRange.setStart(startDom.node, startDom.offset)
+    domRange.setEnd(endDom.node, endDom.offset)
+    const visibleRects = [...domRange.getClientRects()].filter(
+      (r) => (r.width > 0 || r.height > 0) && (r.left !== 0 || r.top !== 0 || r.bottom !== 0),
+    )
+    if (visibleRects.length > 0) {
+      let left = Number.POSITIVE_INFINITY
+      let top = Number.POSITIVE_INFINITY
+      let bottom = Number.NEGATIVE_INFINITY
+      for (const r of visibleRects) {
+        if (r.left < left) left = r.left
+        if (r.top < top) top = r.top
+        if (r.bottom > bottom) bottom = r.bottom
+      }
+      return { left, top, bottom }
+    }
+  } catch {
+    // Fall through to ProseMirror coordinate measurement.
+  }
+
+  try {
+    const start = editor.view.coordsAtPos(range.from)
+    const end = editor.view.coordsAtPos(range.to)
+    const startOk = isValidCoord(start)
+    const endOk = isValidCoord(end)
+    if (startOk && endOk) {
+      return {
+        left: Math.min(start.left, end.left),
+        top: Math.min(start.top, end.top),
+        bottom: Math.max(start.bottom, end.bottom),
+      }
+    }
+    if (startOk) return { left: start.left, top: start.top, bottom: start.bottom }
+    if (endOk) return { left: end.left, top: end.top, bottom: end.bottom }
+  } catch {
+    // Fall through to fallback rect.
+  }
+
+  return fallback && isValidCoord(fallback) ? fallback : null
+}
+
+interface FloatingPlacement {
+  left: number
+  top?: number
+  bottom?: number
+  origin: 'top left' | 'bottom left'
+}
+
+function computeFloatingPlacement(
+  editor: Editor,
+  panel: HTMLDivElement | null,
+  fallback?: AiAnchorRect,
+): FloatingPlacement | null {
+  if (editor.isDestroyed) return null
+  const range = getAiRange(editor)
+  if (!range) return null
+  const anchor = measureAiAnchorRect(editor, range, fallback)
+  if (!anchor) return null
+  const width = panel?.offsetWidth || Math.min(440, window.innerWidth - 16)
+  const height = panel?.offsetHeight || 280
+  const left = Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8))
+  // Clamp anchor to visible viewport bounds so very tall blocks still anchor cleanly in view.
+  const visibleTop = Math.max(12, Math.min(anchor.top, window.innerHeight - 12))
+  const visibleBottom = Math.max(12, Math.min(anchor.bottom, window.innerHeight - 12))
+  const below = visibleBottom + 8
+  if (below + height > window.innerHeight - 8 && visibleTop - 8 - height > 8) {
+    return { left, bottom: window.innerHeight - visibleTop + 8, origin: 'bottom left' }
+  }
+  return {
+    left,
+    top: Math.max(8, Math.min(below, window.innerHeight - height - 8)),
+    origin: 'top left',
+  }
+}
+
 /** Fixed-position panel under (or above) the text being edited; follows scroll and edits. */
-function FloatingPanel({ editor, children }: { editor: Editor; children: ReactNode }) {
+function FloatingPanel({
+  editor,
+  fallbackAnchor,
+  children,
+}: {
+  editor: Editor
+  fallbackAnchor?: AiAnchorRect
+  children: ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
+  const [pos, setPos] = useState<FloatingPlacement | null>(() =>
+    computeFloatingPlacement(editor, null, fallbackAnchor),
+  )
 
   useLayoutEffect(() => {
     let frame = 0
+    const apply = () => {
+      const next = computeFloatingPlacement(editor, ref.current, fallbackAnchor)
+      if (!next) return
+      setPos((prev) =>
+        prev &&
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.bottom === next.bottom &&
+        prev.origin === next.origin
+          ? prev
+          : next,
+      )
+    }
     const place = () => {
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        const range = getAiRange(editor)
-        if (!range || editor.isDestroyed) return
-        const start = editor.view.coordsAtPos(range.from)
-        const end = editor.view.coordsAtPos(range.to)
-        const width = ref.current?.offsetWidth ?? 420
-        const height = ref.current?.offsetHeight ?? 280
-        const left = Math.max(8, Math.min(start.left, window.innerWidth - width - 8))
-        const below = end.bottom + 8
-        if (below + height > window.innerHeight - 8 && start.top - 8 - height > 8) {
-          setPos({ left, bottom: window.innerHeight - start.top + 8 })
-        } else {
-          setPos({ left, top: Math.max(8, Math.min(below, window.innerHeight - height - 8)) })
-        }
-      })
+      frame = requestAnimationFrame(apply)
     }
-    place()
+    // Measure synchronously before first paint so the popover never flashes or flies from top-left.
+    apply()
     const observer = new ResizeObserver(place)
     if (ref.current) observer.observe(ref.current)
     window.addEventListener('resize', place)
@@ -806,15 +939,22 @@ function FloatingPanel({ editor, children }: { editor: Editor; children: ReactNo
       window.removeEventListener('scroll', place, true)
       editor.off('transaction', place)
     }
-  }, [editor])
+  }, [editor, fallbackAnchor])
+
+  if (!pos) return null
 
   return createPortal(
     <div
       ref={ref}
       role="dialog"
       aria-modal="false"
-      style={{ left: pos?.left ?? -9999, top: pos?.top, bottom: pos?.bottom }}
-      className="fixed z-40 w-[min(440px,calc(100vw-16px))] overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.97] duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]"
+      style={{
+        left: pos.left,
+        top: pos.top,
+        bottom: pos.bottom,
+        transformOrigin: pos.origin,
+      }}
+      className="fixed z-40 w-[min(440px,calc(100vw-16px))] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.98] duration-100 ease-out"
     >
       {children}
     </div>,
@@ -932,7 +1072,7 @@ export function AiEditLayer({
       </BubbleMenu>
 
       {s?.target === 'selection' ? (
-        <FloatingPanel editor={editor}>
+        <FloatingPanel editor={editor} fallbackAnchor={s.anchorRect}>
           <AiEditBody
             ai={ai}
             pickingLang={pickingLang}

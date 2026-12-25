@@ -37,11 +37,37 @@ import { formatRelative } from '../../lib/time'
 import { GiftInvites, PendingGifts } from '../GiftInvites'
 import { SharedLinksSection } from './SharedLinksSection'
 
-function Heading({ title, body }: { title: string; body?: string }) {
+function Heading({
+  title,
+  body,
+  centered = false,
+}: {
+  title: string
+  body?: string
+  centered?: boolean
+}) {
   return (
-    <div className="space-y-1.5">
-      <h3 className="font-medium">{title}</h3>
-      {body ? <p className="max-w-md text-sm text-muted-foreground">{body}</p> : null}
+    <div className={cn('space-y-1.5', centered && 'space-y-2.5 text-center')}>
+      <h3
+        className={
+          centered
+            ? 'text-[17px] font-semibold leading-[22px] tracking-[-0.01em] text-foreground'
+            : 'font-medium'
+        }
+      >
+        {title}
+      </h3>
+      {body ? (
+        <p
+          className={cn(
+            centered
+              ? 'mx-auto max-w-[344px] text-[15px] leading-5 text-[#39332e]'
+              : 'max-w-md text-sm text-muted-foreground',
+          )}
+        >
+          {body}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -144,19 +170,31 @@ function SignIn({ gift }: { gift: boolean }) {
     )
   }
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} className={gift ? 'space-y-3' : 'space-y-4'}>
       {gift ? null : <Heading title={t('account.signInTitle')} body={t('account.signInBody')} />}
-      <div className={cn('flex gap-2', gift && 'max-sm:flex-col')}>
+      <div className={cn('flex gap-2', gift && 'max-sm:flex-col max-sm:gap-2.5')}>
         <Input
           type="email"
-          className={gift ? 'sm:h-9 sm:flex-1' : undefined}
+          className={
+            gift
+              ? 'h-[42px] rounded-[8px] px-3.5 text-sm sm:flex-1 max-sm:h-[50px] max-sm:rounded-[10px]'
+              : undefined
+          }
           autoComplete="email"
           placeholder={t('account.email')}
           aria-label={t('account.email')}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <Button type="submit" loading={busy}>
+        <Button
+          type="submit"
+          loading={busy}
+          className={
+            gift
+              ? 'h-[42px] shrink-0 rounded-[8px] px-5 text-sm font-medium sm:min-w-[110px] max-sm:h-[50px] max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px]'
+              : undefined
+          }
+        >
           {t('account.sendCode')}
         </Button>
       </div>
@@ -189,37 +227,60 @@ function EnterCode({ gift }: { gift: boolean }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} className={gift ? 'space-y-4 text-center' : 'space-y-4'}>
       {gift ? (
-        <p className="text-sm text-muted-foreground">{t('account.codeSent', { email })}</p>
+        <p className="text-[15px] leading-5 text-[#39332e] max-sm:text-base max-sm:leading-[22px]">
+          {t('account.codeSent', { email })}
+        </p>
       ) : (
         <Heading title={t('account.signInTitle')} body={t('account.codeSent', { email })} />
       )}
-      <div className="flex gap-2">
+      <div className={cn('flex gap-2', gift && 'mt-8 max-sm:flex-col max-sm:gap-2.5')}>
         <Input
           autoFocus
           inputMode="numeric"
           autoComplete="one-time-code"
           maxLength={10}
-          placeholder="123456"
+          placeholder={gift ? '1 2 3 4 5 6' : '123456'}
           aria-label={t('account.code')}
           value={code}
           onChange={(e) => {
             const digits = e.target.value.replace(/\D/g, '')
             setCode(digits)
           }}
-          className="max-w-40 font-mono text-lg tracking-[0.3em]"
+          className={
+            gift
+              ? 'h-[42px] flex-1 rounded-[8px] text-center font-medium text-sm tracking-[0.25em] max-sm:h-[50px] max-sm:rounded-[10px]'
+              : 'max-w-40 font-mono text-lg tracking-[0.3em]'
+          }
         />
-        <Button type="submit" loading={busy} disabled={code.length < 6}>
+        <Button
+          type="submit"
+          loading={busy}
+          disabled={code.length < 6}
+          className={
+            gift
+              ? 'h-[42px] shrink-0 rounded-[8px] px-5 text-sm font-medium sm:min-w-[110px] max-sm:h-[50px] max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px]'
+              : undefined
+          }
+        >
           {t('account.verify')}
         </Button>
       </div>
       <ErrorText>{error ?? resend.error}</ErrorText>
-      <div className="flex gap-3 text-sm">
+      <div
+        className={cn(
+          'flex gap-3 text-sm',
+          gift && 'justify-center gap-6 pt-1 text-[15px] font-medium',
+        )}
+      >
         <Button
           type="button"
           variant="link"
-          className="h-auto p-0"
+          className={cn(
+            'h-auto p-0',
+            gift && 'text-[15px] font-medium text-muted-foreground hover:text-foreground',
+          )}
           disabled={cooldown > 0 || busy}
           loading={resend.busy}
           onClick={() =>
@@ -247,7 +308,10 @@ function EnterCode({ gift }: { gift: boolean }) {
         <Button
           type="button"
           variant="link"
-          className="h-auto p-0 text-muted-foreground"
+          className={cn(
+            'h-auto p-0 text-muted-foreground',
+            gift && 'text-[15px] font-medium hover:text-foreground',
+          )}
           onClick={backToEmail}
         >
           {t('account.changeEmail')}
@@ -257,18 +321,21 @@ function EnterCode({ gift }: { gift: boolean }) {
   )
 }
 
-function NewPhrase() {
+function NewPhrase({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
   const secret = useAccount((s) => s.pendingSecret)
   const phrase = useMemo(() => (secret ? secretToPhrase(secret) : ''), [secret])
   const [copied, setCopied] = useState(false)
   return (
     <div className="space-y-4">
-      <Heading title={t('account.newTitle')} body={t('account.newBody')} />
+      <Heading title={t('account.newTitle')} body={t('account.newBody')} centered={gift} />
       <PhraseGrid phrase={phrase} />
-      <div className="flex gap-2">
+      <div className={cn('flex gap-2', gift && 'max-sm:flex-col')}>
         <Button
           variant="outline"
+          className={
+            gift ? 'h-[42px] flex-1 rounded-[8px] max-sm:h-[50px] max-sm:rounded-[10px]' : undefined
+          }
           onClick={() => {
             void navigator.clipboard.writeText(phrase).then(() => setCopied(true))
           }}
@@ -276,13 +343,20 @@ function NewPhrase() {
           <Copy />
           {copied ? t('account.copied') : t('account.copy')}
         </Button>
-        <Button onClick={phraseSaved}>{t('account.saved')}</Button>
+        <Button
+          className={
+            gift ? 'h-[42px] flex-1 rounded-[8px] max-sm:h-[50px] max-sm:rounded-[10px]' : undefined
+          }
+          onClick={phraseSaved}
+        >
+          {t('account.saved')}
+        </Button>
       </div>
     </div>
   )
 }
 
-function ConfirmPhrase() {
+function ConfirmPhrase({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
   const secret = useAccount((s) => s.pendingSecret)
   const words = useMemo(() => (secret ? secretToPhrase(secret).split(' ') : []), [secret])
@@ -302,8 +376,8 @@ function ConfirmPhrase() {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Heading title={t('account.confirmTitle')} body={t('account.confirmBody')} />
-      <div className="grid grid-cols-3 gap-2">
+      <Heading title={t('account.confirmTitle')} body={t('account.confirmBody')} centered={gift} />
+      <div className="grid grid-cols-3 gap-2 text-left">
         {picks.map((idx, i) => (
           <div key={idx} className="space-y-1">
             <span className="text-xs text-muted-foreground">
@@ -322,11 +396,27 @@ function ConfirmPhrase() {
         ))}
       </div>
       <ErrorText>{error}</ErrorText>
-      <div className="flex gap-2">
-        <Button type="button" variant="ghost" onClick={backToPhrase}>
+      <div className={cn('flex gap-2', gift && 'max-sm:flex-col')}>
+        <Button
+          type="button"
+          variant={gift ? 'outline' : 'ghost'}
+          className={
+            gift
+              ? 'h-[42px] rounded-[8px] sm:min-w-[110px] max-sm:h-[50px] max-sm:rounded-[10px]'
+              : undefined
+          }
+          onClick={backToPhrase}
+        >
           {t('nav.back')}
         </Button>
-        <Button type="submit" loading={busy} disabled={answers.some((a) => !a.trim())}>
+        <Button
+          type="submit"
+          loading={busy}
+          disabled={answers.some((a) => !a.trim())}
+          className={
+            gift ? 'h-[42px] flex-1 rounded-[8px] max-sm:h-[50px] max-sm:rounded-[10px]' : undefined
+          }
+        >
           {t('account.confirm')}
         </Button>
       </div>
@@ -335,7 +425,7 @@ function ConfirmPhrase() {
 }
 
 /** New device: wait for a device that is set up to let this one in. */
-function PairWithDevice() {
+function PairWithDevice({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
   const pairing = useAccount((s) => s.pairing)
   const [error, setError] = useState<string | null>(null)
@@ -349,22 +439,53 @@ function PairWithDevice() {
   }
   if (!pairing) {
     return (
-      <div className="space-y-2 border-t pt-4">
-        <p className="max-w-md text-sm text-muted-foreground">{t('pairing.useDeviceBody')}</p>
-        <Button type="button" variant="outline" onClick={ask} loading={asking}>
-          <MonitorSmartphone />
-          {t('pairing.useDevice')}
+      <div className={cn('border-t', gift ? 'space-y-3 pt-3 text-center' : 'space-y-2 pt-4')}>
+        <p
+          className={
+            gift
+              ? 'text-[13px] leading-[19px] text-muted-foreground'
+              : 'max-w-md text-sm text-muted-foreground'
+          }
+        >
+          {t('pairing.useDeviceBody')}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={ask}
+          loading={asking}
+          className={
+            gift
+              ? 'h-[42px] w-full rounded-[8px] text-sm font-medium max-sm:h-[50px] max-sm:rounded-[10px] max-sm:text-[15px]'
+              : undefined
+          }
+        >
+          {gift ? (
+            <>
+              {t('pairing.useDevice')}
+              <MonitorSmartphone className="size-4" />
+            </>
+          ) : (
+            <>
+              <MonitorSmartphone />
+              {t('pairing.useDevice')}
+            </>
+          )}
         </Button>
         <ErrorText>{error}</ErrorText>
       </div>
     )
   }
   return (
-    <div className="space-y-3 border-t pt-4">
+    <div className={cn('space-y-3 border-t pt-4', gift && 'text-center')}>
       {pairing.status === 'waiting' ? (
         <>
-          <Heading title={t('pairing.waitingTitle')} body={t('pairing.waitingBody')} />
-          <p className="flex items-center gap-3">
+          <Heading
+            title={t('pairing.waitingTitle')}
+            body={t('pairing.waitingBody')}
+            centered={gift}
+          />
+          <p className={cn('flex items-center gap-3', gift && 'justify-center')}>
             <span
               data-testid="pairing-code"
               className="font-mono text-3xl font-semibold tracking-widest tabular-nums"
@@ -380,7 +501,7 @@ function PairWithDevice() {
           {t('pairing.expired')}
         </p>
       )}
-      <div className="flex gap-2">
+      <div className={cn('flex gap-2', gift && 'justify-center')}>
         {pairing.status === 'expired' ? (
           <Button type="button" variant="outline" onClick={ask} loading={asking}>
             {t('pairing.retry')}
@@ -394,7 +515,7 @@ function PairWithDevice() {
   )
 }
 
-function Unlock() {
+function Unlock({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
   const pairing = useAccount((s) => s.pairing)
   const [phrase, setPhrase] = useState('')
@@ -410,31 +531,56 @@ function Unlock() {
       (err) => (err instanceof Error ? err.message : String(err)),
     )
   }
-  if (pairing) return <PairWithDevice />
+  if (pairing) return <PairWithDevice gift={gift} />
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <Heading title={t('account.unlockTitle')} body={t('account.unlockBody')} />
-      <textarea
-        rows={3}
-        value={phrase}
-        onChange={(e) => setPhrase(e.target.value)}
-        aria-label={t('account.phrase')}
-        placeholder={t('account.phrase')}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        className="w-full resize-none rounded-md border border-input bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-      />
-      <ErrorText>{error}</ErrorText>
-      <div className="flex gap-2">
-        <Button type="submit" loading={busy} disabled={!phrase.trim()}>
-          {t('account.unlock')}
-        </Button>
-        <Button type="button" variant="ghost" onClick={() => void signOut()}>
-          {t('account.signOut')}
-        </Button>
+    <form onSubmit={submit} className={gift ? 'space-y-5' : 'space-y-4'}>
+      <Heading title={t('account.unlockTitle')} body={t('account.unlockBody')} centered={gift} />
+      <div className={gift ? 'space-y-3' : 'space-y-4'}>
+        <textarea
+          rows={3}
+          value={phrase}
+          onChange={(e) => setPhrase(e.target.value)}
+          aria-label={t('account.phrase')}
+          placeholder={t('account.phrase')}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          className={cn(
+            'w-full resize-none border border-input bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-ring/30',
+            gift
+              ? 'h-[74px] rounded-[10px] px-3.5 py-3 text-[15px] leading-5'
+              : 'rounded-md px-3 py-2 font-mono text-sm',
+          )}
+        />
+        <ErrorText>{error}</ErrorText>
+        <div className={cn('flex gap-2.5', gift && 'max-sm:flex-col')}>
+          <Button
+            type="submit"
+            loading={busy}
+            disabled={!phrase.trim()}
+            className={
+              gift
+                ? 'h-[42px] flex-1 rounded-[8px] text-sm font-medium max-sm:h-[50px] max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px]'
+                : undefined
+            }
+          >
+            {t('account.unlock')}
+          </Button>
+          <Button
+            type="button"
+            variant={gift ? 'outline' : 'ghost'}
+            className={
+              gift
+                ? 'h-[42px] shrink-0 rounded-[8px] px-5 text-sm font-medium sm:min-w-[114px] max-sm:h-[50px] max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px]'
+                : undefined
+            }
+            onClick={() => void signOut()}
+          >
+            {t('account.signOut')}
+          </Button>
+        </div>
       </div>
-      <PairWithDevice />
+      <PairWithDevice gift={gift} />
     </form>
   )
 }
@@ -661,10 +807,16 @@ function BoundDevice({
         body={
           gift ? t('gift.bound') : other ? t('account.boundOther') : t('account.boundSignedOut')
         }
+        centered={gift}
       />
-      <div className="flex flex-wrap gap-2">
+      <div className={cn('flex flex-wrap gap-2', gift && 'justify-center')}>
         <Button
           loading={busy}
+          className={
+            gift
+              ? 'h-[42px] w-full rounded-[8px] text-sm font-medium max-sm:h-[50px] max-sm:rounded-[10px] max-sm:text-[15px]'
+              : undefined
+          }
           onClick={() =>
             void run(
               () => signInAsOwner(),
@@ -795,11 +947,11 @@ export function AccountFlow({ gift = false }: { gift?: boolean }) {
     case 'code-sent':
       return <EnterCode gift={gift} />
     case 'new-account':
-      return <NewPhrase />
+      return <NewPhrase gift={gift} />
     case 'confirm-phrase':
-      return <ConfirmPhrase />
+      return <ConfirmPhrase gift={gift} />
     case 'needs-phrase':
-      return <Unlock />
+      return <Unlock gift={gift} />
     case 'wrong-account':
       return <BoundDevice gift={gift} ownerEmail={ownerEmail} other />
     case 'ready':

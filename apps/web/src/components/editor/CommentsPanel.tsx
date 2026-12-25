@@ -183,7 +183,7 @@ function AnchoredCard({
     >
       <div
         className={cn(
-          'rounded-2xl border bg-popover text-popover-foreground shadow-float animate-in fade-in-0 duration-120 ease-out',
+          'rounded-lg border bg-popover text-popover-foreground shadow-float animate-in fade-in-0 duration-120 ease-out',
           className,
         )}
       >
@@ -357,7 +357,7 @@ function InlineComposer({
       {candidates.length > 0 ? (
         <div
           role="listbox"
-          className="absolute right-3 bottom-full left-3 z-20 mb-1.5 overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-float"
+          className="absolute right-3 bottom-full left-3 z-20 mb-1.5 overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-float"
         >
           {candidates.map(({ member, display }, i) => {
             const cbg = colorFor(member.userId)
@@ -374,7 +374,7 @@ function InlineComposer({
                 }}
                 onMouseEnter={() => setSelectedIndex(i)}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors',
+                  'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors',
                   i === selectedIndex && 'bg-accent',
                 )}
               >

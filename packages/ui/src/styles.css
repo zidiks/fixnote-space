@@ -237,7 +237,7 @@
   --content-leading: 1.75;
   --content-weight: 400;
   --content-strong: 600;
-  --content-h1-size: 1.9em;
+  --content-h1-size: 1.72em;
   --content-h1-leading: 1.25;
   --content-h1-tracking: -0.02em;
   --content-h2-size: 1.35em;
@@ -254,8 +254,8 @@
 
   --content-size: 16px;
   --content-leading: 1.75;
-  --content-h1-size: 30px;
-  --content-h1-leading: 38px;
+  --content-h1-size: 27px;
+  --content-h1-leading: 34px;
   --content-h2-size: 22px;
   --content-h2-leading: 28px;
   --content-h4-size: 16px;
@@ -273,7 +273,7 @@
   --content-size: 17px;
   --content-leading: 1.7;
   --content-strong: 650;
-  --content-h1-size: 1.75em;
+  --content-h1-size: 1.58em;
   --content-h1-leading: 1.25;
   --content-h1-tracking: -0.01em;
   --content-h2-size: 1.3em;
@@ -381,6 +381,6 @@
     stroke-width: 1.75;
   }
   ::selection {
-    background: color-mix(in oklch, var(--color-brand) 25%, transparent);
+    background-color: color-mix(in oklch, var(--color-brand) 25%, transparent);
   }
 }

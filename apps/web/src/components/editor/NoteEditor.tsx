@@ -105,9 +105,12 @@ import { type AiEditHandle, AiEditLayer, useAiEdit } from './AiEdit'
 export interface EditorHandoff {
   noteId: string
   markdown: string
+  docJson?: Record<string, unknown>
   from: number
   to: number
   focused: boolean
+  scrollTop?: number
+  at: number
 }
 
 export interface NoteEditorHandle {
@@ -161,6 +164,13 @@ import { LiveCarets } from './LiveCarets'
 import { LinkCards, retryLinkCards } from './link-cards'
 import { type LinkPaste, LinkPasteMenu, pastedUrl, pasteUrl } from './link-paste'
 import { MentionMenu } from './MentionMenu'
+import {
+  clampMenuRange,
+  isContextClick,
+  MenuSelectionExtension,
+  type MenuSelectionRange,
+  setMenuSelection,
+} from './menu-selection'
 import { NoteFindBar } from './NoteFindBar'
 import { NoteOutline } from './NoteOutline'
 import { PrivacyHighlight, PrivacyReview } from './PrivacyReview'
@@ -250,6 +260,7 @@ function redactClipboard(fragment: Fragment): Fragment {
 /** Editor right-click menu: clipboard, formatting and blocks, like a native text view. */
 function EditorMenu({
   editor,
+  savedSelection,
   onAskAi,
   onLink,
   onComment,
@@ -267,6 +278,8 @@ function EditorMenu({
   readOnly,
 }: {
   editor: Editor
+  /** Selection captured at right-click time so macOS/WKWebView focus shifts never drop it. */
+  savedSelection?: MenuSelectionRange | null
   /** View only: the menu offers copying and selecting, nothing that changes the note. */
   readOnly: boolean
   onAskAi: () => void
@@ -291,6 +304,8 @@ function EditorMenu({
   onImageText?: () => void
 }) {
   const { t } = useTranslation()
+  const pickedOverlay = useRef(false)
+  const closedByEscape = useRef(false)
   // Subscribed, so the menu reflects the selection and marks at the moment it opens.
   const state = useEditorState({
     editor,
@@ -316,10 +331,24 @@ function EditorMenu({
         !e.isActive('callout'),
     }),
   })
-  const hasSelection = state.hasSelection
-  const chain = () => editor.chain().focus()
+  const hasSelection = state.hasSelection || Boolean(savedSelection)
+  const restoreSelection = () => {
+    if (!savedSelection || editor.isDestroyed || !editor.state.selection.empty) return
+    const clamped = clampMenuRange(savedSelection, editor.state.doc.content.size)
+    if (clamped) editor.commands.setTextSelection(clamped)
+  }
+  const chain = () => {
+    restoreSelection()
+    return editor.chain().focus()
+  }
+  const openOverlay = (fn: () => void) => () => {
+    pickedOverlay.current = true
+    restoreSelection()
+    fn()
+  }
 
   const copy = async (cut: boolean) => {
+    restoreSelection()
     const img = singleSelectedImage(editor.state)
     if (img) {
       await onCopyImage(img)
@@ -359,7 +388,7 @@ function EditorMenu({
       icon: Sparkles,
       label: t('menu.askAi'),
       hint: combo('E', { shift: true }),
-      run: onAskAi,
+      run: openOverlay(onAskAi),
     },
     'sep',
     {
@@ -420,7 +449,7 @@ function EditorMenu({
             icon: Link2,
             label: state.link ? t('menu.editLink') : t('menu.link'),
             hint: combo('K', { shift: true }),
-            run: onLink,
+            run: openOverlay(onLink),
             active: state.link,
           },
         ]
@@ -478,15 +507,28 @@ function EditorMenu({
     items.splice(0, items.length, ...items.filter((it) => it !== 'sep' && keep.has(it.label)))
   } else {
     if (onRepeat)
-      items.unshift({ icon: Repeat, label: t('repeat.menu'), hint: '', run: onRepeat }, 'sep')
+      items.unshift(
+        { icon: Repeat, label: t('repeat.menu'), hint: '', run: openOverlay(onRepeat) },
+        'sep',
+      )
     if (onRemove) items.unshift({ icon: Trash2, hint: '', ...onRemove }, 'sep')
   }
   // Previewing, downloading and reading text change nothing: offered in view-only notes too.
   const attachmentActions: typeof items = []
   if (onPreview)
-    attachmentActions.push({ icon: Eye, label: t('viewer.open'), hint: '', run: onPreview })
+    attachmentActions.push({
+      icon: Eye,
+      label: t('viewer.open'),
+      hint: '',
+      run: openOverlay(onPreview),
+    })
   if (onImageText)
-    attachmentActions.push({ icon: ScanText, label: t('ocr.menu'), hint: '', run: onImageText })
+    attachmentActions.push({
+      icon: ScanText,
+      label: t('ocr.menu'),
+      hint: '',
+      run: openOverlay(onImageText),
+    })
   if (onDownload)
     attachmentActions.push({
       icon: Download,
@@ -497,7 +539,23 @@ function EditorMenu({
   if (attachmentActions.length) items.unshift(...attachmentActions, 'sep')
 
   return (
-    <ContextMenuContent className="min-w-64 whitespace-nowrap">
+    <ContextMenuContent
+      className="min-w-64 whitespace-nowrap"
+      onEscapeKeyDown={() => {
+        closedByEscape.current = true
+      }}
+      onCloseAutoFocus={(e) => {
+        if (pickedOverlay.current) {
+          e.preventDefault()
+          return
+        }
+        if (closedByEscape.current && !editor.isDestroyed) {
+          e.preventDefault()
+          restoreSelection()
+          editor.view.focus()
+        }
+      }}
+    >
       {!readOnly && onUnprotect ? (
         <>
           <ContextMenuItem onSelect={onUnprotect}>
@@ -508,14 +566,14 @@ function EditorMenu({
         </>
       ) : null}
       {!readOnly && hasSelection ? (
-        <ContextMenuItem onSelect={onComment}>
+        <ContextMenuItem onSelect={openOverlay(onComment)}>
           <MessageSquarePlus />
           {t('comments.add')}
           <MenuShortcut>{combo('M', { alt: true })}</MenuShortcut>
         </ContextMenuItem>
       ) : null}
       {!readOnly && hasSelection && !onUnprotect ? (
-        <ContextMenuItem onSelect={onProtect}>
+        <ContextMenuItem onSelect={openOverlay(onProtect)}>
           <Shield />
           {t('privacy.protect')}
         </ContextMenuItem>
@@ -720,6 +778,9 @@ export function NoteEditor({
   const fileInput = useRef<HTMLInputElement>(null)
   const anyFileInput = useRef<HTMLInputElement>(null)
   const editorHostRef = useRef<HTMLDivElement>(null)
+  const scrollContainerRef = useRef<HTMLElement | null>(scrollContainer ?? null)
+  scrollContainerRef.current = scrollContainer ?? null
+  const wasFocusedRef = useRef(false)
   const [dropLineY, setDropLineY] = useState<number | null>(null)
   const hasDropLine = dropLineY !== null
   // DropLayer intercepts `drop` on window in the capture phase and stops propagation, so clear
@@ -740,6 +801,7 @@ export function NoteEditor({
   callbacks.current = { onSave, onStateChange, onLeave, onRepeat }
   /** The task right-clicked in a daily note, and the one whose repeat is being edited. */
   const [menuOpen, setMenuOpen] = useState(false)
+  const [blockMenuOpen, setBlockMenuOpen] = useState(false)
   const [menuTask, setMenuTask] = useState<TaskTarget | null>(null)
   /** The attached file or image right-clicked, as the range that removes it. */
   const [menuAttachment, setMenuAttachment] = useState<AttachmentRange | null>(null)
@@ -757,6 +819,8 @@ export function NoteEditor({
   const [repeatTask, setRepeatTask] = useState<(TaskTarget & { rule: Recurrence | null }) | null>(
     null,
   )
+  const [menuSelection, setMenuSelectionState] = useState<MenuSelectionRange | null>(null)
+  const preservedMenuSelection = useRef<(MenuSelectionRange & { at: number }) | null>(null)
 
   /** Swaps the document without firing a save, keeping the caret roughly where it was. */
   const replaceContent = useRef((markdown: string) => {
@@ -901,6 +965,7 @@ export function NoteEditor({
       }),
       FindHighlight,
       BlockHighlight,
+      MenuSelectionExtension,
       CollapsibleLists.configure({ noteId: note.id }),
       HeadingShortcuts,
       Extension.create({
@@ -927,6 +992,9 @@ export function NoteEditor({
         ? { content: NEW_NOTE_DOC }
         : { content: note.content, contentType: 'markdown' as const }),
     editable: !readOnly,
+    onFocus: () => {
+      wasFocusedRef.current = true
+    },
     onCreate: ({ editor: e }) => {
       // URLs stored as plain text stay text when the user types next to them.
       e.state.doc.descendants((node) => {
@@ -936,7 +1004,7 @@ export function NoteEditor({
       })
     },
     autofocus:
-      handoffRef?.current?.noteId === note.id ? false : note.content.trim() ? false : 'end',
+      handoffRef?.current?.noteId === note.id || live ? false : note.content.trim() ? false : 'end',
     editorProps: {
       transformCopied: (slice) =>
         new Slice(redactClipboard(slice.content), slice.openStart, slice.openEnd),
@@ -975,6 +1043,31 @@ export function NoteEditor({
         return true
       },
       handleDOMEvents: {
+        mousedown: (view, event) => {
+          if (!isContextClick(event, isApple)) return false
+          const { selection } = view.state
+          if (selection.empty) {
+            preservedMenuSelection.current = null
+            return false
+          }
+          const ed = editorRef.current
+          const att = ed ? attachmentAt(ed, event.target) : null
+          const outsideAttachment =
+            att !== null && (att.to <= selection.from || att.from >= selection.to)
+          if (outsideAttachment) {
+            preservedMenuSelection.current = null
+            return false
+          }
+          preservedMenuSelection.current = {
+            from: selection.from,
+            to: selection.to,
+            at: Date.now(),
+          }
+          // Prevent macOS WKWebView / Safari from collapsing or altering an active text selection
+          // before the `contextmenu` event fires.
+          event.preventDefault()
+          return true
+        },
         copy: (view) => {
           const img = singleSelectedImage(view.state)
           if (img) void copyAttachmentImageToClipboard(images.current, img.id, img.alt)
@@ -1057,7 +1150,10 @@ export function NoteEditor({
       clearTimeout(timer.current)
       timer.current = setTimeout(() => void flush(), SAVE_DELAY)
     },
-    onBlur: () => void flush(),
+    onBlur: () => {
+      wasFocusedRef.current = false
+      void flush()
+    },
   })
   editorRef.current = editor
 
@@ -1547,37 +1643,75 @@ export function NoteEditor({
   }, [note.id])
 
   // Seamless solo → live handoff when a newly created note in a shared folder becomes shared
-  // while the user is actively typing: capture unsaved text, caret position and focus right
-  // before the solo instance unmounts, and restore them into the live Yjs editor in the same frame.
+  // while the user is actively typing: capture unsaved text/doc structure, caret position, scroll
+  // offset, and focus right before the solo instance unmounts, and restore them reliably into the
+  // live Yjs editor (guarding across the next paint frame so WebKit/Chromium never drops focus).
   useLayoutEffect(() => {
     if (!handoffRef) return
     if (!live) {
       return () => {
-        if (!noteRef.current.sharedId) return
         const e = editorRef.current
         if (!e || e.isDestroyed) return
         const { from, to } = e.state.selection
+        const activeEl = document.activeElement
+        const domFocused = Boolean(e.view?.dom && activeEl && e.view.dom.contains(activeEl))
+        const focused = Boolean(
+          e.isFocused ||
+            e.view?.hasFocus() ||
+            domFocused ||
+            (wasFocusedRef.current && (activeEl === document.body || activeEl === null)),
+        )
         handoffRef.current = {
           noteId: noteRef.current.id,
           markdown: e.getMarkdown(),
+          docJson: e.getJSON() as Record<string, unknown>,
           from,
           to,
-          focused: e.isFocused,
+          focused,
+          scrollTop: scrollContainerRef.current?.scrollTop,
+          at: Date.now(),
         }
-        // Live instance will persist any unsaved tail directly into Yjs; skip stale solo flush.
-        clearTimeout(timer.current)
-        pending.current = null
+        // When already promoted to a shared note, the live instance persists any unsaved tail
+        // directly into Yjs; skip stale solo flush.
+        if (noteRef.current.sharedId) {
+          clearTimeout(timer.current)
+          pending.current = null
+        }
       }
     }
     const h = handoffRef.current
-    if (!h || h.noteId !== note.id || !editor || editor.isDestroyed) return
+    if (!h || h.noteId !== note.id || Date.now() - h.at > 2000 || !editor || editor.isDestroyed) {
+      if (h && (h.noteId !== note.id || Date.now() - h.at > 2000)) handoffRef.current = null
+      if (
+        live &&
+        editor &&
+        !editor.isDestroyed &&
+        !readOnlyRef.current &&
+        !noteRef.current.content.trim()
+      ) {
+        editor.commands.focus('end')
+      }
+      return
+    }
     handoffRef.current = null
     const norm = (s: string) => s.replace(/\r\n?/g, '\n').trimEnd()
     const currentMd = editor.getMarkdown()
-    if (norm(currentMd) !== norm(h.markdown)) {
-      const parsed = editor.markdown?.parse(h.markdown)
-      if (parsed) {
-        const next = editor.schema.nodeFromJSON(parsed)
+    const needsStructureSync =
+      norm(currentMd) !== norm(h.markdown) || editor.state.doc.content.size < h.to
+    if (needsStructureSync) {
+      let next: PmNode | null = null
+      if (h.docJson) {
+        try {
+          next = editor.schema.nodeFromJSON(h.docJson)
+        } catch {
+          next = null
+        }
+      }
+      if (!next) {
+        const parsed = editor.markdown?.parse(h.markdown)
+        if (parsed) next = editor.schema.nodeFromJSON(parsed)
+      }
+      if (next) {
         aiApplying.current = true
         try {
           live.session.doc.transact(() => {
@@ -1596,11 +1730,39 @@ export function NoteEditor({
       }
     }
     const max = editor.state.doc.content.size
-    editor.commands.setTextSelection({
+    const targetSelection = {
       from: Math.min(h.from, max),
       to: Math.min(h.to, max),
-    })
-    if (h.focused) editor.view.focus()
+    }
+    editor.commands.setTextSelection(targetSelection)
+    if (h.scrollTop !== undefined && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = h.scrollTop
+    }
+    if (!h.focused) return
+    const docAtHandoff = editor.state.doc
+    editor.view.focus()
+    const restoreFocus = () => {
+      if (editor.isDestroyed) return
+      const activeEl = document.activeElement
+      const anotherControlFocused =
+        activeEl instanceof HTMLElement &&
+        activeEl !== document.body &&
+        !editor.view.dom.contains(activeEl)
+      if (anotherControlFocused) return
+      if (editor.state.doc === docAtHandoff) {
+        const clampedMax = editor.state.doc.content.size
+        editor.commands.setTextSelection({
+          from: Math.min(targetSelection.from, clampedMax),
+          to: Math.min(targetSelection.to, clampedMax),
+        })
+      }
+      if (!editor.view.hasFocus()) editor.view.focus()
+      if (h.scrollTop !== undefined && scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = h.scrollTop
+      }
+    }
+    const raf = requestAnimationFrame(restoreFocus)
+    return () => cancelAnimationFrame(raf)
   }, [editor, handoffRef, live, note.id])
 
   useEffect(() => {
@@ -1712,14 +1874,55 @@ export function NoteEditor({
           hostRef={editorHostRef}
           scrollContainer={scrollContainer ?? null}
           readOnly={readOnly}
-          onAskAi={() => ai.open('selection')}
+          onAskAi={(range, anchorRect) => ai.open('selection', undefined, { range, anchorRect })}
           onComment={() => comments.startDraft()}
+          onMenuOpenChange={setBlockMenuOpen}
         />
       ) : null}
-      <ContextMenu onOpenChange={setMenuOpen}>
+      <ContextMenu
+        onOpenChange={(open) => {
+          setMenuOpen(open)
+          if (!editor || editor.isDestroyed) return
+          if (!open) {
+            setMenuSelection(editor, null)
+            setMenuSelectionState(null)
+            preservedMenuSelection.current = null
+          } else {
+            const { selection } = editor.state
+            const saved = preservedMenuSelection.current
+            const range = !selection.empty
+              ? { from: selection.from, to: selection.to }
+              : saved && Date.now() - saved.at < 1000
+                ? clampMenuRange(saved, editor.state.doc.content.size)
+                : null
+            if (range) {
+              if (selection.empty) editor.commands.setTextSelection(range)
+              setMenuSelection(editor, range)
+              setMenuSelectionState(range)
+            }
+          }
+        }}
+      >
         <ContextMenuTrigger
           asChild
           onContextMenu={(e) => {
+            if (editor && !editor.isDestroyed) {
+              const saved = preservedMenuSelection.current
+              if (editor.state.selection.empty && saved && Date.now() - saved.at < 1000) {
+                const clamped = clampMenuRange(saved, editor.state.doc.content.size)
+                if (clamped) editor.commands.setTextSelection(clamped)
+              }
+              const { selection } = editor.state
+              if (!selection.empty) {
+                const range = { from: selection.from, to: selection.to }
+                preservedMenuSelection.current = { ...range, at: Date.now() }
+                setMenuSelection(editor, range)
+                setMenuSelectionState(range)
+              } else {
+                setMenuSelection(editor, null)
+                setMenuSelectionState(null)
+              }
+            }
             setMenuTask(editor && note.dailyDate ? taskAt(editor, e.clientX, e.clientY) : null)
             setMenuAttachment(editor ? attachmentAt(editor, e.target) : null)
             setMenuProtected(editor ? protectedAt(editor, e.target) : null)
@@ -1730,6 +1933,7 @@ export function NoteEditor({
         {editor && menuOpen ? (
           <EditorMenu
             editor={editor}
+            savedSelection={menuSelection}
             readOnly={readOnly}
             onAskAi={() => ai.open('selection')}
             onLink={() => setTimeout(startLink, 0)}
@@ -1863,7 +2067,9 @@ export function NoteEditor({
           ai={ai}
           onLink={!readOnly ? startLink : undefined}
           onComment={!readOnly ? comments.startDraft : undefined}
-          hideBubble={Boolean(comments.draft || comments.activeThreadId || selectionLink)}
+          hideBubble={Boolean(
+            menuOpen || blockMenuOpen || comments.draft || comments.activeThreadId || selectionLink,
+          )}
         />
       ) : null}
       {editor ? <HyperlinkPopover editor={editor} readOnly={readOnly} /> : null}

@@ -128,8 +128,14 @@ function useScopeLabel() {
         : t('chat.scope.all')
 }
 
-const ScopeIcon = ({ scope }: { scope: ChatScope }) =>
-  scope.kind === 'note' ? <FileText /> : scope.kind === 'folder' ? <Folder /> : <Layers />
+const ScopeIcon = ({ scope, className }: { scope: ChatScope; className?: string }) =>
+  scope.kind === 'note' ? (
+    <FileText className={className} />
+  ) : scope.kind === 'folder' ? (
+    <Folder className={className} />
+  ) : (
+    <Layers className={className} />
+  )
 
 function Sources({ citations }: { citations: StoredCitation[] }) {
   const { t } = useTranslation()
@@ -718,7 +724,7 @@ export function ChatPanel() {
                     type="button"
                     disabled={!canSend}
                     onClick={() => runEmptyAction(action)}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+                    className="flex w-full items-center gap-2.5 rounded-sm px-2 py-2 text-left text-[13.5px] font-medium text-foreground/90 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
                   >
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
                     <span className="truncate">{t(action.labelKey)}</span>
@@ -754,11 +760,11 @@ export function ChatPanel() {
                   <button
                     type="button"
                     aria-label={t('chat.scope.pick')}
-                    className="flex h-8 max-w-[260px] min-w-0 items-center gap-1.5 rounded-full border bg-card px-3 text-[13px] font-medium text-foreground hover:bg-accent [&_svg]:size-4 [&_svg]:shrink-0"
+                    className="flex h-7 max-w-[220px] min-w-0 items-center gap-1.5 rounded-full border bg-card px-2.5 text-xs font-medium leading-none text-foreground hover:bg-accent"
                   >
-                    <ScopeIcon scope={scope} />
+                    <ScopeIcon scope={scope} className="size-3.5 shrink-0" />
                     <span className="truncate">{label(scope)}</span>
-                    <ChevronDown className="opacity-60" />
+                    <ChevronDown className="size-3 shrink-0 opacity-60" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-64">

@@ -79,7 +79,32 @@ interface DropIndicator {
 
 interface OpenMenuState {
   block: BlockTarget
+  handlePos: HandlePosition
   anchorRect: { left: number; right: number; top: number; bottom: number }
+}
+
+interface MenuPlacement {
+  left: number
+  top: number
+  origin: 'top left' | 'top right'
+}
+
+function computeMenuPlacement(
+  anchorRect: OpenMenuState['anchorRect'],
+  height: number,
+): MenuPlacement {
+  const preferLeft = anchorRect.left - MENU_WIDTH - 8
+  const fitsLeft = preferLeft >= VIEWPORT_PAD
+  const left = fitsLeft
+    ? preferLeft
+    : Math.min(window.innerWidth - MENU_WIDTH - VIEWPORT_PAD, anchorRect.right + 8)
+  const maxTop = Math.max(VIEWPORT_PAD, window.innerHeight - height - VIEWPORT_PAD)
+  const top = Math.min(Math.max(VIEWPORT_PAD, anchorRect.top - 40), maxTop)
+  return {
+    left: Math.max(VIEWPORT_PAD, left),
+    top,
+    origin: fitsLeft ? 'top right' : 'top left',
+  }
 }
 
 interface TurnIntoOption {
@@ -323,7 +348,10 @@ function BlockActionPopover({
   editor: Editor
   menu: OpenMenuState
   onClose: () => void
-  onAskAi: () => void
+  onAskAi: (
+    range: { from: number; to: number },
+    anchorRect?: { left: number; top: number; bottom: number },
+  ) => void
   onComment: () => void
 }) {
   const { t } = useTranslation()
@@ -334,8 +362,12 @@ function BlockActionPopover({
   const [activeIdx, setActiveIdx] = useState(0)
   const [subOpen, setSubOpen] = useState(false)
   const [subIdx, setSubIdx] = useState(0)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
-  const [subPos, setSubPos] = useState<{ left: number; top: number } | null>(null)
+  const [pos, setPos] = useState<MenuPlacement>(() => computeMenuPlacement(menu.anchorRect, 320))
+  const [subPos, setSubPos] = useState<{
+    left: number
+    top: number
+    origin: 'top left' | 'top right'
+  } | null>(null)
   const closeSubTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const liveBlock = useMemo(
@@ -359,16 +391,25 @@ function BlockActionPopover({
     [editor.state.doc, liveBlock],
   )
 
-  const selectRangeAndRun = useCallback(
-    (fn: () => void) => {
-      if (!textRange) return
-      onClose()
-      editor.commands.setTextSelection(textRange)
-      editor.view.focus()
-      setTimeout(fn, 0)
-    },
-    [editor, onClose, textRange],
-  )
+  const runAskAi = useCallback(() => {
+    if (!textRange) return
+    const blockEl = domElementForBlock(editor, liveBlock)
+    const rect = blockEl?.getBoundingClientRect()
+    const anchorRect =
+      rect && (rect.width > 0 || rect.height > 0)
+        ? { left: rect.left, top: rect.top, bottom: rect.bottom }
+        : undefined
+    onClose()
+    editor.commands.setTextSelection(textRange)
+    onAskAi(textRange, anchorRect)
+  }, [editor, liveBlock, onAskAi, onClose, textRange])
+
+  const runComment = useCallback(() => {
+    if (!textRange) return
+    onClose()
+    editor.commands.setTextSelection(textRange)
+    onComment()
+  }, [editor, onClose, onComment, textRange])
 
   const mainActions = useMemo<MenuAction[]>(() => {
     const list: MenuAction[] = []
@@ -431,7 +472,7 @@ function BlockActionPopover({
           label: t('blockMenu.comment'),
           keywords: 'comment note feedback комментарий обсудить comentar',
           group: 'ai',
-          run: () => selectRangeAndRun(onComment),
+          run: runComment,
         },
         {
           id: 'ask-ai',
@@ -439,12 +480,12 @@ function BlockActionPopover({
           label: t('blockMenu.askAi'),
           keywords: 'ask ai assistant rewrite edit спросить ассистент ии ia',
           group: 'ai',
-          run: () => selectRangeAndRun(onAskAi),
+          run: runAskAi,
         },
       )
     }
     return list
-  }, [canTurn, editor, liveBlock, onAskAi, onClose, onComment, selectRangeAndRun, t, textRange])
+  }, [canTurn, editor, liveBlock, onClose, runAskAi, runComment, t, textRange])
 
   const turnIntoActions = useMemo<MenuAction[]>(
     () =>
@@ -487,20 +528,16 @@ function BlockActionPopover({
     inputRef.current?.focus({ preventScroll: true })
   }, [])
 
-  // Position the popover cleanly to the left of the handle (flipping right if viewport is narrow).
+  // Refine vertical clamping synchronously before first paint using actual measured height.
   const actionCount = visibleActions.length
   useLayoutEffect(() => {
     void actionCount
     const panel = panelRef.current
-    const height = panel?.offsetHeight ?? 320
-    const preferLeft = menu.anchorRect.left - MENU_WIDTH - 8
-    const left =
-      preferLeft >= VIEWPORT_PAD
-        ? preferLeft
-        : Math.min(window.innerWidth - MENU_WIDTH - VIEWPORT_PAD, menu.anchorRect.right + 8)
-    const maxTop = Math.max(VIEWPORT_PAD, window.innerHeight - height - VIEWPORT_PAD)
-    const top = Math.min(Math.max(VIEWPORT_PAD, menu.anchorRect.top - 40), maxTop)
-    setPos({ left: Math.max(VIEWPORT_PAD, left), top })
+    if (!panel) return
+    const next = computeMenuPlacement(menu.anchorRect, panel.offsetHeight)
+    setPos((prev) =>
+      prev.left === next.left && prev.top === next.top && prev.origin === next.origin ? prev : next,
+    )
   }, [actionCount, menu.anchorRect])
 
   // Position the Turn-into submenu beside the Turn-into row.
@@ -512,16 +549,16 @@ function BlockActionPopover({
     const rowRect = turnIntoRowRef.current.getBoundingClientRect()
     const panelRect = panelRef.current.getBoundingClientRect()
     const rightSpace = window.innerWidth - panelRect.right - VIEWPORT_PAD
-    const left =
-      rightSpace >= SUBMENU_WIDTH + 6
-        ? panelRect.right + 6
-        : Math.max(VIEWPORT_PAD, panelRect.left - SUBMENU_WIDTH - 6)
+    const fitsRight = rightSpace >= SUBMENU_WIDTH + 6
+    const left = fitsRight
+      ? panelRect.right + 6
+      : Math.max(VIEWPORT_PAD, panelRect.left - SUBMENU_WIDTH - 6)
     const approxH = Math.min(360, turnIntoActions.length * 32 + 12)
     const top = Math.min(
       Math.max(VIEWPORT_PAD, rowRect.top - 6),
       Math.max(VIEWPORT_PAD, window.innerHeight - approxH - VIEWPORT_PAD),
     )
-    setSubPos({ left, top })
+    setSubPos({ left, top, origin: fitsRight ? 'top left' : 'top right' })
   }, [subOpen, turnIntoActions.length])
 
   // Close on outside click or window blur.
@@ -631,7 +668,7 @@ function BlockActionPopover({
         }}
         onClick={() => action.run()}
         className={cn(
-          'flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors outline-none',
+          'flex w-full items-center gap-2.5 rounded-[6px] px-2 py-1.5 text-left text-[13px] transition-colors outline-none',
           active
             ? action.destructive
               ? 'bg-destructive/10 text-destructive'
@@ -663,14 +700,15 @@ function BlockActionPopover({
         role="menu"
         aria-label={t('blockMenu.handleLabel')}
         onKeyDown={onKeyDown}
-        style={
-          pos
-            ? { position: 'fixed', left: pos.left, top: pos.top, width: MENU_WIDTH }
-            : { position: 'fixed', left: -9999, top: -9999, width: MENU_WIDTH }
-        }
-        className="z-50 overflow-hidden rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-95 duration-100"
+        style={{
+          left: pos.left,
+          top: pos.top,
+          width: MENU_WIDTH,
+          transformOrigin: pos.origin,
+        }}
+        className="fixed z-50 overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.98] duration-100 ease-out"
       >
-        <div className="p-1">
+        <div className="p-0.5 pb-1">
           <input
             ref={inputRef}
             type="text"
@@ -678,7 +716,7 @@ function BlockActionPopover({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('blockMenu.searchPlaceholder')}
             aria-label={t('blockMenu.searchPlaceholder')}
-            className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+            className="h-8 w-full rounded-[6px] border border-input bg-background px-2.5 text-[13px] text-foreground placeholder:text-muted-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
           />
         </div>
 
@@ -723,8 +761,13 @@ function BlockActionPopover({
           aria-label={t('blockMenu.turnInto')}
           onMouseEnter={openSubmenu}
           onMouseLeave={scheduleCloseSubmenu}
-          style={{ position: 'fixed', left: subPos.left, top: subPos.top, width: SUBMENU_WIDTH }}
-          className="z-50 max-h-[360px] overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-95 duration-100"
+          style={{
+            left: subPos.left,
+            top: subPos.top,
+            width: SUBMENU_WIDTH,
+            transformOrigin: subPos.origin,
+          }}
+          className="fixed z-50 max-h-[360px] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-float animate-in fade-in-0 zoom-in-[0.98] duration-100 ease-out"
         >
           {turnIntoActions.map((opt, i) => {
             const Icon = opt.icon
@@ -738,7 +781,7 @@ function BlockActionPopover({
                 onMouseEnter={() => setSubIdx(i)}
                 onClick={() => opt.run()}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors outline-none',
+                  'flex w-full items-center gap-2.5 rounded-[6px] px-2 py-1.5 text-left text-[13px] transition-colors outline-none',
                   i === subIdx && 'bg-accent text-accent-foreground',
                   isCurrent && 'font-medium text-brand',
                 )}
@@ -774,13 +817,18 @@ export function BlockHandle({
   readOnly,
   onAskAi,
   onComment,
+  onMenuOpenChange,
 }: {
   editor: Editor
   hostRef: RefObject<HTMLDivElement | null>
   scrollContainer?: HTMLElement | null
   readOnly: boolean
-  onAskAi: () => void
+  onAskAi: (
+    range: { from: number; to: number },
+    anchorRect?: { left: number; top: number; bottom: number },
+  ) => void
   onComment: () => void
+  onMenuOpenChange?: (open: boolean) => void
 }) {
   const { t } = useTranslation()
   const [hovered, setHovered] = useState<HandlePosition | null>(null)
@@ -804,10 +852,17 @@ export function BlockHandle({
   const autoScrollRef = useRef<number | null>(null)
   const pointerYRef = useRef(0)
 
+  const onMenuOpenChangeRef = useRef(onMenuOpenChange)
+  onMenuOpenChangeRef.current = onMenuOpenChange
+
   const closeMenu = useCallback(() => {
     setOpenMenu(null)
     setBlockHighlight(editor, null)
   }, [editor])
+
+  useEffect(() => {
+    onMenuOpenChangeRef.current?.(Boolean(openMenu))
+  }, [openMenu])
 
   // Sync ProseMirror block highlight with open menu or active drag.
   useEffect(() => {
@@ -995,6 +1050,7 @@ export function BlockHandle({
           }
       setOpenMenu({
         block: source,
+        handlePos: hovered,
         anchorRect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
       })
     }
@@ -1019,10 +1075,7 @@ export function BlockHandle({
 
   if (readOnly) return null
 
-  const activeHandle =
-    openMenu && hostRef.current
-      ? (computeHandlePosition(editor, hostRef.current, openMenu.block) ?? hovered)
-      : hovered
+  const activeHandle = openMenu ? openMenu.handlePos : hovered
 
   return (
     <>

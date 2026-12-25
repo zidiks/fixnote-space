@@ -180,6 +180,21 @@
   /* Long links and words without spaces wrap instead of running past the edge. */
   overflow-wrap: break-word;
 }
+/* WebKit/WKWebView (macOS & iOS): `contain: layout`, ProseMirror's `white-space: break-spaces`,
+   and `text-rendering: optimizeLegibility` fracture multi-line selection gap painting, producing
+   half-line blank gaps between selected lines. Match `.ProseMirror` to outrank Tiptap's injected CSS. */
+@supports (-webkit-hyphens: none) {
+  .fixnote-editor.ProseMirror {
+    contain: style;
+    white-space: pre-wrap;
+    text-rendering: auto;
+  }
+}
+html[data-apple="true"] .fixnote-editor.ProseMirror {
+  contain: style;
+  white-space: pre-wrap;
+  text-rendering: auto;
+}
 .fixnote-editor strong {
   font-weight: var(--content-strong);
 }
@@ -645,10 +660,20 @@
   pointer-events: none;
   color: var(--color-muted-foreground);
 }
-/* The text an AI edit works on, kept visible while focus is in the popover. */
+/* The text an AI edit or right-click menu works on, kept visible while focus is in the popover. */
 .fixnote-ai-range {
   background: color-mix(in oklch, var(--color-brand) 18%, transparent);
   border-radius: 2px;
+  padding-block: 0.08em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.fixnote-menu-selection {
+  background: color-mix(in oklch, var(--color-brand) 25%, transparent);
+  border-radius: 2px;
+  padding-block: 0.08em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 /* Link card under a URL that stands alone on its line (not part of the Markdown). */
@@ -1571,6 +1596,7 @@
   background: color-mix(in oklab, var(--color-brand) 20%, transparent);
   border-bottom: 2px solid color-mix(in oklab, var(--color-brand) 70%, transparent);
   border-radius: 3px;
+  padding-block: 0.08em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   cursor: pointer;
@@ -1623,8 +1649,8 @@
 /* Notion-style block handle: selected block tint, dragging fade & insertion line (BlockHandle.tsx). */
 .fixnote-block-active {
   background: color-mix(in oklab, var(--color-brand) 12%, transparent);
-  border-radius: 6px;
-  box-shadow: 0 0 0 5px color-mix(in oklab, var(--color-brand) 12%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-brand) 12%, transparent);
 }
 
 .fixnote-block-dragging {

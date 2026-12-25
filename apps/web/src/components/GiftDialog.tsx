@@ -1,5 +1,5 @@
 import { useTranslation } from '@fixnote/i18n'
-import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Logo } from '@fixnote/ui'
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@fixnote/ui'
 import { ArrowUpRight, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useUi } from '../app/store'
@@ -9,7 +9,7 @@ import { dismissGift, forgetGift, useGift, watchGifts } from '../lib/gifts'
 import { useBackLayer } from '../lib/nav-history'
 import { usePlatform } from '../lib/platform'
 import { supabase } from '../lib/supabase'
-import { GiftWinter } from './GiftWinter'
+import { GiftHero, GiftSpinner, GiftTeamSignature } from './GiftHero'
 import './gift-reveal.css'
 
 const AccountFlow = lazy(() =>
@@ -102,24 +102,35 @@ function Presentation({ id }: { id: string }) {
         }}
       >
         <div aria-hidden className="gift-backdrop" />
+        {/* Desktop top-right close bar (supports Tauri window drag region). */}
         <div className="gift-toolbar" data-tauri-drag-region>
-          <div className="fx-mac-inset flex">
-            <Logo variant="mark" height={21} />
-          </div>
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-sm"
             aria-label={t('window.close')}
             onClick={close}
             disabled={busy}
+            className="text-muted-foreground hover:text-foreground"
           >
             <X className="size-[18px]" />
           </Button>
         </div>
         <div className="gift-center">
-          <div className="gift-paper" data-reveal={intro}>
+          <div className="gift-card" data-reveal={intro}>
+            {/* Mobile top-right circular close button over the full-bleed banner. */}
+            <button
+              type="button"
+              aria-label={t('window.close')}
+              onClick={close}
+              disabled={busy}
+              className="gift-mobile-close"
+            >
+              <span className="gift-mobile-close-circle">
+                <X className="size-[18px]" />
+              </span>
+            </button>
+            <GiftHero />
             {/* Only the account-specific letter remounts after verification. */}
-            <GiftWinter />
             {loaded && phase !== 'loading' ? (
               <Letter
                 key={local ? 'local' : verified ? email : 'guest'}
@@ -142,15 +153,42 @@ function Presentation({ id }: { id: string }) {
 function Loading() {
   const { t } = useTranslation()
   return (
-    <>
+    <div className="gift-body gift-body--loading" role="status">
       <DialogTitle className="sr-only">{t('gift.title')}</DialogTitle>
-      <DialogDescription
-        className="gift-body gift-wait text-sm text-muted-foreground"
-        role="status"
-      >
-        {t('common.loading')}
-      </DialogDescription>
-    </>
+      <DialogDescription className="sr-only">{t('common.loading')}</DialogDescription>
+      <div className="gift-wait flex flex-col items-center gap-2.5">
+        <GiftSpinner />
+        <p className="text-[15px] font-medium leading-[22px] tracking-[-0.01em] text-[#211f1c]">
+          {t('common.loading')}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function GiftSignatures({ gift }: { gift: Gift }) {
+  const { t } = useTranslation()
+  if (gift.signature) {
+    return (
+      <div className="gift-signatures">
+        <p className="whitespace-pre-line text-[13px] leading-[19px] text-[#76695f]">
+          {gift.signature}
+        </p>
+      </div>
+    )
+  }
+  if (gift.friend) {
+    return (
+      <div className="gift-signatures">
+        <p className="text-[13px] leading-[19px] text-[#76695f]">{t('gift.friend')}</p>
+      </div>
+    )
+  }
+  return (
+    <div className="gift-signatures">
+      <p className="text-[13px] leading-[19px] text-[#76695f]">{t('gift.team')}</p>
+      <GiftTeamSignature />
+    </div>
   )
 }
 
@@ -173,7 +211,6 @@ function Letter({
   const phase = useAccount((s) => s.phase)
   const ownerEmail = useAccount((s) => s.ownerEmail)
   const [gift, setGift] = useState<Gift>()
-  const [intro] = useState(() => useGift.getState().animate)
   useEffect(() => {
     if (gift) return
     let live = true
@@ -220,7 +257,9 @@ function Letter({
     }
     setGift(result)
   }
+
   if (!gift) return <Loading />
+
   const state =
     phase === 'ready' && !user && gift.state !== 'local'
       ? 'offline'
@@ -236,11 +275,6 @@ function Letter({
   const valid = state === 'ready' || state === 'login'
   const signing = valid && !user
   const setup = signing && (phase !== 'signed-out' || !!ownerEmail)
-  const illustrated =
-    (valid && (!setup || phase === 'code-sent')) ||
-    state === 'success' ||
-    state === 'claimed' ||
-    state === 'exhausted'
   const date = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.resolvedLanguage, { dateStyle: 'long' })
   const heading =
@@ -256,9 +290,13 @@ function Letter({
   const message = valid
     ? gift.message || t(gift.friend ? 'gift.letter' : 'gift.teamLetter')
     : t(`gift.${state}`, { date: gift.until ? date(gift.until) : '' })
+
+  const showOpenInApp =
+    web && !setup && (valid || state === 'local' || state === 'offline' || state === 'wrong')
+
   return (
-    <div className="gift-body" data-illustrated={illustrated}>
-      <div className="space-y-2">
+    <div className="gift-body">
+      <div className="gift-header">
         <DialogTitle className="gift-title">
           {heading.replace('Fixnote Pro', 'Fixnote\u00a0Pro')}
         </DialogTitle>
@@ -267,91 +305,96 @@ function Letter({
         >
           {message}
         </DialogDescription>
-        {valid && !setup ? (
-          <p className="gift-signature whitespace-pre-line">
-            {gift.signature ||
-              (gift.friend ? (
-                t('gift.friend')
-              ) : (
-                <>
-                  {t('gift.team')} <span className="sr-only">Fixnote</span>
-                  <Logo
-                    height={17}
-                    intro={intro && !window.matchMedia('(prefers-reduced-motion: reduce)').matches}
-                  />
-                </>
-              ))}
-          </p>
-        ) : null}
       </div>
+
       {valid ? (
-        <div
-          className={setup ? 'mt-4' : 'gift-actions mt-6 space-y-2.5 border-t border-dashed pt-5'}
-        >
-          {signing ? (
-            <div className="gift-account">
-              {!setup ? (
-                <p className="mb-2 text-sm">
-                  {t(state === 'login' ? 'gift.personal' : 'gift.emailHint')}
-                </p>
-              ) : null}
-              <Suspense
-                fallback={
-                  <p role="status" className="gift-wait min-h-9 text-sm text-muted-foreground">
-                    {t('common.loading')}
-                  </p>
-                }
-              >
-                <AccountFlow gift />
-              </Suspense>
+        setup ? (
+          <div className="gift-account mt-2.5 w-full">
+            <Suspense
+              fallback={
+                <div role="status" className="gift-wait flex justify-center py-6">
+                  <GiftSpinner />
+                </div>
+              }
+            >
+              <AccountFlow gift />
+            </Suspense>
+          </div>
+        ) : (
+          <>
+            <div className="gift-recipient">
+              <p className="gift-recipient-primary">
+                {signing ? t(state === 'login' ? 'gift.personal' : 'gift.emailHint') : email}
+              </p>
+              <p className="gift-recipient-meta">
+                {t('gift.noCard')}{' '}
+                {gift.expires_at ? (
+                  <span className="inline-block max-w-full">
+                    {t('gift.expires', {
+                      date: new Date(gift.expires_at).toLocaleString(i18n.resolvedLanguage, {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      }),
+                    })}
+                  </span>
+                ) : null}
+              </p>
             </div>
-          ) : (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm">{email}</p>
-              <Button loading={busy} onClick={() => void claim()}>
-                {t('gift.accept')}
-              </Button>
+            <div className="gift-actions">
+              {signing ? (
+                <div className="gift-account w-full">
+                  <Suspense
+                    fallback={
+                      <div role="status" className="gift-wait flex justify-center py-3">
+                        <GiftSpinner />
+                      </div>
+                    }
+                  >
+                    <AccountFlow gift />
+                  </Suspense>
+                </div>
+              ) : (
+                <Button className="gift-cta w-full" loading={busy} onClick={() => void claim()}>
+                  {t('gift.accept')}
+                </Button>
+              )}
             </div>
-          )}
-          {!setup ? (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              {t('gift.noCard')}{' '}
-              {gift.expires_at ? (
-                <span className="inline-block max-w-full">
-                  {t('gift.expires', {
-                    date: new Date(gift.expires_at).toLocaleString(i18n.resolvedLanguage, {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    }),
-                  })}
-                </span>
-              ) : null}
-            </p>
-          ) : null}
-        </div>
+            <GiftSignatures gift={gift} />
+          </>
+        )
       ) : (
-        <div className="mt-6">
-          {canCorrect ? (
-            <Button className="w-full" loading={busy} onClick={() => void changeEmail()}>
-              {t('account.changeEmail')}
-            </Button>
-          ) : state === 'offline' ? (
-            <Button className="w-full" onClick={() => setGift(undefined)}>
-              {t('gift.retry')}
-            </Button>
-          ) : (
-            <Button className="w-full" onClick={close}>
-              {t(state === 'success' ? 'gift.continue' : 'window.close')}
-            </Button>
-          )}
-        </div>
+        <>
+          {state === 'success' ? <GiftSignatures gift={gift} /> : null}
+          <div
+            className={
+              state === 'success'
+                ? 'gift-actions gift-actions--success'
+                : 'gift-actions gift-actions--notice'
+            }
+          >
+            {canCorrect ? (
+              <Button className="gift-cta w-full" loading={busy} onClick={() => void changeEmail()}>
+                {t('account.changeEmail')}
+              </Button>
+            ) : state === 'offline' ? (
+              <Button className="gift-cta w-full" onClick={() => setGift(undefined)}>
+                {t('gift.retry')}
+              </Button>
+            ) : (
+              <Button className="gift-cta w-full" onClick={close}>
+                {t(state === 'success' ? 'gift.continue' : 'window.close')}
+              </Button>
+            )}
+          </div>
+        </>
       )}
-      {web && !setup && (valid || state === 'local' || state === 'offline' || state === 'wrong') ? (
+
+      {showOpenInApp ? (
         <a
-          className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:underline"
+          className={valid ? 'gift-app-link mt-11' : 'gift-app-link mt-5'}
           href={`fixnote://gift#gift=${id}`}
         >
-          {t('gift.app')}
+          <span>{t('gift.app')}</span>
           <ArrowUpRight className="size-3.5" />
         </a>
       ) : null}
