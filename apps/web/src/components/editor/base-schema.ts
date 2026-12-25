@@ -44,7 +44,7 @@ export function headlessNoteSchema(
       // TrailingNode inserts an empty paragraph on ANY transaction (even meta-only ones like
       // link-card refresh or unmount cleanup), turning untouched notes into dirty edits.
       trailingNode: false,
-      heading: { levels: [1, 2, 3] },
+      heading: { levels: [1, 2, 3, 4] },
       link: opts.readOnly
         ? {
             openOnClick: true,

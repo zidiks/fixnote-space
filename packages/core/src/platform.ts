@@ -236,6 +236,13 @@ export interface LocalLlmStatus {
   device?: 'webgpu' | 'wasm' | undefined
 }
 
+export interface LocalLlmRuntime {
+  /** Model ID currently loaded or loading in the worker, or null when no worker is running. */
+  modelId: string | null
+  /** True while a load, benchmark, or generation request is actively executing. */
+  busy: boolean
+}
+
 /**
  * A language model running in the app itself (models.ts, LOCAL_LLM_MODELS): downloaded once
  * from Settings, then it works without the internet.
@@ -249,7 +256,11 @@ export interface LocalLlm {
   ): Promise<void>
   /** Subscribes to load/compile status events (e.g. cold reloads during chat); returns unsubscribe. */
   onStatus?(cb: (status: LocalLlmStatus) => void): () => void
-  /** Frees the model (after it was removed). */
+  /** Current worker state (loaded model and whether an operation is running). */
+  runtime?(): LocalLlmRuntime
+  /** Subscribes to worker runtime state changes; returns unsubscribe. */
+  onRuntime?(cb: (state: LocalLlmRuntime) => void): () => void
+  /** Frees the model (after it was removed or force-stopped). */
   unload(): void
   /** Generation speed here, in tokens per second (a short answer of the loaded model). */
   benchmark(model: string): Promise<number>
@@ -303,10 +314,19 @@ export interface DeepLinks {
   listen(cb: (url: string) => void): Promise<() => void>
 }
 
+export interface LocalModelStatus {
+  /** Whether at least one real model weight file is cached on this device. */
+  installed: boolean
+  /** Measured size on disk in bytes, or null if installed but size wasn't available cheaply. */
+  bytes: number | null
+}
+
 /** The files of on-device models (`models.ts`), cached by the webview. */
 export interface LocalModels {
   /** Whether any cached file for `modelId` exists on this device (cheap, never reads blobs). */
   has?(modelId: string): Promise<boolean>
+  /** Inspects multiple models in one cache scan without blocking on large blob reads. */
+  inspect?(modelIds: readonly string[]): Promise<Record<string, LocalModelStatus>>
   /** Bytes of the model's files on this device; 0 when it is not downloaded. */
   size(modelId: string): Promise<number>
   /** Removes the model's files; it downloads again when next needed. */

@@ -265,6 +265,7 @@ const EDITOR_KEYS = [
   'Mod+Shift+Digit8',
   'Mod+Shift+Digit9',
   'Mod+Enter',
+  ...[1, 2, 3, 4].map((n) => `Mod+Digit${n}`),
   ...[1, 2, 3, 4, 5, 6].map((n) => `Mod+Alt+Digit${n}`),
 ]
 

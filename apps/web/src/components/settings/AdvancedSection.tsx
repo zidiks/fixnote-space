@@ -1,4 +1,5 @@
 import {
+  type LocalModelStatus,
   type ModelInfo,
   OCR_MODEL,
   type Platform,
@@ -9,7 +10,7 @@ import {
 } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { Button, cn, Spinner } from '@fixnote/ui'
-import { Download, Trash2 } from 'lucide-react'
+import { Download, Square, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { create } from 'zustand'
@@ -19,11 +20,25 @@ import { DeviceModels } from './DeviceModels'
 
 type Kind = 'search' | 'ocr' | 'russian' | SpeechModelKey
 
-/** Persists active download/removal state for auxiliary models across modal & tab switches. */
+/** Hard cap for inspecting CacheStorage so a busy/locked disk cache never hangs rows on spinners. */
+const INSPECT_TIMEOUT_MS = 6_000
+
+/** Persists auxiliary model statuses and active download/removal across modal & tab switches. */
 const useAuxModels = create<{
-  busy: { kind: Kind; progress: number | null } | null
+  statuses: Record<string, LocalModelStatus>
+  loaded: boolean
+  busy: { kind: Kind; progress: number } | null
+  removing: Kind | null
   version: number
-}>()(() => ({ busy: null, version: 0 }))
+}>()(() => ({
+  statuses: {},
+  loaded: false,
+  busy: null,
+  removing: null,
+  version: 0,
+}))
+
+let auxDownloadToken = 0
 
 const ROWS: { kind: Kind; model: ModelInfo }[] = [
   { kind: 'search', model: SEARCH_MODEL },
@@ -35,7 +50,12 @@ const ROWS: { kind: Kind; model: ModelInfo }[] = [
   })),
 ]
 
-/** Loads the model the way using it would, so the files land where the app looks for them. */
+const ROW_BY_KIND = Object.fromEntries(ROWS.map((r) => [r.kind, r.model])) as Record<
+  Kind,
+  ModelInfo
+>
+
+/** Loads the exact requested model so its files land in CacheStorage where the app looks for them. */
 async function download(platform: Platform, kind: Kind, onProgress: (p: number) => void) {
   if (kind === 'search') {
     const embedder = await platform.embedder()
@@ -51,7 +71,12 @@ async function download(platform: Platform, kind: Kind, onProgress: (p: number) 
     await transcriber.prepare?.(RUSSIAN_SPEECH_MODEL.id, onProgress)
     return
   }
-  transcriber.setModel?.(SPEECH_MODELS[kind].id)
+  const targetId = SPEECH_MODELS[kind].id
+  transcriber.setModel?.(targetId)
+  if (transcriber.prepare) {
+    await transcriber.prepare(targetId, onProgress)
+    return
+  }
   await transcriber.ready(onProgress)
 }
 
@@ -60,8 +85,35 @@ async function unload(platform: Platform, kind: Kind) {
   else if (kind === 'ocr') (await platform.ocr?.())?.unload?.()
   else {
     const transcriber = await platform.transcriber()
-    if (kind === 'russian' || transcriber.modelId === SPEECH_MODELS[kind].id) transcriber.unload?.()
+    transcriber.unload?.()
   }
+}
+
+async function inspectAll(
+  models: NonNullable<Platform['models']>,
+): Promise<Record<string, LocalModelStatus>> {
+  const ids = ROWS.map((r) => r.model.id)
+  if (models.inspect) {
+    return models.inspect(ids)
+  }
+  const out: Record<string, LocalModelStatus> = {}
+  await Promise.allSettled(
+    ids.map(async (id) => {
+      if (models.has) {
+        const installed = await models.has(id).catch(() => false)
+        if (!installed) {
+          out[id] = { installed: false, bytes: 0 }
+          return
+        }
+        const bytes = await models.size(id).catch(() => 0)
+        out[id] = { installed: true, bytes: bytes > 0 ? bytes : null }
+      } else {
+        const bytes = await models.size(id).catch(() => 0)
+        out[id] = { installed: bytes > 0, bytes }
+      }
+    }),
+  )
+  return out
 }
 
 /** WebGPU takes the larger build of the speech models; the row shows what this device gets. */
@@ -82,28 +134,49 @@ function ModelsSection() {
   const { t } = useTranslation()
   const platform = usePlatform()
   const models = platform.models
-  /** Bytes on disk per model; a model not in it yet is still being measured. */
-  const [sizes, setSizes] = useState<Record<string, number>>({})
-  const [speech, setSpeech] = useState<string | null>(null)
+  const statuses = useAuxModels((s) => s.statuses)
+  const loaded = useAuxModels((s) => s.loaded)
   const busy = useAuxModels((s) => s.busy)
+  const removing = useAuxModels((s) => s.removing)
   const version = useAuxModels((s) => s.version)
+  const [speech, setSpeech] = useState<string | null>(null)
   const gpu = useWebGpu()
 
   const refresh = useCallback(async () => {
-    if (!models) return
-    // Each row shows its size as soon as it is known: big files take a moment to measure.
-    await Promise.all(
-      ROWS.map(async ({ model }) => {
-        const size = await models.size(model.id)
-        setSizes((s) => ({ ...s, [model.id]: size }))
-      }),
-    )
+    if (!models) {
+      useAuxModels.setState({ loaded: true })
+      return
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const next = await Promise.race([
+        inspectAll(models),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), INSPECT_TIMEOUT_MS)
+        }),
+      ])
+      if (next) {
+        useAuxModels.setState((s) => ({
+          statuses: { ...s.statuses, ...next },
+          loaded: true,
+        }))
+      } else {
+        useAuxModels.setState({ loaded: true })
+      }
+    } catch {
+      useAuxModels.setState({ loaded: true })
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
   }, [models])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: version bumps whenever any background download/removal finishes
   useEffect(() => {
     void refresh()
-    void platform.transcriber().then((tr) => setSpeech(tr.modelId))
+    void platform
+      .transcriber()
+      .then((tr) => setSpeech(tr.modelId))
+      .catch(() => undefined)
   }, [platform, refresh, version])
 
   const choose = async (kind: SpeechModelKey) => {
@@ -112,63 +185,115 @@ function ModelsSection() {
     setSpeech(transcriber.modelId)
   }
 
+  const cancelLoad = async () => {
+    const active = useAuxModels.getState().busy
+    if (!active) return
+    auxDownloadToken++
+    const { kind } = active
+    const model = ROW_BY_KIND[kind]
+    const wasInstalled = Boolean(useAuxModels.getState().statuses[model.id]?.installed)
+    useAuxModels.setState({ busy: null })
+    await unload(platform, kind).catch(() => undefined)
+    if (!wasInstalled && models) {
+      await models.remove(model.id).catch(() => undefined)
+    }
+    useAuxModels.setState((s) => ({ version: s.version + 1 }))
+  }
+
   const load = async (kind: Kind) => {
     if (useAuxModels.getState().busy) return
+    const token = ++auxDownloadToken
+    const model = ROW_BY_KIND[kind]
     useAuxModels.setState({ busy: { kind, progress: 0 } })
     try {
       await download(platform, kind, (p) => {
+        if (token !== auxDownloadToken) return
         const clamped = Math.max(0, Math.min(1, p))
         useAuxModels.setState((s) =>
           s.busy?.kind === kind
-            ? { busy: { kind, progress: Math.max(s.busy.progress ?? 0, clamped) } }
+            ? { busy: { kind, progress: Math.max(s.busy.progress, clamped) } }
             : s,
         )
       })
-      if (kind !== 'search' && kind !== 'ocr' && kind !== 'russian')
+      if (token !== auxDownloadToken) return
+      if (kind !== 'search' && kind !== 'ocr' && kind !== 'russian') {
         setSpeech(SPEECH_MODELS[kind].id)
+      }
     } catch (err) {
-      toast(t('models.failed', { message: err instanceof Error ? err.message : String(err) }))
+      if (token !== auxDownloadToken) return
+      if (!useAuxModels.getState().statuses[model.id]?.installed && models) {
+        await models.remove(model.id).catch(() => undefined)
+      }
+      toast.error(t('models.failed', { message: err instanceof Error ? err.message : String(err) }))
     } finally {
-      useAuxModels.setState((s) => ({ busy: null, version: s.version + 1 }))
+      if (token === auxDownloadToken) {
+        useAuxModels.setState((s) => ({ busy: null, version: s.version + 1 }))
+      }
     }
   }
 
   const remove = async (kind: Kind, model: ModelInfo) => {
-    if (!models || useAuxModels.getState().busy) return
-    useAuxModels.setState({ busy: { kind, progress: null } })
+    if (!models || useAuxModels.getState().removing === kind) return
+    if (useAuxModels.getState().busy?.kind === kind) {
+      auxDownloadToken++
+      useAuxModels.setState({ busy: null })
+    }
+    useAuxModels.setState({ removing: kind })
     try {
+      await unload(platform, kind).catch(() => undefined)
       await models.remove(model.id)
-      await unload(platform, kind)
+      useAuxModels.setState((s) => ({
+        statuses: { ...s.statuses, [model.id]: { installed: false, bytes: 0 } },
+      }))
+    } catch (err) {
+      toast.error(
+        t('models.removeFailed', { message: err instanceof Error ? err.message : String(err) }),
+      )
     } finally {
-      useAuxModels.setState((s) => ({ busy: null, version: s.version + 1 }))
+      useAuxModels.setState((s) => ({
+        removing: s.removing === kind ? null : s.removing,
+        version: s.version + 1,
+      }))
     }
   }
 
   const row = (kind: Kind, model: ModelInfo) => {
-    const size = sizes[model.id] ?? 0
+    const status = statuses[model.id]
     const mine = busy?.kind === kind
-    if (!(model.id in sizes) && models) {
+    const isRemoving = removing === kind
+    if (!loaded && !status && models) {
       return (
         <span className="flex h-8 items-center px-2 text-muted-foreground">
           <Spinner />
         </span>
       )
     }
+    const installed = Boolean(status?.installed)
+    const size = status?.bytes ?? 0
     return (
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground tabular-nums">
-          {size > 0
-            ? t('models.downloaded', { size: fileSize(size) })
-            : fileSize((gpu && model.gpuBytes) || model.approxBytes)}
+          {mine
+            ? t('models.loading', { percent: Math.round(busy.progress * 100) })
+            : installed
+              ? size > 0
+                ? t('models.downloaded', { size: fileSize(size) })
+                : t('models.downloadedShort')
+              : fileSize((gpu && model.gpuBytes) || model.approxBytes)}
         </span>
-        {size > 0 ? (
+        {mine ? (
+          <Button variant="outline" size="sm" onClick={() => void cancelLoad()}>
+            <Square className="size-3 fill-current" />
+            {t('models.stop')}
+          </Button>
+        ) : installed ? (
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label={t('models.remove')}
             title={t('models.remove')}
-            loading={mine}
-            disabled={busy !== null && !mine}
+            loading={isRemoving}
+            disabled={isRemoving}
             onClick={() => void remove(kind, model)}
           >
             <Trash2 />
@@ -177,14 +302,11 @@ function ModelsSection() {
           <Button
             variant="outline"
             size="sm"
-            loading={mine}
-            disabled={busy !== null && !mine}
+            disabled={busy !== null || isRemoving}
             onClick={() => void load(kind)}
           >
-            {mine ? null : <Download />}
-            {mine && busy.progress !== null
-              ? t('models.loading', { percent: Math.round(busy.progress * 100) })
-              : t('models.load')}
+            <Download />
+            {t('models.load')}
           </Button>
         )}
       </div>

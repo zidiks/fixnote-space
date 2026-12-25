@@ -264,7 +264,7 @@ function CommentBadge({ sharedId }: { sharedId: string | null }) {
 function useMarks(
   note: NoteSummary,
   inFolder: string | undefined,
-  opts?: { quietIcons?: boolean },
+  opts?: { quietIcons?: boolean; hideShared?: boolean },
 ) {
   const { t } = useTranslation()
   const folders = useFolders().data ?? []
@@ -285,7 +285,7 @@ function useMarks(
           <Pin className="size-3.5 shrink-0 text-brand" aria-label={t('pin.pinned')} />
         )
       ) : null}
-      {note.sharedId ? (
+      {note.sharedId && !opts?.hideShared ? (
         <Users className="size-3.5 shrink-0 text-brand" aria-label={t('people.badge')} />
       ) : null}
       <CommentBadge sharedId={note.sharedId} />
@@ -498,20 +498,38 @@ function NoteLineView({ note, inFolder, date = 'edited' }: ItemProps) {
 }
 
 /**
- * The notes layout's middle column: a compact card with the title, two lines of the text (or the
- * search match), the date, marks and a small thumbnail. `active`: the note open beside it.
+ * The notes layout's middle column: a compact card with the title, one line of the text (or the
+ * search match), secondary marks when present, and a small thumbnail. `active`: the note open beside it.
  */
 function NoteSnippetView({
   note,
   inFolder,
-  date = 'edited',
   active = false,
   excerpt,
 }: ItemProps & { active?: boolean; excerpt?: React.ReactNode }) {
-  const { t, i18n } = useTranslation()
-  const marks = useMarks(note, inFolder, { quietIcons: true })
+  const { t } = useTranslation()
+  const folders = useFolders().data ?? []
+  const hasUnreadComments = useCommentAlerts((s) =>
+    Boolean(note.sharedId && s.bySharedId[note.sharedId]),
+  )
+  const marks = useMarks(note, inFolder, { quietIcons: true, hideShared: true })
   const press = useNotePress(note)
   const text = excerpt ?? note.excerpt
+  const hasSubfolder = Boolean(
+    inFolder &&
+      note.folderId &&
+      note.folderId !== inFolder &&
+      folders.some((f) => f.id === note.folderId),
+  )
+  const hasMeta = Boolean(
+    note.type === 'daily' ||
+      note.pinnedAt !== null ||
+      hasUnreadComments ||
+      note.skill ||
+      note.url ||
+      hasSubfolder ||
+      note.tasks,
+  )
 
   return (
     <NoteMenu note={note}>
@@ -521,7 +539,7 @@ function NoteSnippetView({
         aria-current={active ? 'page' : undefined}
         data-active={active ? 'true' : undefined}
         className={cn(
-          'relative flex w-full gap-3 rounded-lg px-4 py-3 text-left transition-[background-color,transform] duration-75 ease-out hover:bg-accent/60 active:scale-[0.992] aria-[current=page]:bg-accent data-[selected]:bg-brand/10 motion-reduce:transition-none motion-reduce:active:scale-100',
+          'relative flex w-full gap-3 rounded-lg px-4 pt-3 pb-3.5 text-left transition-[background-color,transform] duration-75 ease-out hover:bg-accent active:scale-[0.992] aria-[current=page]:bg-accent data-[selected]:bg-brand/10 motion-reduce:transition-none motion-reduce:active:scale-100',
           itemClass,
         )}
       >
@@ -540,22 +558,18 @@ function NoteSnippetView({
               </span>
             </span>
             {text ? (
-              <span className="line-clamp-2 text-[13px] leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">
+              <span className="line-clamp-1 text-[13px] leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">
                 {text}
               </span>
             ) : null}
           </span>
-          <span className="flex items-center gap-1.5 text-xs font-medium leading-4 text-muted-foreground">
-            {note.type === 'daily' ? <CalendarDays className="size-3.5 shrink-0" /> : null}
-            <span className="shrink-0">
-              {formatCardDate(
-                date === 'created' ? note.createdAt : note.updatedAt,
-                i18n.resolvedLanguage,
-              )}
+          {hasMeta ? (
+            <span className="flex items-center gap-1.5 text-xs font-medium leading-4 text-muted-foreground">
+              {note.type === 'daily' ? <CalendarDays className="size-3.5 shrink-0" /> : null}
+              {marks}
+              <Tasks tasks={note.tasks} quiet />
             </span>
-            {marks}
-            <Tasks tasks={note.tasks} quiet />
-          </span>
+          ) : null}
         </span>
         {note.cover ? <Thumb src={note.cover} small /> : null}
       </button>

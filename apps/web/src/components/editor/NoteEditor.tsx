@@ -151,6 +151,7 @@ import {
   SelectionLinkPopover,
   type SelectionLinkTarget,
 } from './HyperlinkPopover'
+import { HeadingShortcuts, NEW_NOTE_DOC } from './heading-shortcuts'
 import { ImageTextDialog } from './ImageTextDialog'
 import { LiveCarets } from './LiveCarets'
 import { LinkCards, retryLinkCards } from './link-cards'
@@ -415,14 +416,14 @@ function EditorMenu({
     {
       icon: Heading1,
       label: t('menu.heading1'),
-      hint: combo('1', { alt: true }),
+      hint: combo('1'),
       run: () => chain().toggleHeading({ level: 1 }).run(),
       active: state.h1,
     },
     {
       icon: Heading2,
       label: t('menu.heading2'),
-      hint: combo('2', { alt: true }),
+      hint: combo('2'),
       run: () => chain().toggleHeading({ level: 2 }).run(),
       active: state.h2,
     },
@@ -780,6 +781,9 @@ export function NoteEditor({
     await write
   }).current
 
+  const startWithH1 =
+    !live && !readOnly && note.type === 'text' && !note.skill && !note.content.trim()
+
   const editor = useEditor({
     // Toolbar state uses useEditorState; typing need not render the whole editor's React tree.
     shouldRerenderOnTransaction: false,
@@ -866,6 +870,7 @@ export function NoteEditor({
       }),
       FindHighlight,
       CollapsibleLists.configure({ noteId: note.id }),
+      HeadingShortcuts,
       Extension.create({
         name: 'aiShortcut',
         addKeyboardShortcuts: () => ({
@@ -884,7 +889,11 @@ export function NoteEditor({
         }),
       }),
     ],
-    ...(live ? {} : { content: note.content, contentType: 'markdown' as const }),
+    ...(live
+      ? {}
+      : startWithH1
+        ? { content: NEW_NOTE_DOC }
+        : { content: note.content, contentType: 'markdown' as const }),
     editable: !readOnly,
     onCreate: ({ editor: e }) => {
       // URLs stored as plain text stay text when the user types next to them.
@@ -1321,7 +1330,12 @@ export function NoteEditor({
         }
         const last = doc.lastChild
         // An empty last line takes the drop instead of staying below it.
-        if (!hit && last?.type.name === 'paragraph' && last.content.size === 0) {
+        if (
+          !hit &&
+          last &&
+          last.content.size === 0 &&
+          (last.type.name === 'paragraph' || (doc.childCount === 1 && last.type.name === 'heading'))
+        ) {
           pos = doc.content.size - last.nodeSize
         }
         e.chain().insertContentAt(pos, markdown.trim(), { contentType: 'markdown' }).run()

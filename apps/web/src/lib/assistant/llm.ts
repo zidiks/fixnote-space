@@ -2,6 +2,7 @@ import { ChatError } from '@fixnote/ai'
 import {
   LOCAL_LLM_MODELS,
   type LocalLlmKey,
+  type LocalLlmRuntime,
   type LocalLlmStage,
   RETIRED_LOCAL_LLM_IDS,
 } from '@fixnote/core'
@@ -105,8 +106,12 @@ interface LlmState {
   deviceHwChecked: boolean
   /** Active background download/benchmark of an on-device model (persists across modal/tab switches). */
   deviceInstall: DeviceInstallState | null
-  /** Error from the last failed on-device model install. */
+  /** Error from the last failed on-device model install or removal. */
   deviceInstallError: string | null
+  /** Live worker state: which on-device model is currently loaded/running in memory. */
+  deviceRuntime: LocalLlmRuntime
+  /** On-device model currently being removed from cache. */
+  deviceRemoving: LocalLlmKey | null
   /** The settings above were read from this device (until then they are defaults). */
   loaded: boolean
 }
@@ -122,6 +127,8 @@ export const useLlm = create<LlmState>()(() => ({
   deviceHwChecked: false,
   deviceInstall: null,
   deviceInstallError: null,
+  deviceRuntime: { modelId: null, busy: false },
+  deviceRemoving: null,
   loaded: false,
 }))
 
@@ -130,6 +137,25 @@ interface Kv {
   set(key: string, value: string): Promise<void>
 }
 let kv: Kv | null = null
+let offRuntime: (() => void) | null = null
+let stopLocalAssistant: (() => void) | null = null
+
+/** Registered by assistant.ts to abort any active local-model chat stream on force-stop/remove. */
+export function setStopLocalAssistant(fn: () => void) {
+  stopLocalAssistant = fn
+}
+
+/** Which installed on-device model is currently selected as active, or null. */
+export function activeDeviceKey(
+  settings: ProviderSettings,
+  deviceModels: readonly LocalLlmKey[],
+): LocalLlmKey | null {
+  if (settings.kind !== 'device') return null
+  if (settings.deviceModel && deviceModels.includes(settings.deviceModel)) {
+    return settings.deviceModel
+  }
+  return deviceModels.at(-1) ?? null
+}
 
 export async function initLlm(store: Kv) {
   // Register after module initialization. The account and assistant imports form a cycle.
@@ -170,6 +196,13 @@ export async function initLlm(store: Kv) {
     }
   }
   const deviceHwChecked = (await store.get(DEVICE_HW_CHECKED_KEY)) === 'on'
+  offRuntime?.()
+  const local = platform.localLlm?.()
+  const deviceRuntime = local?.runtime?.() ?? { modelId: null, busy: false }
+  offRuntime =
+    local?.onRuntime?.((rt) => {
+      useLlm.setState({ deviceRuntime: rt })
+    }) ?? null
   useLlm.setState({
     mode,
     level,
@@ -179,6 +212,7 @@ export async function initLlm(store: Kv) {
     deviceModels,
     deviceSpeed,
     deviceHwChecked,
+    deviceRuntime,
     loaded: true,
   })
   if (localOnly) onLocalOnlyChanged(true)
@@ -365,18 +399,72 @@ async function installedDeviceModels(store: Kv): Promise<LocalLlmKey[]> {
   } catch {
     return []
   }
-  const present = await Promise.all(
-    keys.map(async (k) => {
-      const id = LOCAL_LLM_MODELS[k].id
-      if (platform.models?.has) return platform.models.has(id).catch(() => false)
-      return ((await platform.models?.size(id).catch(() => 0)) ?? 0) > 0
-    }),
-  )
-  return keys.filter((_, i) => present[i])
+  if (!keys.length || !platform.models) return keys
+  let verified: LocalLlmKey[]
+  if (platform.models.inspect) {
+    try {
+      const status = await platform.models.inspect(keys.map((k) => LOCAL_LLM_MODELS[k].id))
+      verified = keys.filter((k) => status[LOCAL_LLM_MODELS[k].id]?.installed)
+    } catch {
+      // Transient cache error: keep previously recorded keys rather than dropping installed models.
+      return keys
+    }
+  } else {
+    const present = await Promise.all(
+      keys.map(async (k) => {
+        const id = LOCAL_LLM_MODELS[k].id
+        try {
+          if (platform.models?.has) return await platform.models.has(id)
+          return ((await platform.models?.size(id)) ?? 0) > 0
+        } catch {
+          return true
+        }
+      }),
+    )
+    verified = keys.filter((_, i) => present[i])
+  }
+  if (verified.length !== keys.length) {
+    await store.set(DEVICE_MODELS_KEY, JSON.stringify(verified)).catch(() => undefined)
+  }
+  return verified
+}
+
+/** Reconciles installed on-device models with CacheStorage (skipped while installing/removing). */
+export async function refreshDeviceModels() {
+  if (!kv || activeDeviceInstall || useLlm.getState().deviceRemoving || !useLlm.getState().loaded) {
+    return
+  }
+  const verified = await installedDeviceModels(kv)
+  // Re-check after await so an install/removal started in the meantime is never overwritten.
+  if (activeDeviceInstall || useLlm.getState().deviceRemoving) return
+  const prev = useLlm.getState()
+  const changed =
+    verified.length !== prev.deviceModels.length ||
+    verified.some((k, i) => prev.deviceModels[i] !== k)
+  if (!changed) return
+  const deviceSpeed: LlmState['deviceSpeed'] = {}
+  for (const k of verified) {
+    if (prev.deviceSpeed[k]) deviceSpeed[k] = prev.deviceSpeed[k]
+  }
+  useLlm.setState({ deviceModels: verified, deviceSpeed })
+  if (
+    prev.settings.kind === 'device' &&
+    prev.settings.deviceModel &&
+    !verified.includes(prev.settings.deviceModel)
+  ) {
+    if (verified.length) {
+      await saveProvider({ kind: 'device', deviceModel: verified.at(-1) })
+    } else {
+      const { deviceModel: _, ...rest } = prev.settings
+      const next: ProviderSettings = { ...rest, kind: prev.localOnly ? 'ollama' : 'fixnote' }
+      useLlm.setState({ settings: next })
+      await kv.set(SETTINGS_KEY, JSON.stringify(next))
+    }
+  }
 }
 
 let activeDeviceInstall: Promise<void> | null = null
-let installCancelled = false
+let installToken = 0
 
 export async function markDeviceHwChecked() {
   useLlm.setState({ deviceHwChecked: true })
@@ -385,13 +473,42 @@ export async function markDeviceHwChecked() {
 
 /** Cancels an active on-device model download / benchmark, frees the worker, and cleans partial cache. */
 export function cancelDeviceModelInstall() {
-  if (!activeDeviceInstall) return
   const key = useLlm.getState().deviceInstall?.key
-  installCancelled = true
+  if (!activeDeviceInstall && !key) return
+  installToken++
+  activeDeviceInstall = null
   platform.localLlm?.().unload()
-  useLlm.setState({ deviceInstall: null, deviceInstallError: null })
+  useLlm.setState({
+    deviceInstall: null,
+    deviceInstallError: null,
+    deviceRuntime: { modelId: null, busy: false },
+  })
   if (key && !useLlm.getState().deviceModels.includes(key)) {
     void platform.models?.remove(LOCAL_LLM_MODELS[key].id).catch(() => undefined)
+  }
+}
+
+/** Force-stops an active or running on-device model, terminates its worker, and deactivates it if selected. */
+export async function stopDeviceModel(key?: LocalLlmKey) {
+  const state = useLlm.getState()
+  if (state.deviceInstall && (!key || state.deviceInstall.key === key)) {
+    cancelDeviceModelInstall()
+  }
+  const targetId = key ? LOCAL_LLM_MODELS[key].id : null
+  const rt = platform.localLlm?.().runtime?.() ?? state.deviceRuntime
+  const selected = activeDeviceKey(state.settings, state.deviceModels)
+  if (!targetId || rt.modelId === targetId || selected === key) {
+    stopLocalAssistant?.()
+    platform.localLlm?.().unload()
+    useLlm.setState({ deviceRuntime: { modelId: null, busy: false } })
+  }
+  const cur = useLlm.getState()
+  const curSelected = activeDeviceKey(cur.settings, cur.deviceModels)
+  if (cur.settings.kind === 'device' && (!key || curSelected === key)) {
+    const { deviceModel: _, ...rest } = cur.settings
+    const next: ProviderSettings = { ...rest, kind: cur.localOnly ? 'ollama' : 'fixnote' }
+    useLlm.setState({ settings: next })
+    await kv?.set(SETTINGS_KEY, JSON.stringify(next))
   }
 }
 
@@ -405,7 +522,7 @@ export function installDeviceModel(
   opts: { select?: boolean } = {},
 ): Promise<void> {
   if (activeDeviceInstall) return activeDeviceInstall
-  installCancelled = false
+  const token = ++installToken
   const run = (async () => {
     const local = platform.localLlm?.()
     if (!local) throw new Error('On-device models are not available here')
@@ -423,11 +540,11 @@ export function installDeviceModel(
       await local.load(
         LOCAL_LLM_MODELS[key].id,
         (p) => {
-          if (installCancelled) return
+          if (token !== installToken) return
           onProgress?.(Math.max(0, Math.min(1, p)))
         },
         (status) => {
-          if (installCancelled) return
+          if (token !== installToken) return
           const clamped = Math.max(0, Math.min(1, status.progress))
           useLlm.setState((s) => {
             if (s.deviceInstall?.key !== key) return s
@@ -451,15 +568,17 @@ export function installDeviceModel(
           })
         },
       )
-      if (installCancelled) return
+      if (token !== installToken) return
       // Persist installation right after weights load so a slow or timed-out benchmark never loses it.
       const deviceModels = [...new Set([...useLlm.getState().deviceModels, key])].sort(
         (a, b) => DEVICE_ORDER.indexOf(a) - DEVICE_ORDER.indexOf(b),
       )
       useLlm.setState({ deviceModels })
       await kv?.set(DEVICE_MODELS_KEY, JSON.stringify(deviceModels))
+      if (token !== installToken) return
       if (opts.select) await saveProvider({ kind: 'device', deviceModel: key })
 
+      if (token !== installToken) return
       useLlm.setState((s) => ({
         deviceInstall: {
           key,
@@ -471,13 +590,13 @@ export function installDeviceModel(
       }))
       // How fast it really is here: the badge in Settings shows this instead of the guess.
       const speed = await local.benchmark(LOCAL_LLM_MODELS[key].id).catch(() => 0)
-      if (!installCancelled && speed > 0) {
+      if (token === installToken && speed > 0) {
         const deviceSpeed = { ...useLlm.getState().deviceSpeed, [key]: Math.round(speed * 10) / 10 }
         useLlm.setState({ deviceSpeed })
         await kv?.set(DEVICE_SPEED_KEY, JSON.stringify(deviceSpeed))
       }
     } catch (err) {
-      if (installCancelled) return
+      if (token !== installToken) return
       // Reclaim partially downloaded files from failed installs so they don't waste gigabytes.
       if (!useLlm.getState().deviceModels.includes(key)) {
         void platform.models?.remove(LOCAL_LLM_MODELS[key].id).catch(() => undefined)
@@ -489,26 +608,69 @@ export function installDeviceModel(
       })
       throw err
     } finally {
-      useLlm.setState({ deviceInstall: null })
-      activeDeviceInstall = null
+      if (token === installToken) {
+        useLlm.setState({ deviceInstall: null })
+        activeDeviceInstall = null
+      }
     }
   })()
   activeDeviceInstall = run
   return run
 }
 
-/** Removes an on-device model's files; a chat that used it goes back to Fixnote AI. */
+/**
+ * Force-stops (if active, running, or installing) and removes an on-device model's files.
+ * Works even when the model is currently active or generating.
+ */
 export async function removeDeviceModel(key: LocalLlmKey) {
-  platform.localLlm?.().unload()
-  await platform.models?.remove(LOCAL_LLM_MODELS[key].id)
-  const deviceModels = useLlm.getState().deviceModels.filter((k) => k !== key)
-  useLlm.setState({ deviceModels })
-  await kv?.set(DEVICE_MODELS_KEY, JSON.stringify(deviceModels))
-  const s = useLlm.getState().settings
-  if (s.kind === 'device' && (s.deviceModel ?? 'small') === key)
-    await saveProvider(
-      deviceModels.length ? { deviceModel: deviceModels.at(-1) } : { kind: 'fixnote' },
-    )
+  if (useLlm.getState().deviceRemoving === key) return
+  const modelId = LOCAL_LLM_MODELS[key].id
+  const prev = useLlm.getState()
+  const wasSelected = activeDeviceKey(prev.settings, prev.deviceModels) === key
+
+  if (prev.deviceInstall?.key === key) {
+    cancelDeviceModelInstall()
+  }
+  const rt = platform.localLlm?.().runtime?.() ?? useLlm.getState().deviceRuntime
+  if (wasSelected || rt.modelId === modelId) {
+    stopLocalAssistant?.()
+    platform.localLlm?.().unload()
+    useLlm.setState({ deviceRuntime: { modelId: null, busy: false } })
+  }
+
+  useLlm.setState({ deviceRemoving: key, deviceInstallError: null })
+  try {
+    await platform.models?.remove(modelId)
+    const cur = useLlm.getState()
+    const deviceModels = cur.deviceModels.filter((k) => k !== key)
+    const { [key]: _droppedSpeed, ...deviceSpeed } = cur.deviceSpeed
+    useLlm.setState({ deviceModels, deviceSpeed })
+    await Promise.all([
+      kv?.set(DEVICE_MODELS_KEY, JSON.stringify(deviceModels)),
+      kv?.set(DEVICE_SPEED_KEY, JSON.stringify(deviceSpeed)),
+    ])
+    const s = useLlm.getState().settings
+    if (s.kind === 'device' && (wasSelected || s.deviceModel === key || !deviceModels.length)) {
+      if (deviceModels.length) {
+        await saveProvider({ kind: 'device', deviceModel: deviceModels.at(-1) })
+      } else {
+        const { deviceModel: _, ...rest } = s
+        const next: ProviderSettings = { ...rest, kind: cur.localOnly ? 'ollama' : 'fixnote' }
+        useLlm.setState({ settings: next })
+        await kv?.set(SETTINGS_KEY, JSON.stringify(next))
+      }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    useLlm.setState({
+      deviceInstallError: i18n.t('deviceModels.removeFailed', { message }),
+    })
+    throw err
+  } finally {
+    if (useLlm.getState().deviceRemoving === key) {
+      useLlm.setState({ deviceRemoving: null })
+    }
+  }
 }
 
 /** A small on-device ONNX model stays fast and avoids WASM/WebGPU OOM with a compact window. */

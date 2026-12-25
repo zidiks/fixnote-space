@@ -8,17 +8,20 @@ import {
 import { useTranslation } from '@fixnote/i18n'
 import { Button, cn, Logo } from '@fixnote/ui'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, Check, Cpu, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertCircle, Check, Cpu, RefreshCw, Square, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import gemma from '../../assets/gemma.svg'
 import qwen from '../../assets/qwen.svg'
 import {
+  activeDeviceKey,
   cancelDeviceModelInstall,
   type DeviceInstallState,
   installDeviceModel,
   markDeviceHwChecked,
+  refreshDeviceModels,
   removeDeviceModel,
   saveProvider,
+  stopDeviceModel,
   useLlm,
 } from '../../lib/assistant/llm'
 import { usePlatform } from '../../lib/platform'
@@ -192,9 +195,15 @@ export function DeviceModels() {
   const hwChecked = useLlm((s) => s.deviceHwChecked)
   const busy = useLlm((s) => s.deviceInstall)
   const error = useLlm((s) => s.deviceInstallError)
+  const runtime = useLlm((s) => s.deviceRuntime)
+  const removing = useLlm((s) => s.deviceRemoving)
   const hwQuery = useHardware(hwChecked)
   const hw = hwQuery.data as DeviceHardware | undefined
-  const current = settings.kind === 'device' ? (settings.deviceModel ?? installed.at(-1)) : null
+  const current = activeDeviceKey(settings, installed)
+
+  useEffect(() => {
+    void refreshDeviceModels()
+  }, [])
 
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -262,6 +271,8 @@ export function DeviceModels() {
           const model = LOCAL_LLM_MODELS[key]
           const has = installed.includes(key)
           const active = current === key
+          const running = runtime.modelId === model.id
+          const isRemoving = removing === key
           const measuredSpeed = speed[key]
           const verdict =
             measuredSpeed && measuredSpeed > 0
@@ -338,40 +349,84 @@ export function DeviceModels() {
               </div>
 
               {mine ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={() => cancelDeviceModelInstall()}
-                >
-                  {t('common.cancel')}
-                </Button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => cancelDeviceModelInstall()}
+                  >
+                    <Square className="size-3 fill-current" />
+                    {t('deviceModels.stop')}
+                  </Button>
+                  {has ? (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={t('deviceModels.remove')}
+                      title={t('deviceModels.remove')}
+                      loading={isRemoving}
+                      disabled={isRemoving}
+                      onClick={() => void removeDeviceModel(key).catch(() => undefined)}
+                    >
+                      <Trash2 className="size-4 text-muted-foreground" />
+                    </Button>
+                  ) : null}
+                </div>
               ) : has ? (
                 <div className="flex shrink-0 items-center gap-1.5">
                   {active ? (
-                    <span
-                      role="status"
-                      className="flex items-center gap-1 pr-1 text-xs text-muted-foreground"
-                    >
-                      <Check className="size-4 text-brand" />
-                      {t('deviceModels.active')}
-                    </span>
+                    <>
+                      <span
+                        role="status"
+                        className="flex items-center gap-1 pr-1 text-xs text-muted-foreground"
+                      >
+                        <Check className="size-4 text-brand" />
+                        {running && runtime.busy
+                          ? t('deviceModels.running')
+                          : t('deviceModels.active')}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isRemoving}
+                        onClick={() => void stopDeviceModel(key)}
+                      >
+                        <Square className="size-3 fill-current" />
+                        {t('deviceModels.stop')}
+                      </Button>
+                    </>
                   ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void saveProvider({ kind: 'device', deviceModel: key })}
-                    >
-                      {t('deviceModels.use')}
-                    </Button>
+                    <>
+                      {running ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isRemoving}
+                          onClick={() => void stopDeviceModel(key)}
+                        >
+                          <Square className="size-3 fill-current" />
+                          {t('deviceModels.stop')}
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isRemoving}
+                        onClick={() => void saveProvider({ kind: 'device', deviceModel: key })}
+                      >
+                        {t('deviceModels.use')}
+                      </Button>
+                    </>
                   )}
                   <Button
                     size="icon-sm"
                     variant="ghost"
                     aria-label={t('deviceModels.remove')}
                     title={t('deviceModels.remove')}
-                    disabled={Boolean(busy)}
-                    onClick={() => void removeDeviceModel(key)}
+                    loading={isRemoving}
+                    disabled={isRemoving}
+                    onClick={() => void removeDeviceModel(key).catch(() => undefined)}
                   >
                     <Trash2 className="size-4 text-muted-foreground" />
                   </Button>
@@ -381,7 +436,7 @@ export function DeviceModels() {
                   size="sm"
                   variant="outline"
                   className="shrink-0"
-                  disabled={Boolean(busy)}
+                  disabled={Boolean(busy) || isRemoving}
                   onClick={() => install(key)}
                 >
                   {t('deviceModels.install')}

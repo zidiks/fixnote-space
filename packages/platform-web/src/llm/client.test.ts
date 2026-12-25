@@ -120,4 +120,35 @@ describe('createLocalLlm idle lifecycle', () => {
     vi.advanceTimersByTime(1)
     expect(MockLlmWorker.instances[0]?.terminated).toBe(true)
   })
+
+  it('tracks runtime state and never respawns a WASM fallback worker after unload()', async () => {
+    class HangingLoadWorker extends MockLlmWorker {
+      override postMessage(data: LlmRequest) {
+        if (data.op === 'stop') return
+        // Leave load pending until caller calls unload().
+      }
+    }
+    vi.stubGlobal('Worker', HangingLoadWorker)
+
+    const llm = createLocalLlm()
+    const states: { modelId: string | null; busy: boolean }[] = []
+    const off = llm.onRuntime?.((s) => states.push(s))
+
+    const loadPromise = llm.load('onnx-community/Qwen3-0.6B-ONNX')
+    expect(llm.runtime?.()).toEqual({ modelId: 'onnx-community/Qwen3-0.6B-ONNX', busy: true })
+    expect(MockLlmWorker.instances).toHaveLength(1)
+
+    llm.unload()
+    await expect(loadPromise).rejects.toThrow()
+
+    // Must not spawn a second WASM fallback worker after explicit unload/cancel.
+    expect(MockLlmWorker.instances).toHaveLength(1)
+    expect(MockLlmWorker.instances[0]?.terminated).toBe(true)
+    expect(llm.runtime?.()).toEqual({ modelId: null, busy: false })
+    expect(states).toEqual([
+      { modelId: 'onnx-community/Qwen3-0.6B-ONNX', busy: true },
+      { modelId: null, busy: false },
+    ])
+    off?.()
+  })
 })

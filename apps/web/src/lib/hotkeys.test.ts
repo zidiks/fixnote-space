@@ -219,6 +219,15 @@ describe('bindingProblem', () => {
     expect(
       bindingProblem('global.search', { code: 'Space', mod: true, alt: true }, ctx(true)),
     ).toEqual({ kind: 'reserved' })
+    // Headings Ctrl+1..4 / ⌘1..4 are kept by the editor.
+    for (const digit of ['Digit1', 'Digit2', 'Digit3', 'Digit4']) {
+      expect(bindingProblem('chat', { code: digit, mod: true }, ctx(false))).toEqual({
+        kind: 'reserved',
+      })
+      expect(bindingProblem('chat', { code: digit, mod: true }, ctx(true))).toEqual({
+        kind: 'reserved',
+      })
+    }
   })
 
   it('wants a modifier in the app and two system-wide', () => {

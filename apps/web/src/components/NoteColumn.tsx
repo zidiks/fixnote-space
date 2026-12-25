@@ -411,17 +411,12 @@ function Notes({
       <VirtualList
         items={rows}
         itemKey={(row) => ('id' in row ? row.id : `header:${row.key}`)}
-        estimate={(row) => ('id' in row ? 132 : 32)}
+        estimate={(row) => ('id' in row ? 68 : 32)}
         className="relative z-[1]"
         render={(row) =>
           'id' in row ? (
             <div className="pb-0.5">
-              <NoteSnippet
-                note={row}
-                inFolder={inFolder}
-                date={list.date}
-                active={row.id === activeId}
-              />
+              <NoteSnippet note={row} inFolder={inFolder} active={row.id === activeId} />
             </div>
           ) : (
             <h2 className="flex h-9 items-center gap-1.5 px-4 pt-3 pb-2 text-xs font-medium leading-4 text-muted-foreground">
@@ -461,7 +456,7 @@ function SearchResults({
       <VirtualList
         items={hits}
         itemKey={(hit) => hit.note.id}
-        estimate={() => 132}
+        estimate={() => 68}
         className="relative z-[1]"
         render={(h) => (
           <div className="pb-0.5">

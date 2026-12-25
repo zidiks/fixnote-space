@@ -33,7 +33,7 @@ export type VisibleRange = readonly [start: number, end: number]
 
 export interface RailDash {
   key: number
-  rel: 0 | 1 | 2
+  rel: 0 | 1 | 2 | 3
   active: boolean
 }
 
@@ -96,8 +96,8 @@ export function buildRailDashes(
   if (count === 0) return []
   const start = Math.min(count - 1, Math.max(0, activeRange[0]))
   const end = Math.min(count - 1, Math.max(start, activeRange[1]))
-  const toRel = (level: number): 0 | 1 | 2 =>
-    Math.min(2, Math.max(0, level - minLevel)) as 0 | 1 | 2
+  const toRel = (level: number): 0 | 1 | 2 | 3 =>
+    Math.min(3, Math.max(0, level - minLevel)) as 0 | 1 | 2 | 3
 
   if (count <= maxDashes) {
     return headings.map((h, i) => ({
@@ -123,7 +123,7 @@ export function buildRailDashes(
   return out
 }
 
-/** Extracts non-empty headings (H1–H3) in document order, redacting protected fragment markers. */
+/** Extracts non-empty headings (H1–H4) in document order, redacting protected fragment markers. */
 export function extractOutlineHeadings(doc: PmNode): OutlineHeading[] {
   const out: OutlineHeading[] = []
   doc.descendants((node, pos) => {
@@ -131,7 +131,7 @@ export function extractOutlineHeadings(doc: PmNode): OutlineHeading[] {
     const text = redactProtectedReferences(node.textContent).replace(/\s+/g, ' ').trim()
     if (!text) return false
     const rawLevel = Number(node.attrs.level)
-    const level = Number.isFinite(rawLevel) ? Math.min(3, Math.max(1, rawLevel)) : 1
+    const level = Number.isFinite(rawLevel) ? Math.min(4, Math.max(1, rawLevel)) : 1
     out.push({ pos, level, text })
     return false
   })
@@ -161,8 +161,8 @@ function headingDomElement(editor: Editor, pos: number): HTMLElement | null {
 }
 
 // Constant widths per heading level: active state changes only color/opacity, never width or height.
-const DASH_WIDTH = ['w-4', 'w-3', 'w-2'] as const
-const ITEM_INDENT = ['pl-2.5', 'pl-5', 'pl-7.5'] as const
+const DASH_WIDTH = ['w-4', 'w-3', 'w-2', 'w-1.5'] as const
+const ITEM_INDENT = ['pl-2.5', 'pl-5', 'pl-7.5', 'pl-10'] as const
 
 function OutlinePopoverItem({
   heading,
@@ -171,7 +171,7 @@ function OutlinePopoverItem({
   onSelect,
 }: {
   heading: OutlineHeading
-  relLevel: 0 | 1 | 2
+  relLevel: 0 | 1 | 2 | 3
   active: boolean
   onSelect: (pos: number) => void
 }) {
@@ -453,7 +453,7 @@ export function NoteOutline({
           >
             <div className="flex flex-col gap-0.5">
               {headings.map((h, i) => {
-                const rel = Math.min(2, Math.max(0, h.level - minLevel)) as 0 | 1 | 2
+                const rel = Math.min(3, Math.max(0, h.level - minLevel)) as 0 | 1 | 2 | 3
                 const isActive = i >= activeRange[0] && i <= activeRange[1]
                 return (
                   <OutlinePopoverItem

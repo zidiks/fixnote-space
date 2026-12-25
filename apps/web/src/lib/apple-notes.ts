@@ -106,7 +106,7 @@ export function convertAppleNote(
   for (const tt of [...body.querySelectorAll('tt')]) rename(tt, 'code')
   // Markdown has no underline; the text stays.
   for (const u of [...body.querySelectorAll('u')]) unwrap(u)
-  for (const h of [...body.querySelectorAll('h4, h5, h6')]) rename(h, 'h3')
+  for (const h of [...body.querySelectorAll('h5, h6')]) rename(h, 'h4')
   // Markdown tables start with a header; Apple's have none, so the first row is it.
   for (const table of body.querySelectorAll('table')) {
     const first = table.querySelector('tr')

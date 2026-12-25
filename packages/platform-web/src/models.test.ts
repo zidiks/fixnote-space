@@ -64,3 +64,70 @@ describe('localModels.has', () => {
     }
   })
 })
+
+describe('localModels.inspect', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('inspects all models in one pass using content-length without reading blobs', async () => {
+    const blobSpy = vi.fn(async () => new Blob([new Uint8Array(123)]))
+    const responses = new Map<string, Response>([
+      [
+        'https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/model.onnx',
+        {
+          headers: new Headers({ 'content-length': '118000000' }),
+          blob: blobSpy,
+        } as unknown as Response,
+      ],
+      [
+        'https://huggingface.co/Xenova/multilingual-e5-small/resolve/main/config.json',
+        {
+          headers: new Headers({ 'content-length': '512' }),
+          blob: blobSpy,
+        } as unknown as Response,
+      ],
+      [
+        'https://huggingface.co/onnx-community/whisper-small/resolve/main/encoder.onnx',
+        {
+          headers: new Headers(),
+          blob: blobSpy,
+        } as unknown as Response,
+      ],
+      [
+        'https://huggingface.co/onnx-community/partial/resolve/main/config.json',
+        {
+          headers: new Headers({ 'content-length': '1024' }),
+          blob: blobSpy,
+        } as unknown as Response,
+      ],
+    ])
+    const open = vi.fn(async (name: string) => {
+      if (name === 'fixnote-ocr') throw new Error('Cache temporarily locked')
+      return {
+        keys: vi.fn(async () => [...responses.keys()].map((url) => ({ url }) as Request)),
+        match: vi.fn(async (req: Request) => responses.get(req.url)),
+      }
+    })
+    vi.stubGlobal('caches', { open })
+
+    const result = await localModels.inspect?.([
+      'Xenova/multilingual-e5-small',
+      'onnx-community/whisper-small',
+      'onnx-community/partial',
+      '@tesseract.js-data',
+    ])
+
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(blobSpy).not.toHaveBeenCalled()
+    expect(result).toEqual({
+      'Xenova/multilingual-e5-small': { installed: true, bytes: 118_000_512 },
+      // Missing content-length still reports installed without hanging on blob().
+      'onnx-community/whisper-small': { installed: true, bytes: null },
+      // Partial metadata without a weight file is treated as not installed.
+      'onnx-community/partial': { installed: false, bytes: 0 },
+      // Locked second cache degrades gracefully instead of rejecting.
+      '@tesseract.js-data': { installed: false, bytes: 0 },
+    })
+  })
+})

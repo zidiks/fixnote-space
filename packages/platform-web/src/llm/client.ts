@@ -2,6 +2,7 @@ import {
   type DeviceHardware,
   LOCAL_LLM_MODELS,
   type LocalLlm,
+  type LocalLlmRuntime,
   type LocalLlmStatus,
   type ProgressListener,
 } from '@fixnote/core'
@@ -35,6 +36,13 @@ class WorkerCallError extends Error {
   }
 }
 
+class UnloadedError extends Error {
+  readonly unloaded = true
+  constructor(message = 'The local model was stopped') {
+    super(message)
+  }
+}
+
 /**
  * A language model in a dedicated worker (transformers.js, WebGPU when there is one), the same on
  * the web and in the desktop app. Its `fetch` answers like an OpenAI chat endpoint, so the rest of
@@ -43,6 +51,10 @@ class WorkerCallError extends Error {
 export function createLocalLlm(): LocalLlm {
   let worker: Worker | null = null
   let nextId = 1
+  let epoch = 0
+  let loadedModelId: string | null = null
+  let activeOps = 0
+  let lastEmitted: LocalLlmRuntime = { modelId: null, busy: false }
   let afterBenchmark = false
   /** Remember WebGPU failure across clean worker restarts for this session. */
   let forceWasm = false
@@ -56,6 +68,19 @@ export function createLocalLlm(): LocalLlm {
   >()
   const listeners = new Set<ProgressListener>()
   const statusListeners = new Set<(status: LocalLlmStatus) => void>()
+  const runtimeListeners = new Set<(state: LocalLlmRuntime) => void>()
+
+  const currentRuntime = (): LocalLlmRuntime => ({
+    modelId: worker ? loadedModelId : null,
+    busy: worker !== null && activeOps > 0,
+  })
+
+  const emitRuntime = () => {
+    const next = currentRuntime()
+    if (next.modelId === lastEmitted.modelId && next.busy === lastEmitted.busy) return
+    lastEmitted = next
+    for (const l of runtimeListeners) l(next)
+  }
 
   const idle = createIdleTimer({
     visibleMs: IDLE_VISIBLE_MS,
@@ -67,6 +92,9 @@ export function createLocalLlm(): LocalLlm {
   const killWorker = () => {
     worker?.terminate()
     worker = null
+    loadedModelId = null
+    activeOps = 0
+    emitRuntime()
   }
 
   const start = () => {
@@ -108,9 +136,10 @@ export function createLocalLlm(): LocalLlm {
   const fail = (error: Error) => {
     idle.cancel()
     afterBenchmark = false
-    for (const p of pending.values()) p.reject(error)
+    const open = [...pending.values()]
     pending.clear()
     killWorker()
+    for (const p of open) p.reject(error)
   }
 
   const call = (body: LlmBody, onText?: (t: string) => void, signal?: AbortSignal) =>
@@ -118,18 +147,28 @@ export function createLocalLlm(): LocalLlm {
       const id = nextId++
       const stop = () => worker?.postMessage({ op: 'stop', id: 0, targetId: id })
       signal?.addEventListener('abort', stop, { once: true })
+      const finishOp = () => {
+        activeOps = Math.max(0, activeOps - 1)
+        emitRuntime()
+      }
       pending.set(id, {
         resolve: (stats) => {
           signal?.removeEventListener('abort', stop)
+          finishOp()
           resolve(stats)
         },
         reject: (err) => {
           signal?.removeEventListener('abort', stop)
+          finishOp()
           reject(err)
         },
         ...(onText ? { onText } : {}),
       })
-      start().postMessage({ ...body, id })
+      const w = start()
+      if ('model' in body) loadedModelId = body.model
+      activeOps++
+      emitRuntime()
+      w.postMessage({ ...body, id })
     })
 
   /** Runs `run` with a main-thread watchdog that catches synchronous C++/WASM/WebGPU deadlocks. */
@@ -186,9 +225,12 @@ export function createLocalLlm(): LocalLlm {
     onProgress?: ProgressListener,
     onStatus?: (status: LocalLlmStatus) => void,
   ) => {
+    const myEpoch = epoch
     try {
       await withLoadWatchdog(() => call({ op: 'load', model, forceWasm }), onProgress, onStatus)
     } catch (err) {
+      // Never respawn a worker after an explicit unload/cancel/stop.
+      if (myEpoch !== epoch || err instanceof UnloadedError) throw err
       // Clean-worker WebGPU -> WASM fallback for models that fit in 32-bit WASM.
       if (!forceWasm && canRunOnWasm(model)) {
         forceWasm = true
@@ -250,11 +292,13 @@ export function createLocalLlm(): LocalLlm {
         signal,
       )
 
+    const myEpoch = epoch
     try {
       try {
         return await runOnce(false)
       } catch (err) {
-        if (signal?.aborted || streamed) throw err
+        if (myEpoch !== epoch || err instanceof UnloadedError || signal?.aborted || streamed)
+          throw err
         const wErr = err instanceof WorkerCallError ? err : null
         // Out of VRAM on WebGPU -> clean worker restart on WASM (for models that fit WASM).
         if (!forceWasm && wErr?.oom && canRunOnWasm(model)) {
@@ -289,6 +333,13 @@ export function createLocalLlm(): LocalLlm {
         statusListeners.delete(cb)
       }
     },
+    runtime: currentRuntime,
+    onRuntime(cb) {
+      runtimeListeners.add(cb)
+      return () => {
+        runtimeListeners.delete(cb)
+      }
+    },
     async benchmark(model) {
       afterBenchmark = true
       idle.begin()
@@ -321,8 +372,9 @@ export function createLocalLlm(): LocalLlm {
     },
     hardware,
     unload() {
+      epoch++
       forceWasm = false
-      fail(new Error('The local model was removed'))
+      fail(new UnloadedError())
     },
     fetch: (async (_url: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as {

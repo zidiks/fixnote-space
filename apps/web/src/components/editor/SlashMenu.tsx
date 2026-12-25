@@ -8,6 +8,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
   ImagePlus,
   List,
   ListChecks,
@@ -109,6 +110,14 @@ export function SlashMenu({
         hint: '###',
         keywords: 'h3 heading заголовок 3 малый',
         run: (e, r) => e.chain().focus().deleteRange(r).setHeading({ level: 3 }).run(),
+      },
+      {
+        id: 'h4',
+        icon: Heading4,
+        label: t('slash.h4'),
+        hint: '####',
+        keywords: 'h4 heading заголовок 4 подзаголовок subtitulo',
+        run: (e, r) => e.chain().focus().deleteRange(r).setHeading({ level: 4 }).run(),
       },
       {
         id: 'taskList',

@@ -61,6 +61,7 @@ import {
   localOomText,
   offlineText,
   providerLabel,
+  setStopLocalAssistant,
   useLlm,
 } from './llm'
 import { openNote } from './open-notes'
@@ -147,6 +148,9 @@ export async function initAssistant(d: Deps) {
   deps = d
   chat = new ChatRepo(d.db)
   chatLoaded = false
+  setStopLocalAssistant(() => {
+    if (isUsingDeviceModel()) stop()
+  })
   if (!visibilityWired && typeof document !== 'undefined') {
     visibilityWired = true
     document.addEventListener('visibilitychange', () => {

@@ -309,10 +309,9 @@ export function SidebarFolders() {
               ) : null}
               {unread && unread.total > 0 ? (
                 <span
-                  className="inline-flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-full bg-[#f14d4c] px-1.5 text-xs font-medium text-white"
+                  className="inline-block size-[5px] shrink-0 rounded-full bg-[#f14d4c]"
                   title={t('comments.unreadBadge', { count: unread.total })}
                 >
-                  <span aria-hidden>{unread.total > 9 ? '9+' : unread.total}</span>
                   <span className="sr-only">
                     {t('comments.unreadBadge', { count: unread.total })}
                   </span>

@@ -114,7 +114,30 @@ export function createTesseractRecognizer(): TextRecognizer {
           const existing = await tessStore((store) => store.get(key), 'readonly').catch(
             () => undefined,
           )
-          if (existing !== undefined) return
+          if (existing !== undefined) {
+            // Keep CacheStorage in sync with IndexedDB so Settings → Advanced always reports OCR accurately.
+            if (
+              'caches' in globalThis &&
+              existing instanceof Uint8Array &&
+              existing.byteLength > 0
+            ) {
+              void caches
+                .open(OCR_CACHE)
+                .then(async (cache) => {
+                  const url = dataUrl(code)
+                  if (!(await cache.match(url))) {
+                    await cache.put(
+                      url,
+                      new Response(existing as Uint8Array<ArrayBuffer>, {
+                        headers: { 'content-length': String(existing.byteLength) },
+                      }),
+                    )
+                  }
+                })
+                .catch(() => undefined)
+            }
+            return
+          }
           const data = await languageData(code, (bytes) => {
             loaded.set(code, bytes)
             report()

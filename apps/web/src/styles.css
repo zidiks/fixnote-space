@@ -211,6 +211,12 @@
   font-weight: var(--content-heading-weight);
   margin-top: 1.2em;
 }
+.fixnote-editor h4 {
+  font-size: var(--content-h4-size);
+  line-height: 1.45;
+  font-weight: var(--content-heading-weight);
+  margin-top: 1em;
+}
 .fixnote-editor ul,
 .fixnote-editor ol {
   padding-left: 1.4em;
@@ -632,7 +638,7 @@
   border-top: 1px solid var(--color-border);
   margin: 1.6em 0;
 }
-.fixnote-editor p.is-editor-empty:first-child::before {
+.fixnote-editor :is(p, h1, h2, h3, h4).is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
   height: 0;
