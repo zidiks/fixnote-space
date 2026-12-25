@@ -18,6 +18,7 @@ const stats: DayStats = {
   active_7: 146,
   active_7_before: 138,
   pro: 37,
+  paid_pro: 3,
   trialing: 12,
   trials: 4,
   first_paid: 2,
@@ -185,10 +186,18 @@ Deno.test('cohorts only on Mondays (separate message)', async () => {
   assertEquals(tuesday.sent.length, 0)
 
   const empty = { ...cohort, week: '2026-11-02', signups: 0, trial: 0, paid: 0, retention: [] }
-  const monday = deps({ now: MONDAY, cohorts: async () => [cohort, empty] })
+  let cutoff = ''
+  const monday = deps({
+    now: MONDAY,
+    cohorts: async (day) => {
+      cutoff = day
+      return [cohort, empty]
+    },
+  })
   await handle(post(), monday.d)
   // A week nobody signed up in is left out.
   assertEquals(monday.sent[0]?.includes('02.11'), false)
+  assertEquals(cutoff, '2026-11-16')
   assertStringIncludes(monday.sent[0] ?? '', '09.11: 40 → триал 18 (45%) → оплата 5 (13%)')
   assertStringIncludes(monday.sent[0] ?? '', 'retention: W1 60%')
 })
@@ -232,9 +241,19 @@ Deno.test('does nothing without the bot, and only on POST', async () => {
 Deno.test('formats the day compactly without names, only counts', () => {
   const text = formatDigest('2026-11-16', stats, null, null)
   assertStringIncludes(text, '👤 Продукт: +9 акк (1 204) · DAU 88 · WAU 146 (+6%)')
-  assertStringIncludes(text, '⭐ Pro: 37 · триал 12 (+4) · оплат 2+1 · отмен 0')
+  assertStringIncludes(text, '⭐ Pro: 37 · платных 3 · триал 12 (+4) · оплат 2+1 · отмен 0')
   assertStringIncludes(text, 'выручка: 15.98 USD (2) · Suby 1')
   assertStringIncludes(text, 'заметки +312 · AI 1 240 (54 акк)')
+})
+
+Deno.test('a missing paid breakdown stays unknown while a reported zero is shown', () => {
+  const old = { ...stats }
+  delete old.paid_pro
+  assertStringIncludes(formatDigest('2026-11-16', old, null, null), 'платных —')
+  assertStringIncludes(
+    formatDigest('2026-11-16', { ...stats, paid_pro: 0 }, null, null),
+    'платных 0',
+  )
 })
 
 Deno.test('signup cohort and page summaries have separate denominators', () => {
@@ -265,7 +284,7 @@ Deno.test('overview is daily only and a delivery error never unlocks the Telegra
   assertEquals(claimed.size, 1)
 })
 
-Deno.test('overview emits only numeric allowed counts, suppresses small groups and repeated identities', async () => {
+Deno.test('overview emits only numeric allowed counts, includes small groups and deduplicates retries', async () => {
   const { overviewCounts, publishOverview } = await import('./overview.ts')
   const input = {
     ...stats,
@@ -282,6 +301,21 @@ Deno.test('overview emits only numeric allowed counts, suppresses small groups a
     active_day: 88,
     active_7: 146,
     pro: 37,
+    paid_pro: 3,
+    trials: 4,
+    first_paid: 2,
+    renewed: 1,
+    card_payments_count: 2,
+    suby_payments: 1,
+    notes_new: 312,
+    ai_accounts: 1,
+    ai_requests: 1240,
+    ai_hard: 138,
+    shared_new: 3,
+    extension: 0,
+    discord: 0,
+    reg_completed: 14,
+    reg_synced: 13,
     trialing: 12,
     canceled: 0,
     notes_changed: 1020,
@@ -314,4 +348,29 @@ Deno.test('overview emits only numeric allowed counts, suppresses small groups a
   })
   assertEquals(payload.timestamp, '2026-12-12T09:00:00.000Z')
   assertEquals(payload.uuid.length, 36)
+})
+
+Deno.test('overview includes tiny and zero cohorts, totals card transactions across currencies and omits invalid counts', async () => {
+  const { overviewCounts } = await import('./overview.ts')
+  const result = overviewCounts(
+    {
+      ...stats,
+      notes_new: -1,
+      ai_requests: 2.5,
+      card_payments: [...stats.card_payments, { currency: 'EUR', count: 1, sum: 5 }],
+      registration: { started: 2, confirmed: 2, completed: 1, synced: 0 },
+    },
+    [
+      { ...cohort, signups: 1, retention: [0] },
+      { ...cohort, signups: 3, retention: [1, 0, 0, 2] },
+    ],
+  )
+  assertEquals([result.w1_size, result.w1_return, result.w4_size, result.w4_return], [1, 0, 3, 2])
+  assertEquals(result.card_payments_count, 3)
+  assertEquals(
+    [result.reg_started, result.reg_confirmed, result.reg_completed, result.reg_synced],
+    [2, 2, 1, 0],
+  )
+  assertEquals([result.ai_requests, result.notes_new], [undefined, undefined])
+  assertEquals(overviewCounts({ ...stats, card_payments: [] }, null).card_payments_count, 0)
 })

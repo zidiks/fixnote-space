@@ -1,13 +1,10 @@
 import type { Cohort, DayStats } from './handler.ts'
 
 // Only explicitly selected integer counts leave the server. Missing ≠ zero.
-const enough = (n: unknown): n is number =>
-  typeof n === 'number' && Number.isSafeInteger(n) && n >= 5
-
 export function overviewCounts(stats: DayStats, cohorts: Cohort[] | null) {
   const values: Record<string, number> = {}
   function put(key: string, value: unknown) {
-    if (enough(value) || value === 0) values[key] = value
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) values[key] = value
   }
   for (const key of [
     'accounts',
@@ -15,40 +12,44 @@ export function overviewCounts(stats: DayStats, cohorts: Cohort[] | null) {
     'active_7',
     'signups',
     'pro',
+    'paid_pro',
     'trialing',
     'trials',
     'first_paid',
     'renewed',
     'canceled',
     'notes_accounts',
+    'notes_new',
+    'notes_changed',
+    'ai_requests',
+    'ai_hard',
+    'shared_new',
+    'suby_payments',
     'ai_accounts',
     'shared_total',
     'links_new',
   ] as const)
     put(key, stats[key])
-  if (enough(stats.notes_accounts)) put('notes_changed', stats.notes_changed)
-  if (enough(stats.ai_accounts)) put('ai_requests', stats.ai_requests)
-  for (const channel of ['telegram', 'discord', 'extension'])
-    put(channel, stats.capture_total?.[channel])
-
-  // Suppress the rest of the funnel if subtraction would reveal a small drop-off.
-  const reg = stats.registration
-  if (reg && enough(reg.started)) {
-    let previous = reg.started
-    for (const stage of ['started', 'confirmed', 'completed', 'synced'] as const) {
-      const current = reg[stage]
-      if (!enough(current) || (current !== previous && !enough(previous - current))) break
-      put(`reg_${stage}`, current)
-      previous = current
-    }
+  if (Array.isArray(stats.card_payments)) {
+    put(
+      'card_payments_count',
+      stats.card_payments.reduce(
+        (sum, p) => (Number.isSafeInteger(p.count) && p.count >= 0 ? sum + p.count : Number.NaN),
+        0,
+      ),
+    )
   }
+  for (const channel of ['telegram', 'discord', 'extension'])
+    put(channel, stats.capture_total?.[channel] ?? 0)
+  for (const stage of ['started', 'confirmed', 'completed', 'synced'] as const)
+    put(`reg_${stage}`, stats.registration?.[stage])
+
   // The SQL RPC returns completed weeks in descending order. Choose the most
-  // recent eligible cohort, never substitute an older one for a small group.
+  // recent eligible cohort, including a week with no signups.
   for (const week of [1, 4]) {
     const row = cohorts?.find((c) => c.retention.length >= week)
     const retained = row?.retention[week - 1]
-    if (!row || !enough(row.signups) || !enough(retained)) continue
-    if (retained !== row.signups && !enough(row.signups - retained)) continue
+    if (!row) continue
     put(`w${week}_size`, row.signups)
     put(`w${week}_return`, retained)
   }

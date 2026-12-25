@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react'
 import { useUi } from '../app/store'
 import { billingApi, sharedContext, useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
-import { forgetGift, receiveGift, useGift } from '../lib/gifts'
+import { forgetGift, reopenGift, useGift } from '../lib/gifts'
 import { usePlan } from '../lib/plan'
 import { supabase } from '../lib/supabase'
 import { GiftArt } from './GiftArt'
@@ -130,7 +130,7 @@ export function PendingGifts() {
             className="flex-1 text-left text-sm font-medium hover:underline"
             onClick={() => {
               useUi.getState().openSettings(null)
-              receiveGift(`#gift=${id}`)
+              reopenGift(id)
             }}
           >
             {t('gift.open')} {pending.length > 1 ? i + 1 : ''}

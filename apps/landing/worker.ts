@@ -1,4 +1,4 @@
-// Only POST /e reaches this Worker. Configure POSTHOG_API_KEY as a Wrangler secret.
+// Installer redirects and the POST /e event proxy. Configure POSTHOG_API_KEY as a Wrangler secret.
 // No request headers, visitor IPs, raw URLs or client-supplied PostHog overrides forwarded.
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> }
@@ -31,7 +31,55 @@ const ALLOWED_EVENTS = new Set([
 const ALLOWED_HOSTS = new Set(['fixnote.space', 'www.fixnote.space', 'localhost', '127.0.0.1'])
 
 const BOT_RE =
-  /bot|crawler|spider|slurp|mediapartners|facebookexternalhit|bingpreview|headlesschrome|phantomjs|puppeteer|playwright|wget|curl|python-requests|go-http-client|bytespider|gptbot|claudebot|amazonbot|petalbot|semrush|ahrefs|mj12bot|dotbot|yandexbot|duckduckbot/i
+  /bot|crawler|spider|slurp|mediapartners|facebookexternalhit|bingpreview|wget|curl|python-requests|go-http-client|bytespider|gptbot|claudebot|amazonbot|petalbot|semrush|ahrefs|mj12bot|dotbot|yandexbot|duckduckbot/i
+
+const AUTOMATION_RE = /headlesschrome|phantomjs|puppeteer|playwright/i
+
+const installers = new Map([
+  ['/download/windows', 'FixNote-Windows-x64-setup.exe'],
+  ['/download/mac-arm', 'FixNote-macOS-arm64.dmg'],
+  ['/download/mac-intel', 'FixNote-macOS-x64.dmg'],
+])
+
+// 302 is reserved for likely user-initiated downloads on the site. Other browsers
+// still get the installer, but their 307 responses stay out of the site digest.
+function installer(request: Request, file: string) {
+  const h = request.headers
+  const headers = new Headers({ 'Cache-Control': 'private, no-store' })
+  const ua = h.get('user-agent')?.trim()
+  if (!ua || BOT_RE.test(ua)) return new Response(null, { status: 403, headers })
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    headers.set('Allow', 'GET, HEAD')
+    return new Response(null, { status: 405, headers })
+  }
+  const referer = h.get('referer')
+  const origin = new URL(request.url).origin
+  const sameSite =
+    referer &&
+    URL.canParse(referer) &&
+    origin === 'https://fixnote.space' &&
+    new URL(referer).origin === origin
+  const prefetch = ['purpose', 'sec-purpose', 'x-purpose', 'x-moz'].some((key) =>
+    /prefetch|prerender/i.test(h.get(key) ?? ''),
+  )
+  const chrome = ua.match(/(?:Chrome|Chromium|CriOS)\/(\d+)/i)
+  const safari =
+    /Version\/[\d.]+.*Safari\//i.test(ua) && !chrome && !/Android|FxiOS|Edg|OPR|Opera/i.test(ua)
+  const fromSite =
+    request.method === 'GET' &&
+    sameSite &&
+    h.get('sec-fetch-site') === 'same-origin' &&
+    h.get('sec-fetch-mode') === 'navigate' &&
+    !prefetch &&
+    !AUTOMATION_RE.test(ua) &&
+    (!chrome || Number(chrome[1]) >= 90) &&
+    (safari || h.get('sec-fetch-user') === '?1')
+  headers.set(
+    'Location',
+    'https://github.com/zidiks/fixnote-space/releases/latest/download/' + file,
+  )
+  return new Response(null, { status: fromSite ? 302 : 307, headers })
+}
 
 const MAX_BODY_BYTES = 4096
 
@@ -111,7 +159,7 @@ async function handleEvent(request: Request, env: Env, ctx: ExecutionContext): P
   if (!isAllowedOrigin(request)) return new Response(null, { status: 204 })
 
   const ua = request.headers.get('user-agent') ?? ''
-  if (!ua || BOT_RE.test(ua)) return new Response(null, { status: 204 })
+  if (!ua || BOT_RE.test(ua) || AUTOMATION_RE.test(ua)) return new Response(null, { status: 204 })
 
   const len = Number(request.headers.get('content-length') ?? '0')
   if (len > MAX_BODY_BYTES) return new Response(null, { status: 413 })
@@ -168,6 +216,8 @@ export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/e') return handleEvent(request, env, ctx)
+    const file = installers.get(url.pathname)
+    if (file) return Promise.resolve(installer(request, file))
     return env.ASSETS.fetch(request)
   },
 }

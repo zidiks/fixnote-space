@@ -1,106 +1,74 @@
 type Counts = Record<string, number | null>
 type Row = { source: string; mode: string; term: string } & Record<string, unknown>
 export type Snapshot = { day: string; rows: Row[]; checks: Counts | null }
-const enough = (x: unknown): x is number =>
-  typeof x === 'number' && Number.isSafeInteger(x) && x >= 5
-const safe = (x: unknown): x is number => x === 0 || enough(x)
+const counts = [
+  'issued',
+  'used',
+  'activations',
+  'recipients',
+  'friends',
+  'senders',
+  'rewards',
+  'base30',
+  'paid30',
+  'base14',
+  'paid14',
+  'slots30',
+  'used30',
+  'unlimited30',
+  'full_links',
+] as const
+const xCounters = ['x_visits', 'x_signups', 'x_activations', 'x_new_activations']
+const checks = [
+  'available',
+  'claimed',
+  'unavailable',
+  'exhausted',
+  'accepted',
+  'blocked',
+  'lost',
+  ...xCounters,
+  ...['ny27_a', 'ny27_b', 'ny27_c'].flatMap((variant) =>
+    xCounters.map((key) => `${variant}_${key}`),
+  ),
+] as const
 
+// PostHog only receives the named numeric fields, including zeros and small cohorts.
+// SQL aggregates with no rows return NULL. Missing or invalid input is not a count.
 function fields(row: Row) {
   const values: Record<string, number> = {}
-  function put(k: string) {
-    const n = row[k] ?? 0
-    if (safe(n)) values[k] = n
+  for (const key of counts) {
+    const n = row[key] === null ? 0 : row[key]
+    if (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) values[key] = n
   }
-  function pair(base: string, part: string) {
-    const n = values[base],
-      p = row[part] ?? 0
-    if (enough(n) && safe(p) && safe(n - p)) values[part] = p
-  }
-  put('issued')
-  pair('issued', 'used')
-  put('activations')
-  pair('activations', 'recipients')
-  pair('activations', 'friends')
-  pair('friends', 'senders')
-  pair('friends', 'rewards')
-  for (const [base, part] of [
-    ['base30', 'paid30'],
-    ['base14', 'paid14'],
-    ['slots30', 'used30'],
-  ]) {
-    put(base)
-    pair(base, part)
-  }
-  if (enough(row.unlimited30)) put('unlimited30')
-  pair('issued', 'full_links')
-  if (enough(values.full_links) && typeof row.hours_to_full === 'number')
-    values.hours_to_full = Math.round(row.hours_to_full * 10) / 10
+  const hours = row.hours_to_full
+  if (typeof hours === 'number' && Number.isFinite(hours) && hours >= 0)
+    values.hours_to_full = Math.round(hours * 10) / 10
   return values
 }
 
+function segment(r: Row) {
+  if (r.source === 'deleted') return r.mode === 'unknown' && r.term === 'unknown'
+  return (
+    ['manual', 'campaign', 'friend'].includes(r.source) &&
+    ['friend', 'shared', 'personal', 'unlimited', 'codes'].includes(r.mode) &&
+    ['14d', '1m', '3m', '6m', '12m'].includes(r.term)
+  )
+}
+
 export function reports(s: Snapshot) {
-  const all = s.rows.find((r) => r.source === 'all')
+  const all = s.rows.find((r) => r.source === 'all' && r.mode === 'all' && r.term === 'all')
   if (!all || !/^\d{4}-\d{2}-\d{2}$/.test(s.day)) throw new Error('Invalid snapshot')
   const totals = fields(all)
-  for (const key of [
-    'available',
-    'claimed',
-    'unavailable',
-    'exhausted',
-    'accepted',
-    'blocked',
-    'lost',
-  ]) {
+  for (const key of checks) {
     const n = s.checks?.[key] ?? 0
-    if (safe(n)) totals[key] = n
-  }
-  const rows = s.rows
-    .filter(
-      (r) =>
-        (enough(r.issued) || enough(r.activations)) &&
-        ['manual', 'campaign', 'friend'].includes(r.source) &&
-        ['friend', 'shared', 'personal', 'unlimited', 'codes'].includes(r.mode) &&
-        ['14d', '1m', '3m', '6m', '12m'].includes(r.term),
-    )
-    .map((r) => ({ source: r.source, mode: r.mode, term: r.term, values: fields(r) }))
-  // Withhold a breakdown when subtracting its cells exposes a small residual.
-  for (const key of [
-    'issued',
-    'used',
-    'activations',
-    'base30',
-    'paid30',
-    'base14',
-    'paid14',
-    'slots30',
-    'used30',
-    'unlimited30',
-  ]) {
-    const rest = totals[key] - rows.reduce((sum, r) => sum + (r.values[key] ?? 0), 0)
-    if (!safe(rest)) for (const r of rows) delete r.values[key]
+    if (Number.isSafeInteger(n) && n >= 0) totals[key] = n
   }
   return [
     { source: 'all', mode: 'all', term: 'all', values: totals },
-    ...rows
-      .filter((r) => enough(r.values.issued) || enough(r.values.activations))
-      .map((r) => {
-        const values: Counts = {}
-        for (const key of [
-          'issued',
-          'used',
-          'activations',
-          'base30',
-          'paid30',
-          'base14',
-          'paid14',
-          'slots30',
-          'used30',
-          'unlimited30',
-        ]) {
-          if (r.values[key] != null) values[key] = r.values[key]
-        }
-        return { ...r, values }
-      }),
+    ...s.rows
+      .filter(segment)
+      .map((r) => ({ source: r.source, mode: r.mode, term: r.term, values: fields(r) })),
   ]
 }
 

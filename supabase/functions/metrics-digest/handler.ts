@@ -20,6 +20,7 @@ export interface DayStats {
   active_7: number
   active_7_before: number
   pro: number
+  paid_pro?: number
   trialing: number
   trials: number
   first_paid: number
@@ -212,7 +213,8 @@ async function sendReport(
   const send = deps.send as (text: string) => Promise<void>
   const [stats, cohorts, site, productSeries, siteSeries, engagement, authOtp] = await Promise.all([
     deps.day(day),
-    withCohorts ? deps.cohorts(day) : Promise.resolve(null),
+    // The cohort RPC excludes the week containing its argument. Use Monday, not Sunday.
+    withCohorts ? deps.cohorts(minskDate(deps.now)) : Promise.resolve(null),
     deps.site(day).catch(() => null),
     deps.series ? deps.series(day, TREND_DAYS).catch(() => []) : Promise.resolve([]),
     deps.siteSeries ? deps.siteSeries(day, TREND_DAYS).catch(() => []) : Promise.resolve([]),
@@ -353,7 +355,7 @@ export function formatCohorts(cohorts: Cohort[]): string | null {
       '',
       `${shortDate(c.week)}: ${num(c.signups)} → триал ${num(c.trial)} (${pct(c.trial, c.signups)})` +
         ` → оплата ${num(c.paid)} (${pct(c.paid, c.signups)}) · продл. ${num(c.renewed)} · отмен ${num(c.canceled)}`,
-      `  1-я нед: 5+ зам ${pct(c.notes5, c.signups)} · 2 устр ${pct(c.devices2, c.signups)}` +
+      `  1-я нед: 5+ зам ${pct(c.notes5, c.signups)} · 2 сессии ${pct(c.devices2, c.signups)}` +
         ` · AI ${pct(c.ai, c.signups)} · захват ${pct(c.capture, c.signups)}`,
     )
     if (c.retention.length) {
@@ -436,9 +438,14 @@ export function formatDigest(
     paymentParts.push(`${p.sum} ${p.currency} (${num(p.count)})`)
   }
   if (s.suby_payments) paymentParts.push(`Suby ${num(s.suby_payments)}`)
+  // Older metrics_day responses have no paid breakdown. Zero is a real count.
+  const paid =
+    typeof s.paid_pro === 'number' && Number.isSafeInteger(s.paid_pro) && s.paid_pro >= 0
+      ? num(s.paid_pro)
+      : '—'
   out.push(
     '',
-    `⭐ Pro: ${num(s.pro)} · триал ${num(s.trialing)} (${signed(s.trials)}) · оплат ${num(s.first_paid)}+${num(s.renewed)} · отмен ${num(s.canceled)}`,
+    `⭐ Pro: ${num(s.pro)} · платных ${paid} · триал ${num(s.trialing)} (${signed(s.trials)}) · оплат ${num(s.first_paid)}+${num(s.renewed)} · отмен ${num(s.canceled)}`,
   )
   if (paymentParts.length) out.push(`   выручка: ${paymentParts.join(' · ')}`)
 

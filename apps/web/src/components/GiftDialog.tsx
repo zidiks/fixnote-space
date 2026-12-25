@@ -5,7 +5,15 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { useUi } from '../app/store'
 import { refreshPlan, sharedContext, signOut, useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
-import { dismissGift, forgetGift, useGift, watchGifts } from '../lib/gifts'
+import {
+  dismissGift,
+  exposePublicGift,
+  forgetGift,
+  giftCreative,
+  giftVisit,
+  useGift,
+  watchGifts,
+} from '../lib/gifts'
 import { useBackLayer } from '../lib/nav-history'
 import { usePlatform } from '../lib/platform'
 import { supabase } from '../lib/supabase'
@@ -34,6 +42,7 @@ type Gift = {
   message?: string
   signature?: string
   friend?: boolean
+  public_campaign?: boolean
   until?: string
   expires_at?: string | null
 }
@@ -42,11 +51,14 @@ async function request(id: string, user?: string): Promise<Gift> {
   if (useLlm.getState().localOnly) return { state: 'local' }
   if (!supabase) return { state: 'offline' }
   try {
-    const { data, error } = await supabase.rpc('pro_gift', {
-      p_id: id,
-      p_claim: !!user,
-      p_account: user ?? null,
-    })
+    const args = { p_id: id, p_claim: !!user, p_account: user ?? null }
+    const visit = giftVisit(id)
+    const tagged = visit
+      ? await supabase.rpc('pro_gift_x', { ...args, p_visit: visit, p_creative: giftCreative(id) })
+      : null
+    // An older schema may not have the tagged RPC yet. Never retry an ambiguous claim.
+    const { data, error } =
+      !tagged || tagged.error?.code === 'PGRST202' ? await supabase.rpc('pro_gift', args) : tagged
     if (!error && data) return data
   } catch {}
   return { state: 'offline' }
@@ -65,6 +77,8 @@ const titles = { 1: 'gift.month1', 3: 'gift.month3', 6: 'gift.month6', 12: 'gift
 function Presentation({ id }: { id: string }) {
   const { t } = useTranslation()
   const [intro] = useState(() => useGift.getState().animate)
+  // Keep the key stable after success clears the pending gift and its visit.
+  const [tagged] = useState(() => !!giftVisit(id))
   const loaded = useLlm((s) => s.loaded)
   const local = useLlm((s) => s.localOnly)
   const phase = useAccount((s) => s.phase)
@@ -133,7 +147,7 @@ function Presentation({ id }: { id: string }) {
             {/* Only the account-specific letter remounts after verification. */}
             {loaded && phase !== 'loading' ? (
               <Letter
-                key={local ? 'local' : verified ? email : 'guest'}
+                key={local ? 'local' : user && tagged ? user : verified ? email : 'guest'}
                 id={id}
                 user={user}
                 busy={busy}
@@ -224,6 +238,10 @@ function Letter({
       live = false
     }
   }, [id, gift])
+
+  useEffect(() => {
+    if (web && gift?.state === 'ready' && gift.public_campaign) return exposePublicGift(id)
+  }, [web, gift?.state, gift?.public_campaign, id])
 
   useEffect(() => {
     if (gift?.state === 'claimed' || gift?.state === 'unavailable' || gift?.state === 'success')

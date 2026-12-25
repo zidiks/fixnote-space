@@ -6,7 +6,19 @@ Cloudflare Web Analytics supplies traffic and field performance. Optional landin
 
 PostHog receives a random identifier scoped to browser session storage, a random view ID and a bounded property set. A duplicated tab may inherit session storage. Count tab sessions and page views separately. Campaign labels must contain no personal data. The Worker uses Cloudflare country and continent and drops raw UA, IP, query, fragment and full referrer. Review access logs and retention separately.
 
-The app never imports this beacon. There is no cross-site identifier, install ping, note telemetry or onboarding event. Download redirects and web launches are separate from signups. Neither a count of offline active people nor a linked download-to-signup conversion can be inferred.
+The app never imports this beacon. Tagged X gift links use a [separate server aggregate](../supabase/functions/gift-metrics/README.md#x-ads-on-the-existing-new-year-gift). There is no cross-site identifier, install ping, note telemetry or onboarding event. Download redirects and web launches are separate from signups. Neither a count of offline active people nor a linked download-to-signup conversion can be inferred.
+
+## Installer requests
+
+The landing Worker serves only the three installer paths and the beacon.
+The updater manifest remains a static redirect. Installer responses are never
+cached. Missing user agents and explicit crawlers get 403. A GET from the site
+with same-origin navigation, user activation (except Safari), no prefetch,
+no automation and no Chrome below 90 gets 302. Other browsers get 307.
+The Cloudflare digest counts GET 302 responses only, including repeated clicks.
+This estimates download starts. Neither headers nor a redirect prove completion.
+Historical counts before this change also include traffic now handled separately.
+PostHog download_click remains the consented link-click metric.
 
 ## Reports
 

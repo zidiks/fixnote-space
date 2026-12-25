@@ -71,30 +71,17 @@ const VISITS = `query ($account: string!, $site: string!, $from: Time!, $to: Tim
   } }
 }`
 
-const DOWNLOADS_WITH_REFERER = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
+// Only user-initiated site requests get a 302 from the landing Worker.
+const DOWNLOAD_FILTER = `datetime_geq: $from, datetime_lt: $to,
+      requestSource: "eyeball",
+      clientRequestHttpMethodName: "GET",
+      edgeResponseStatus: 302,
+      clientRequestHttpHost: $host,
+      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]`
+const DOWNLOADS = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
   viewer { zones(filter: { zoneTag: $zone }) {
     httpRequestsAdaptiveGroups(limit: 10, filter: {
-      datetime_geq: $from, datetime_lt: $to,
-      requestSource: "eyeball",
-      clientRequestHTTPMethodName: "GET",
-      edgeResponseStatus: 302,
-      clientRequestHTTPHost: $host,
-      clientRefererHost: $host,
-      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
-    }) { count dimensions { clientRequestPath } }
-  } }
-}`
-
-// Fallback for Cloudflare plans where filtering by clientRefererHost is unavailable.
-const DOWNLOADS_BASIC = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
-  viewer { zones(filter: { zoneTag: $zone }) {
-    httpRequestsAdaptiveGroups(limit: 10, filter: {
-      datetime_geq: $from, datetime_lt: $to,
-      requestSource: "eyeball",
-      clientRequestHTTPMethodName: "GET",
-      edgeResponseStatus: 302,
-      clientRequestHTTPHost: $host,
-      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
+      ${DOWNLOAD_FILTER}
     }) { count dimensions { clientRequestPath } }
   } }
 }`
@@ -112,15 +99,7 @@ interface DownloadsResponse {
 
 async function siteDownloads(range: { from: string; to: string }): Promise<DownloadsResponse> {
   const vars = { zone: cf.zone, host: cf.host, ...range }
-  try {
-    return await cloudflare<DownloadsResponse>(DOWNLOADS_WITH_REFERER, vars)
-  } catch (err) {
-    console.warn(
-      'DOWNLOADS_WITH_REFERER failed, falling back to basic filter',
-      err instanceof Error ? err.message : String(err),
-    )
-    return await cloudflare<DownloadsResponse>(DOWNLOADS_BASIC, vars)
-  }
+  return await cloudflare<DownloadsResponse>(DOWNLOADS, vars)
 }
 
 interface VisitRow {
@@ -180,29 +159,10 @@ const VISITS_SERIES = `query ($account: string!, $site: string!, $from: Time!, $
   } }
 }`
 
-const DOWNLOADS_SERIES_WITH_REFERER = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
+const DOWNLOADS_SERIES = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
   viewer { zones(filter: { zoneTag: $zone }) {
     httpRequestsAdaptiveGroups(limit: 400, orderBy: [datetimeHour_ASC], filter: {
-      datetime_geq: $from, datetime_lt: $to,
-      requestSource: "eyeball",
-      clientRequestHTTPMethodName: "GET",
-      edgeResponseStatus: 302,
-      clientRequestHTTPHost: $host,
-      clientRefererHost: $host,
-      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
-    }) { count dimensions { datetimeHour } }
-  } }
-}`
-
-const DOWNLOADS_SERIES_BASIC = `query ($zone: string!, $host: string!, $from: Time!, $to: Time!) {
-  viewer { zones(filter: { zoneTag: $zone }) {
-    httpRequestsAdaptiveGroups(limit: 400, orderBy: [datetimeHour_ASC], filter: {
-      datetime_geq: $from, datetime_lt: $to,
-      requestSource: "eyeball",
-      clientRequestHTTPMethodName: "GET",
-      edgeResponseStatus: 302,
-      clientRequestHTTPHost: $host,
-      clientRequestPath_in: ["/download/windows", "/download/mac-arm", "/download/mac-intel"]
+      ${DOWNLOAD_FILTER}
     }) { count dimensions { datetimeHour } }
   } }
 }`
@@ -229,11 +189,7 @@ async function siteSeries(day: string, days: number): Promise<SiteSeriesPoint[]>
         }[]
       }
     }
-    try {
-      return await cloudflare<Res>(DOWNLOADS_SERIES_WITH_REFERER, vars)
-    } catch {
-      return await cloudflare<Res>(DOWNLOADS_SERIES_BASIC, vars)
-    }
+    return await cloudflare<Res>(DOWNLOADS_SERIES, vars)
   }
 
   const [visitsRes, clicksRes] = await Promise.allSettled([
