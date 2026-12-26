@@ -20,33 +20,13 @@ const store: ExtensionStore = {
     if (error) throw error
     return data.id as string
   },
-  async request(id) {
-    const { data } = await db
-      .from('extension_requests')
-      .select('secret_hash, label, status, user_id, expires_at')
-      .eq('id', id)
-      .maybeSingle()
-    if (!data) return null
-    return {
-      secretHash: data.secret_hash,
-      label: data.label ?? '',
-      status: data.status,
-      userId: data.user_id,
-      expired: new Date(data.expires_at).getTime() < Date.now(),
-    }
-  },
-  async claimApprovedRequest(id, secretHash) {
+  async claimRequest(id, secretHash) {
     const { data, error } = await db.rpc('claim_extension_request', {
       p_id: id,
       p_secret_hash: secretHash,
     })
-    if (error || !Array.isArray(data) || !data.length) return null
-    const row = data[0] as { user_id?: string | null; label?: string | null }
-    if (!row.user_id) return null
-    return { userId: row.user_id, label: row.label ?? '' }
-  },
-  async deleteRequest(id) {
-    await db.from('extension_requests').delete().eq('id', id)
+    if (error) throw error
+    return data
   },
   async link(tokenHash, userId, label) {
     const { error } = await db

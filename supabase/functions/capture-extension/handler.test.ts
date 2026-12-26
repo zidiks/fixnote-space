@@ -1,5 +1,13 @@
 import { assertEquals } from 'jsr:@std/assert@1'
-import { type ExtensionRequest, type ExtensionStore, handle, sha256Hex } from './handler.ts'
+import { type ExtensionStore, handle, sha256Hex } from './handler.ts'
+
+interface ExtensionRequest {
+  secretHash: string
+  label: string
+  status: 'pending' | 'approved' | 'denied'
+  userId: string | null
+  expired: boolean
+}
 
 function setup() {
   const requests = new Map<string, ExtensionRequest>()
@@ -12,8 +20,18 @@ function setup() {
       requests.set(id, { secretHash, label, status: 'pending', userId: null, expired: false })
       return id
     },
-    request: async (id) => requests.get(id) ?? null,
-    deleteRequest: async (id) => void requests.delete(id),
+    // Match the single jsonb result and the row lifetime of claim_extension_request.
+    async claimRequest(id, secretHash) {
+      const r = requests.get(id)
+      if (!r) return { state: 'gone' }
+      if (r.secretHash !== secretHash) return { state: 'forbidden' }
+      if (!r.expired && r.status === 'pending') return { state: 'pending' }
+      requests.delete(id)
+      if (r.expired) return { state: 'expired' }
+      if (r.status === 'denied') return { state: 'denied' }
+      if (!r.userId) throw new Error('Missing user')
+      return { state: 'approved', user_id: r.userId, label: r.label }
+    },
     link: async (hash, user) => void links.set(hash, user),
     unlink: async (hash) => void links.delete(hash),
     userFor: async (hash) => links.get(hash) ?? null,
@@ -68,7 +86,7 @@ function setup() {
     answer(id, user)
     return (await (await call('poll', { id, secret })).json()).token as string
   }
-  return { call, answer, connect, requests, links, items, parts }
+  return { call, answer, connect, requests, links, items, parts, store }
 }
 
 Deno.test('a request waits for the app, then gives its secret holder a token', async () => {
@@ -89,11 +107,35 @@ Deno.test('a request waits for the app, then gives its secret holder a token', a
   answer(req.id, 'user-1')
   const done = await (await call('poll', { id: req.id, secret: req.secret })).json()
   assertEquals(done.status, 'approved')
+  assertEquals(done.label, 'Chrome · Windows')
+  assertEquals(requests.has(req.id), false)
   assertEquals(done.publicKey, 'PUBLIC')
   assertEquals(links.get(await sha256Hex(done.token)), 'user-1')
   assertEquals([...links.keys()].includes(done.token), false)
   // Used once.
   assertEquals((await call('poll', { id: req.id, secret: req.secret })).status, 404)
+})
+
+Deno.test('simultaneous polls can only create one link for an approved browser', async () => {
+  const { call, answer, links } = setup()
+  const req = await (await call('request', {})).json()
+  answer(req.id, 'user-1')
+  const results = await Promise.all([call('poll', req), call('poll', req)])
+  assertEquals(results.map((r) => r.status).sort(), [200, 404])
+  assertEquals(links.size, 1)
+})
+
+Deno.test('failed RPC is retryable and does not report an expired approval', async () => {
+  const { call, answer, store, links } = setup()
+  const req = await (await call('request', {})).json()
+  answer(req.id, 'user-1')
+  const claim = store.claimRequest
+  store.claimRequest = () => Promise.reject(new Error('temporarily unavailable'))
+  assertEquals((await call('poll', req)).status, 503)
+  assertEquals(links.size, 0)
+  store.claimRequest = claim
+  assertEquals((await (await call('poll', req)).json()).status, 'approved')
+  assertEquals(links.size, 1)
 })
 
 Deno.test('a denied request says so once', async () => {

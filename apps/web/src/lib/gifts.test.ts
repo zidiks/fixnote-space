@@ -293,4 +293,15 @@ describe('gift links', () => {
     expect(useGift.getState()).toMatchObject({ active: id, pending: [id] })
     expect(replaceState).not.toHaveBeenCalled()
   })
+
+  it('resyncs pending gifts if another tab removed the clicked gift', () => {
+    vi.stubGlobal('localStorage', storage())
+    receiveGift(`#gift=${id}`)
+    dismissGift()
+    localStorage.setItem('fixnote.pending-gifts', JSON.stringify([handoff]))
+    expect(reopenGift(id)).toBe(false)
+    expect(useGift.getState()).toMatchObject({ active: null, pending: [handoff] })
+    expect(reopenGift(handoff)).toBe(true)
+    expect(useGift.getState().active).toBe(handoff)
+  })
 })

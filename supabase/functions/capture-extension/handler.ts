@@ -20,25 +20,14 @@
  * Disconnecting in the app deletes the link row, and the token stops working at once.
  */
 
-import { timingSafeEqual } from '../_shared/auth.ts'
-
-export interface ExtensionRequest {
-  secretHash: string
-  label: string
-  status: 'pending' | 'approved' | 'denied'
-  userId: string | null
-  expired: boolean
-}
+/** claim_extension_request returns one JSON object. A terminal result consumes the row. */
+export type RequestClaim =
+  | { state: 'pending' | 'denied' | 'expired' | 'gone' | 'forbidden' }
+  | { state: 'approved'; user_id: string; label: string }
 
 export interface ExtensionStore {
   createRequest(row: { secretHash: string; label: string; code: string }): Promise<string>
-  request(id: string): Promise<ExtensionRequest | null>
-  /** Atomically consumes an approved request matching `(id, secretHash)` so two concurrent polls cannot mint two tokens. */
-  claimApprovedRequest?(
-    id: string,
-    secretHash: string,
-  ): Promise<{ userId: string; label: string } | null>
-  deleteRequest(id: string): Promise<void>
+  claimRequest(id: string, secretHash: string): Promise<RequestClaim>
   link(tokenHash: string, userId: string, label: string): Promise<void>
   unlink(tokenHash: string): Promise<void>
   userFor(tokenHash: string): Promise<string | null>
@@ -163,42 +152,16 @@ export async function handle(req: Request, deps: ExtensionDeps): Promise<Respons
     const id = typeof body.id === 'string' ? body.id : ''
     const secret = typeof body.secret === 'string' ? body.secret : ''
     if (!UUID.test(id) || secret.length < 20) return fail(400, 'bad-request')
-    const secretHash = await sha256Hex(secret)
-    if (deps.store.claimApprovedRequest) {
-      const claimed = await deps.store.claimApprovedRequest(id, secretHash)
-      if (claimed) {
-        const publicKey = await deps.store.publicKey(claimed.userId)
-        if (!publicKey) return fail(409, 'no-keys')
-        const token = (deps.newToken ?? randomToken)()
-        await deps.store.link(await sha256Hex(token), claimed.userId, claimed.label)
-        return json(200, {
-          status: 'approved',
-          token,
-          publicKey,
-          pro: await deps.store.isPro(claimed.userId),
-          label: claimed.label,
-        })
-      }
-    }
-    const r = await deps.store.request(id)
-    if (!r || !timingSafeEqual(r.secretHash, secretHash)) return fail(404, 'gone')
-    if (r.status === 'denied') {
-      await deps.store.deleteRequest(id)
-      return json(200, { status: 'denied' })
-    }
-    if (r.status === 'pending') {
-      if (!r.expired) return json(200, { status: 'pending' })
-      await deps.store.deleteRequest(id)
+    // The RPC checks the secret, expiry and decision under a lock. Never read the
+    // request again after the RPC: approval and denial both delete it.
+    const r = await deps.store.claimRequest(id, await sha256Hex(secret)).catch(() => null)
+    if (!r) return fail(503, 'unavailable')
+    if (r.state === 'pending' || r.state === 'denied') return json(200, { status: r.state })
+    if (r.state === 'gone' || r.state === 'expired' || r.state === 'forbidden')
       return fail(404, 'gone')
-    }
-    if (deps.store.claimApprovedRequest) {
-      // Already consumed by a concurrent poll.
-      return fail(404, 'gone')
-    }
-    // Approved (fallback for in-memory test stores without atomic claimApprovedRequest):
-    const user = r.userId
-    if (!user) return fail(404, 'gone')
-    await deps.store.deleteRequest(id)
+    if (r.state !== 'approved' || typeof r.user_id !== 'string' || !r.user_id)
+      return fail(503, 'unavailable')
+    const user = r.user_id
     const publicKey = await deps.store.publicKey(user)
     if (!publicKey) return fail(409, 'no-keys')
     const token = (deps.newToken ?? randomToken)()

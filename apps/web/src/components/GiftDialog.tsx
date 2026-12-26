@@ -52,17 +52,27 @@ type Gift = {
 async function request(id: string, user?: string): Promise<Gift> {
   if (useLlm.getState().localOnly) return { state: 'local' }
   if (!supabase) return { state: 'offline' }
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 15000)
   try {
     const args = { p_id: id, p_claim: !!user, p_account: user ?? null }
     const visit = giftVisit(id)
     const tagged = visit
-      ? await supabase.rpc('pro_gift_x', { ...args, p_visit: visit, p_creative: giftCreative(id) })
+      ? await supabase
+          .rpc('pro_gift_x', { ...args, p_visit: visit, p_creative: giftCreative(id) })
+          .abortSignal(controller.signal)
       : null
     // An older schema may not have the tagged RPC yet. Never retry an ambiguous claim.
     const { data, error } =
-      !tagged || tagged.error?.code === 'PGRST202' ? await supabase.rpc('pro_gift', args) : tagged
+      !tagged || tagged.error?.code === 'PGRST202'
+        ? await supabase.rpc('pro_gift', args).abortSignal(controller.signal)
+        : tagged
     if (!error && data) return data
-  } catch {}
+  } catch {
+    // A retry starts with a preview, including after an ambiguous claim timeout.
+  } finally {
+    clearTimeout(timeout)
+  }
   return { state: 'offline' }
 }
 
@@ -486,6 +496,19 @@ function Letter({
         </>
       )}
 
+      {user && (state === 'paid' || state === 'used' || state === 'wrong') ? (
+        <button
+          type="button"
+          className="gift-app-link mt-5"
+          onClick={() => {
+            track('gift_removed', { flow: 'gift' })
+            forgetGift(id)
+            close()
+          }}
+        >
+          {t('gift.remove')}
+        </button>
+      ) : null}
       {showOpenInApp ? (
         <a
           className={valid ? 'gift-app-link mt-11' : 'gift-app-link mt-5'}

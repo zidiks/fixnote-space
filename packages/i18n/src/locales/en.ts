@@ -1386,6 +1386,8 @@ const en = {
     copied: 'Link copied',
     open: 'Open gift',
     remove: 'Remove from list',
+    subscriptionHint:
+      'You can’t accept a gift while your Pro subscription is active. You can keep the link for later.',
     title: 'A gift for you',
     month1: 'A month of Fixnote Pro',
     month3: '3 months of Fixnote Pro',

@@ -1389,6 +1389,8 @@ const ru: LocaleResource = {
     copied: 'Ссылка скопирована',
     open: 'Открыть подарок',
     remove: 'Убрать из списка',
+    subscriptionHint:
+      'Пока действует подписка Pro, принять подарок нельзя. Ссылку можно оставить на потом.',
     title: 'Вам подарок',
     month1: 'Месяц Fixnote Pro в подарок',
     month3: '3 месяца Fixnote Pro в подарок',

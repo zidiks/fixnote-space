@@ -121,9 +121,18 @@ export function PendingGifts() {
   const { t } = useTranslation()
   const pending = useGift((s) => s.pending)
   const enabled = useAnalyticsEnabled()
+  const ready = useAccount((s) => s.phase === 'ready')
+  // This is a hint only. The gift preview always checks the current account on the server.
+  const subscribed = usePlan(
+    ({ info }) =>
+      info?.plan === 'pro' && ['active', 'past_due', 'canceled', 'prepaid'].includes(info.status),
+  )
   if (!pending.length) return null
   return (
     <div className="mb-4 space-y-2">
+      {ready && subscribed ? (
+        <p className="text-sm text-muted-foreground">{t('gift.subscriptionHint')}</p>
+      ) : null}
       {pending.map((id, i) => (
         <div key={id} className="flex items-center gap-2 rounded-xl border p-3">
           <Gift className="size-5 text-brand" />
@@ -131,8 +140,9 @@ export function PendingGifts() {
             type="button"
             className="flex-1 text-left text-sm font-medium hover:underline"
             onClick={() => {
+              if (!reopenGift(id)) return
               useUi.getState().openSettings(null)
-              if (reopenGift(id) && enabled) {
+              if (enabled) {
                 setGiftContext(giftVisit(id) ? 'x_paid' : 'other', giftCreative(id))
                 track('gift_reopened', { flow: 'gift' })
               }

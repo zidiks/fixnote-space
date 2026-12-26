@@ -4,6 +4,7 @@ do $$
 declare
   payer uuid := gen_random_uuid();
   friend_id uuid := gen_random_uuid();
+  reviewer uuid := gen_random_uuid();
   next_id uuid;
   gift uuid;
   exhausted constant jsonb := '{"state":"unavailable","reason":"exhausted"}';
@@ -63,11 +64,27 @@ begin
   upgraded := split_part(info->>'single_use_link','=',2)::uuid;
   assert info->>'months'='3' and upgraded<>first_link;
   insert into public.pro_gifts(max_uses) values(null) returning id into gift;
+  assert public.pro_gift(gift)->>'state'='paid';
   assert public.pro_gift(gift,true,payer)->>'state'='paid';
+  -- The review account has long-running Pro. Don't offer a claim it cannot use,
+  -- and do not spend a friend's one-use link or award a referral on preview.
+  insert into auth.users(id,email,email_confirmed_at) values(reviewer,reviewer||'@example.org',now());
+  insert into public.user_keys(user_id,public_key,key_check) values(reviewer,repeat('r',44),'test');
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  insert into public.subscriptions(user_id,status,current_period_end)
+    values(reviewer,'active',now()+interval '2 years');
+  assert public.pro_gift(first_link) = '{"state":"paid"}'::jsonb;
+  assert public.pro_gift(first_link,true,reviewer)->>'state'='paid';
+  assert not exists(select from public.pro_gift_claims where gift_id=first_link);
+  assert public.referral_months_this_year(payer)=0;
+  update public.subscriptions set status='canceled',current_period_end=now()-interval '1 day'
+    where user_id=reviewer;
+  assert public.pro_gift(first_link)->>'state'='ready';
   perform set_config('request.jwt.claim.sub',friend_id::text,true);
   assert public.pro_gift(first_link)->>'days'='14';
   assert (public.pro_gift(first_link,true,friend_id)->>'until')::timestamptz=now()+interval '14 days';
   assert public.pro_gift(upgraded,true,friend_id)->>'state'='used';
+  assert public.pro_gift(upgraded)->>'state'='used';
   assert public.my_pro_invite()->>'days'='14';
   assert public.my_pro_invite('share')->>'show'='false';
   update public.subscriptions set prepaid_until=now()+interval '1 month' where user_id=friend_id;

@@ -1396,6 +1396,8 @@ const es: LocaleResource = {
     copied: 'Enlace copiado',
     open: 'Abrir regalo',
     remove: 'Quitar de la lista',
+    subscriptionHint:
+      'No puedes aceptar regalos mientras tu suscripción Pro esté activa. Puedes guardar el enlace para más adelante.',
     title: 'Un regalo para ti',
     month1: 'Un mes de Fixnote Pro de regalo',
     month3: '3 meses de Fixnote Pro de regalo',

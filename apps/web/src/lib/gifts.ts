@@ -113,7 +113,11 @@ function showGift(id: string, current: string[]) {
 // Pending gifts are internal navigation. Only an incoming link can change attribution.
 export function reopenGift(id: string) {
   const current = restore() ?? useGift.getState().pending
-  if (!current.includes(id)) return false
+  if (!current.includes(id)) {
+    // Another tab may already have accepted or removed it.
+    useGift.setState({ pending: current })
+    return false
+  }
   showGift(id, current)
   return true
 }

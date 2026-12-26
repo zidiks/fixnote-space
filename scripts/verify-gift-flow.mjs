@@ -289,8 +289,49 @@ try {
   )
   assert.ok(funnel.every((e) => e.channel === 'x_paid' && e.creative === 'ny27_b'))
   assert.ok(!events.some((event) => Object.values(event).includes(code)))
+  // A subscriber can keep a friend's invitation for later or remove the local
+  // reminder. Opening it from Settings must never consume the invite.
+  const friend = '22222222-2222-4333-8444-555555555555'
+  let claims = 0
+  let available = false
+  await ad.route('**/rest/v1/rpc/pro_gift', (route) => {
+    const request = route.request().postDataJSON()
+    assert.equal(request.p_id, friend)
+    if (request.p_claim) claims++
+    return route.fulfill({
+      json: available ? { state: 'ready', friend: true, days: 14 } : { state: 'paid' },
+    })
+  })
+  const receive = () =>
+    ad.evaluate(async (id) => {
+      const { receiveGift } = await import('/src/lib/gifts.ts')
+      receiveGift(`#gift=${id}`)
+    }, friend)
+  await receive()
+  await modal.getByText(/still have a subscription/).waitFor()
+  assert.equal(await modal.getByRole('button', { name: 'Accept gift' }).count(), 0)
+  await ad.locator('.gift-toolbar button').click()
+  await ad.evaluate(async () => {
+    const { usePlan } = await import('/src/lib/plan.ts')
+    usePlan.setState({ info: { ...usePlan.getState().info, plan: 'pro', status: 'active' } })
+    const { useUi } = await import('/src/app/store.ts')
+    useUi.getState().openSettings('account')
+  })
+  await ad.getByText(/while your Pro subscription is active/).waitFor()
+  await ad.getByRole('button', { name: 'Open gift', exact: true }).click()
+  await modal.getByRole('button', { name: 'Remove from list' }).click()
+  await modal.waitFor({ state: 'hidden' })
+  assert.equal(
+    await ad.evaluate((id) => localStorage.getItem('fixnote.pending-gifts')?.includes(id), friend),
+    false,
+  )
+  available = true
+  await receive()
+  await modal.getByRole('button', { name: 'Accept gift' }).waitFor()
+  assert.equal(claims, 0)
+  assert.deepEqual(errors, [])
   console.log(
-    'Gift copy, consent, desktop links, sign-in, retry, setup, claim and X attribution passed.',
+    'Gift copy, sign-in, claim, X attribution, paid previews and reminder removal passed.',
   )
 } finally {
   await browser.close()
