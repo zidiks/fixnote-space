@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { billingApi, refreshPlan, runSync, useAccount } from './account/account'
+import { track } from './analytics'
 import type { BillingPlan } from './billing'
 import { type SavedCardOrder, saveCardOrder, savedCardOrder } from './card-order'
 import { usePlan } from './plan'
@@ -31,15 +32,24 @@ export const useCardPayment = create<CardPaymentState>()(() => ({
 
 /** Opens an order and its payment page (in the browser); the dialog waits for it. */
 export async function startCardPayment(plan: BillingPlan, open: (url: string) => Promise<void>) {
-  const api = billingApi()
-  if (!api) throw new Error('Sign in first')
-  const extended = usePlan.getState().info?.status === 'prepaid'
-  const { url, order } = await api.cardCheckout(plan)
-  const saved: SavedCardOrder = { order, plan, url, startedAt: Date.now(), extended }
-  saveCardOrder(saved)
-  useCardPayment.setState({ open: true, order: saved, phase: 'waiting', until: null })
-  // A blocked pop-up is fine: the dialog has the button to open the page.
-  await open(url).catch(() => undefined)
+  track('checkout_started')
+  try {
+    const api = billingApi()
+    if (!api) throw new Error('Sign in first')
+    const extended = usePlan.getState().info?.status === 'prepaid'
+    const { url, order } = await api.cardCheckout(plan)
+    const saved: SavedCardOrder = { order, plan, url, startedAt: Date.now(), extended }
+    saveCardOrder(saved)
+    useCardPayment.setState({ open: true, order: saved, phase: 'waiting', until: null })
+    // A blocked pop-up is fine: the dialog has the button to open the page.
+    await open(url).then(
+      () => track('checkout_opened'),
+      () => track('checkout_failed'),
+    )
+  } catch (err) {
+    track('checkout_failed')
+    throw err
+  }
 }
 
 let checking: Promise<CardPhase> | null = null
@@ -56,6 +66,13 @@ export function checkCardPayment(): Promise<CardPhase> {
       saveCardOrder(null)
       const until = s.periodEnd ? Date.parse(s.periodEnd) : null
       useCardPayment.setState({ phase: s.status, until })
+      track(
+        s.status === 'paid'
+          ? 'checkout_paid'
+          : s.status === 'expired'
+            ? 'checkout_expired'
+            : 'checkout_failed',
+      )
       if (s.status === 'paid') {
         await refreshPlan(true)
         void runSync()

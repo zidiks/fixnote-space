@@ -33,6 +33,7 @@ import {
 import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
+import { track } from '../analytics'
 import { refreshCommentEvents, useCommentAlerts } from '../comments/store'
 import { conflictHeading } from '../conflict'
 import { paid, paymentPending, paymentStarted, showPaymentDialog } from '../payment'
@@ -869,9 +870,18 @@ export async function startCheckout(
   open: (url: string) => Promise<void>,
   app: boolean,
 ) {
-  const url = await backend().checkout(plan, app)
-  paymentStarted()
-  if (url) await open(url)
+  track('checkout_started')
+  try {
+    const url = await backend().checkout(plan, app)
+    paymentStarted()
+    if (url) {
+      await open(url)
+      track('checkout_opened')
+    }
+  } catch (err) {
+    track('checkout_failed')
+    throw err
+  }
   await refreshPlan(true)
 }
 
@@ -887,6 +897,7 @@ if (typeof window !== 'undefined') {
  * reads the plan again.
  */
 export function paymentReturned(result: 'success' | 'cancel') {
+  if (paymentPending()) track(result === 'cancel' ? 'checkout_cancelled' : 'checkout_returned')
   if (result === 'cancel') {
     if (paymentPending()) toast(i18n.t('plan.canceledTitle'))
     return
@@ -920,6 +931,8 @@ async function runSyncOnce(e: SyncEngine) {
     setSync({ status: 'idle', error: null })
     return
   }
+  // Background retries shouldn't inflate the number of interruptions.
+  const wasError = useAccount.getState().sync.status === 'error'
   setSync({ status: 'syncing' })
   // On Free this device only downloads; the server would refuse its changes anyway.
   const push = usePlan.getState().info?.plan !== 'free'
@@ -1005,6 +1018,7 @@ async function runSyncOnce(e: SyncEngine) {
       error: null,
       pending: (await e.pendingCount()) + (await need().attachments.pendingCount()),
     })
+    if (wasError) track('sync_recovered')
   } catch (err) {
     if (isProRequired(err)) {
       // Pro ended since the plan was last read: from now on this device only downloads.
@@ -1013,6 +1027,7 @@ async function runSyncOnce(e: SyncEngine) {
       return
     }
     const offline = isOffline(err)
+    if (!offline && !wasError) track('sync_failed')
     setSync({
       status: offline ? 'offline' : 'error',
       error: err instanceof Error ? err.message : String(err),

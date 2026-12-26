@@ -499,7 +499,8 @@ function NoteSnippetView({
   inFolder,
   active = false,
   excerpt,
-}: ItemProps & { active?: boolean; excerpt?: React.ReactNode }) {
+  onOpen,
+}: ItemProps & { active?: boolean; excerpt?: React.ReactNode; onOpen?: () => void }) {
   const { t } = useTranslation()
   const folders = useFolders().data ?? []
   const unreadComments = useCommentAlerts((s) =>
@@ -511,7 +512,7 @@ function NoteSnippetView({
     hidePin: true,
     hideComments: true,
   })
-  const press = useNotePress(note)
+  const press = useNotePress(note, onOpen)
   const text = excerpt ?? note.excerpt
   const hasSubfolder = Boolean(
     inFolder &&

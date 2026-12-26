@@ -6,6 +6,7 @@ import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Sparkles } from '
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
+import { track } from '../../lib/analytics'
 import { useDb } from '../../lib/db'
 import { kvStore } from '../../lib/kv'
 import { usePlatform } from '../../lib/platform'
@@ -68,11 +69,14 @@ export function McpSection() {
   const connect = async (client: Client) => {
     if (!mcp) return
     setConnecting(client)
+    track('mcp_setup_started')
     try {
       const path = await mcp.connect(client)
       await qc.invalidateQueries({ queryKey: ['mcp', 'info'] })
+      track('mcp_connected')
       toast(t('mcp.connected', { path }))
     } catch (err) {
+      track('mcp_failed')
       const message = err instanceof Error ? err.message : String(err)
       if (message === 'not-built' || message === 'not-installed') toast.error(t(`mcp.${message}`))
       else toast.error(message)

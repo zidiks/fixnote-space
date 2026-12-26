@@ -2,32 +2,54 @@
 import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
 
 /**
- * The consent engine behind GA4 and the X conversion pixel: it reads the choice stored by the
- * banner (`[data-consent]` buttons in `#consent`), loads gtag and X uwt.js only after "Allow", and
- * sends installer and open-app clicks to GA4. X receives its base pixel only.
+ * The site statistics choice enables measure.ts. Only "Allow all" also loads GA4 and X.
+ * App analytics requires a separate choice in the app.
  */
 ---
 
 {
   ANALYTICS && (
     <script is:inline define:vars={{ gaId: GA4_ID, xPixelId: X_PIXEL_ID }}>
-      // Analytics (src/data/analytics.ts): GA4 and X pixel load only after "Allow"; "Cookies" in
-      // the footer asks again. Downloads and opening the app are events.
       ;(() => {
-        const KEY = 'fixnote.consent.v2'
+        const KEY = 'fixnote.consent.v3'
+        const previousKeys = ['fixnote.consent.v2', 'fixnote.consent']
         const banner = document.getElementById('consent')
         if (!banner) return
         const read = () => {
           try {
-            return localStorage.getItem(KEY) ?? (localStorage.getItem('fixnote.consent') === 'no' ? 'no' : null)
+            const choice = localStorage.getItem(KEY)
+            if (choice === 'no' || choice === 'stats' || choice === 'yes') return choice
+            // Earlier grants did not cover linking a visit to an app session.
+            const previous = localStorage.getItem(previousKeys[0]) ?? localStorage.getItem(previousKeys[1])
+            return previous === 'no' ? 'no' : null
           } catch {
-            return null
+            return 'no'
           }
         }
-        const save = (v) => {
+        const persist = (key, choice) => {
           try {
-            localStorage.setItem(KEY, v)
+            localStorage.setItem(key, choice)
+            if (localStorage.getItem(key) === choice) return true
           } catch {}
+          // A full store can still allow removal. Never reload with a stale grant.
+          try {
+            localStorage.removeItem(key)
+            localStorage.setItem(key, 'no')
+          } catch {}
+          return false
+        }
+        const save = (v) => {
+          const choice = persist(KEY, v) ? v : 'no'
+          // Cached pages using the older banner must also respect a withdrawal.
+          if (choice !== 'yes') {
+            for (const key of previousKeys) {
+              try {
+                const old = localStorage.getItem(key)
+                if (old === 'yes' || (choice === 'no' && old === 'stats')) persist(key, 'no')
+              } catch {}
+            }
+          }
+          return choice
         }
         let on = false
         const load = () => {
@@ -61,13 +83,14 @@ import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
           if (!a) return
           const dl = a.getAttribute('href').match(/^\/download\/(windows|mac-arm|mac-intel)$/)
           if (dl) goal('download', { platform: dl[1] })
-          else if (a.href.startsWith('https://app.fixnote.space')) goal('open_app', {})
+          else if (a.origin === 'https://app.fixnote.space') goal('open_app', {})
           else if (a.hasAttribute('data-consent-open')) {
             e.preventDefault()
             banner.hidden = false
           }
         })
         const apply = (choice) => {
+          banner.hidden = choice !== null
           const root = document.documentElement
           const wasMeasuring = root.dataset.measure === 'yes'
           const allowed = choice === 'yes' || choice === 'stats'
@@ -87,9 +110,7 @@ import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
         }
         for (const b of banner.querySelectorAll('[data-consent]')) {
           b.addEventListener('click', () => {
-            save(b.dataset.consent)
-            banner.hidden = true
-            apply(b.dataset.consent)
+            apply(save(b.dataset.consent))
           })
         }
         window.addEventListener('storage', (e) => {
@@ -98,9 +119,7 @@ import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
         window.addEventListener('pageshow', (e) => {
           if (e.persisted) apply(read())
         })
-        const choice = read()
-        apply(choice)
-        if (choice === null) banner.hidden = false
+        apply(read())
       })()
     </script>
   )

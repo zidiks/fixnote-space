@@ -1,7 +1,7 @@
 import { i18n, useTranslation } from '@fixnote/i18n'
 import { Button, ConfirmDialog, cn, Spinner } from '@fixnote/ui'
 import { Check, Download } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
 import { billingApi, refreshPlan, startCheckout, useAccount } from '../../lib/account/account'
@@ -15,6 +15,7 @@ import {
   spendDevAi,
 } from '../../lib/account/dev-plan'
 import { usesDevBackend } from '../../lib/account/pick'
+import { track } from '../../lib/analytics'
 import {
   type BillingOverview,
   type BillingPayment,
@@ -553,6 +554,12 @@ function Extend({ until }: { until: number | null }) {
  * subscription). Both open the payment page in the browser; Pro turns on here when it is paid.
  */
 function Upgrade() {
+  const viewed = useRef(false)
+  useEffect(() => {
+    if (viewed.current) return
+    viewed.current = true
+    track('upgrade_viewed')
+  }, [])
   const { t } = useTranslation()
   const platform = usePlatform()
   const [method, setMethod] = useState<PayMethod>('card')

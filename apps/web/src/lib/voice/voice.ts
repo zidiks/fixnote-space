@@ -11,6 +11,7 @@ import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
 import { useUi } from '../../app/store'
+import { track } from '../analytics'
 import { useCall } from './call'
 import { MAX_RECORDING_MS, MicrophoneError, Recorder } from './recorder'
 
@@ -227,6 +228,7 @@ export async function toggleVoice(target: VoiceTarget = 'auto') {
   }
   const d = deps
   const rec = new Recorder()
+  track('voice_started')
   recorder = rec
   set({ status: 'recording', target, level: 0, startedAt: Date.now() })
   levels = []
@@ -250,6 +252,8 @@ export async function toggleVoice(target: VoiceTarget = 'auto') {
       },
     )
   } catch (err) {
+    // Permission prompts can resolve after cancellation. That attempt already has an outcome.
+    if (recorder === rec) track('voice_failed')
     rec.cancel()
     piecesNow.cancel()
     recorder = null
@@ -326,8 +330,11 @@ export async function stopVoice() {
     // Only Whisper's speed: a lighter Whisper does not help when GigaAM wrote the text.
     if (ready && modelId === transcriber.modelId)
       noteSpeed(transcriber, performance.now() - stoppedAt)
-    await deliver({ text: text.trim(), audio, durationMs, peaks, language }, target, d)
+    const transcript = text.trim()
+    await deliver({ text: transcript, audio, durationMs, peaks, language }, target, d)
+    track(transcript ? 'voice_completed' : 'voice_failed')
   } catch (err) {
+    track('voice_failed')
     set({ status: 'idle', download: null })
     toast.error(
       i18n.t('voice.failed', { message: err instanceof Error ? err.message : String(err) }),
@@ -336,6 +343,7 @@ export async function stopVoice() {
 }
 
 export function cancelVoice() {
+  if (recorder) track('voice_cancelled')
   clearTimeout(limitTimer)
   recorder?.cancel()
   recorder = null

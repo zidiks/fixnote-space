@@ -45,6 +45,51 @@ test('landing proxy uses edge country, drops injected analytics properties and r
   assert.doesNotMatch(JSON.stringify(sent), /PRIVATE|192\.0\.2\.1|Example browser|sec_notes/)
 })
 
+test('only app openings may include a fresh v4 handoff distinct from tab and view', async (t) => {
+  const sent = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    sent.push(JSON.parse(options.body))
+    return new Response()
+  })
+  const session = crypto.randomUUID()
+  const view = crypto.randomUUID()
+  const handoff = crypto.randomUUID()
+  const post = async (event, transition) => {
+    const request = new Request('https://fixnote.space/e', {
+      method: 'POST',
+      headers: { origin: 'https://fixnote.space', 'user-agent': 'Example browser' },
+      body: JSON.stringify({
+        event,
+        properties: { path: '/', session, view, handoff: transition, cta_id: 'hero-web' },
+      }),
+    })
+    return (await worker.fetch(request, { POSTHOG_API_KEY: 'test' }, { waitUntil() {} })).status
+  }
+  assert.equal(await post('open_web_app', handoff), 204)
+  assert.equal(sent[0].properties.handoff, handoff)
+  assert.equal(sent[0].properties.cta_id, 'hero-web')
+  assert.equal(sent[0].distinct_id, `tab_${session}`)
+  assert.equal(await post('open_web_app', undefined), 204)
+  assert.equal(sent[1].properties.handoff, undefined)
+  for (const bad of [
+    session,
+    view,
+    null,
+    0,
+    [handoff],
+    'not-an-id',
+    `${handoff}&gift=PRIVATE`,
+    '00000000-0000-7000-8000-000000000000',
+    '00000000-0000-4000-c000-000000000000',
+  ]) {
+    assert.equal(await post('open_web_app', bad), 400)
+  }
+  for (const event of ['download_click', 'page_summary', '$pageview']) {
+    assert.equal(await post(event, handoff), 400)
+  }
+  assert.equal(sent.length, 2)
+})
+
 const click = {
   'user-agent': 'Mozilla/5.0 Chrome/132.0.0.0 Safari/537.36',
   referer: 'https://fixnote.space/ru/download/',

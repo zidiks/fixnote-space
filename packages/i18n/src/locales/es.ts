@@ -1404,6 +1404,9 @@ const es: LocaleResource = {
     letter: 'Un poco más de espacio para esas ideas que querrás retomar.',
     bound: 'Si recibiste el regalo en otro correo, abre el enlace en otro navegador.',
     teamLetter: 'Que el nuevo año te regale muchos momentos que quieras guardar por escrito.',
+    projectNotes:
+      'Conecta ChatGPT y Claude a las notas de tu proyecto. Cambia una fecha de entrega en Fixnote y ambos podrán consultarla en un chat nuevo.',
+    emailCode: 'Te enviaremos un código por correo para entrar o crear tu cuenta.',
     team: 'Con cariño,',
     personal: 'Usa el correo en el que recibiste el regalo.',
     emailHint: 'Escribe tu correo para entrar o crear una cuenta.',
@@ -1936,6 +1939,22 @@ const es: LocaleResource = {
     unbindTitle: '¿Desvincular este dispositivo?',
     unbindBody: 'Las notas se quitan de este dispositivo. En tu cuenta se quedan, cifradas.',
     unbindConfirm: 'Desvincular',
+  },
+  usage: {
+    title: 'Estadísticas de uso',
+    ask: '¿Nos ayudas a mejorar Fixnote?',
+    compact:
+      'PostHog EU puede vincular visitas, acciones y errores entre dispositivos hasta 90 días. Sin el texto de tus notas.',
+    body: 'PostHog EU nos ayuda a detectar dificultades. Con tu permiso, unos códigos aleatorios vinculan las visitas al sitio, las acciones y los errores en dispositivos de la misma cuenta durante un máximo de 90 días. Tú decides por separado en el sitio y en cada dispositivo. Al desactivar esta opción, este dispositivo deja de enviar eventos. No enviamos tu correo, el texto que escribes ni tus notas. No grabamos la pantalla.',
+    storageError:
+      'Estadísticas desactivadas por ahora. No se pudo guardar tu elección. Revisa Ajustes → Datos la próxima vez.',
+    details: 'Qué se comparte',
+    allow: 'Permitir',
+    decline: 'No, gracias',
+    on: 'Activadas en esta app',
+    off: 'Desactivadas en esta app',
+    stop: 'Desactivar',
+    paused: 'En este modo no se envían estadísticas.',
   },
   data: {
     export: 'Exportar notas',

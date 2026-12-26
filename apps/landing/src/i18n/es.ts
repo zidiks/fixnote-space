@@ -1190,8 +1190,8 @@ export const es: Dict = {
   consent: {
     title: 'Cookies y analítica',
     stats: 'Solo estadísticas',
-    text: '¿Permites que PostHog EU mida tiempo, secciones vistas y clics? Permitir todo también activa Google Analytics y el píxel de X con cookies.',
-    more: 'Cómo usamos las cookies',
+    text: '¿Permites que PostHog EU mida visitas, tiempo y clics? Con las estadísticas activas, un código de un solo uso en el enlace vincula la visita con la sesión de la app solo si también das permiso allí. «Permitir todo» añade cookies de Google Analytics y del píxel de X.',
+    more: 'Cómo funciona',
     accept: 'Permitir todo',
     decline: 'No, gracias',
     settings: 'Cookies',
@@ -1349,7 +1349,7 @@ export const es: Dict = {
   privacyPage: {
     eyebrow: 'Privacidad',
     title: 'Política de privacidad',
-    updated: 'Actualizada el 20 de diciembre de 2026',
+    updated: 'Actualizada el 26 de diciembre de 2026',
     lead: 'Fixnote cifra tus notas antes de sincronizarlas. No vendemos tus datos ni mostramos anuncios. Aquí explicamos qué envía cada función, quién procesa los datos y cómo eliminarlos.',
     sections: [
       {
@@ -1426,13 +1426,31 @@ export const es: Dict = {
         ],
       },
       {
-        title: 'Publicidad y analítica',
+        title: 'Analítica opcional de la app',
+        id: 'app-analytics',
+        text: [
+          'La analítica de uso está desactivada por defecto en la web y en la app de escritorio. Puedes activarla o desactivarla cuando quieras en Ajustes → Datos, por separado en cada navegador y app de escritorio. En el modo «Solo en este dispositivo» siempre está desactivada. Tu elección no afecta al acceso a las funciones ni a los regalos.',
+          'Con tu permiso, nuestro servidor envía algunos eventos a PostHog EU para ayudarnos a detectar dónde surgen dificultades. Por ejemplo, vemos cuándo alguien empieza a escribir su correo, solicita un código de acceso o activa un regalo. Los eventos pueden incluir la sección de la app, el paso, el resultado, los intentos repetidos, la duración aproximada, la plataforma, la versión de la app y el idioma. En los enlaces de regalo también pueden indicar el origen y la variante del anuncio.',
+          'Un identificador aleatorio agrupa los eventos de una sesión, que termina cuando cierras o recargas la app o tras 30 minutos de inactividad. Otro código aleatorio vincula las sesiones del mismo navegador o app de escritorio. Al iniciar sesión, nuestro servidor genera un código aleatorio común que permite vincular la actividad de la misma cuenta en los dispositivos donde activaste la analítica. Ambos códigos cambian al menos cada 90 días.',
+          'Un código de un solo uso permite vincular una visita al sitio con una sesión de la app web o seguir el paso de un regalo de la app web a la de escritorio. En cada caso necesitamos tu permiso tanto en el origen como en el destino.',
+          'Al desactivar la analítica, ese navegador o app deja de enviar eventos. Cambiar los códigos o desactivar la analítica no borra los eventos anteriores. PostHog no recibe tu identificador de cuenta de Fixnote, correo, códigos de acceso o de regalo, notas, texto escrito ni búsquedas. No grabamos tu pantalla ni reenviamos tu dirección IP ni la cabecera User-Agent a PostHog.',
+        ],
+      },
+      {
+        title: 'Estadísticas del servicio y enlaces de regalo',
+        text: [
+          'Por separado, nuestro servidor cuenta registros, suscripciones y activaciones de regalos. En los enlaces de regalo con etiquetas de anuncios de X, el navegador guarda un identificador de visita aleatorio en la pestaña. Durante un máximo de siete días, el servidor puede vincular la visita y la variante del anuncio a una cuenta nueva o a la activación del regalo para evitar contar la misma acción dos veces. De estos informes solo enviamos los totales a PostHog EU.',
+        ],
+      },
+      {
+        title: 'Cookies y analítica del sitio web',
         id: 'cookies',
         text: [
-          'En la app no hay anuncios, analíticas ni rastreadores. No vendemos datos ni los compartimos con fines publicitarios.',
+          'La app no tiene anuncios. No vendemos tus datos ni compartimos tu actividad en la app con anunciantes. Las preferencias de cookies de fixnote.space son independientes de la analítica de la app.',
           'Cloudflare, que sirve el sitio fixnote.space, cuenta las visitas sin cookies (Cloudflare Web Analytics): qué páginas se leen, desde qué sitio llega la gente, su país y su navegador. No te identifica, así que no necesita permiso. Las pulsaciones en Descargar se cuentan por las peticiones a nuestros enlaces de descarga.',
-          'Con permiso enviamos a PostHog EU un identificador aleatorio de pestaña (sessionStorage), ruta, campaña, dominio de origen, país, tipo de dispositivo, idioma, clics, desplazamiento y tiempos de lectura. No reenviamos tu IP. Puedes cambiarlo en Cookies.',
-          'Si lo permites en el aviso, Google Analytics y el píxel de conversión de X también miden las visitas a este sitio y usan cookies para ello. Sin tu permiso no se cargan. Puedes cambiar tu decisión con «Cookies» al pie de cualquier página. Tus notas y lo que haces en la app nunca llegan a ninguno de ellos.',
+          'Con permiso enviamos a PostHog EU un identificador aleatorio de pestaña (sessionStorage), ruta, campaña, dominio de origen, país, tipo de dispositivo, idioma, clics, desplazamiento y tiempos de lectura. No reenviamos tu IP.',
+          'Si permites las estadísticas del sitio, añadimos un código aleatorio de un solo uso al enlace cuando abres la app web. PostHog EU solo puede vincular ese clic con tu sesión si también permites la analítica en la app. El navegador recuerda tu elección para este sitio. Puedes cambiarla en «Cookies» al pie de página.',
+          '«Permitir todo» también activa Google Analytics y el píxel de conversión de X. Ambos usan cookies para medir visitas al sitio. Ninguno recibe tus notas ni tu actividad en la app.',
         ],
       },
       {

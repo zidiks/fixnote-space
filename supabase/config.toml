@@ -200,3 +200,8 @@ verify_jwt = false
 [functions.gift-metrics]
 enabled = true
 verify_jwt = false
+
+# The client presents the shared public anon JWT, including after login. Never a user's JWT.
+[functions.app-metrics]
+enabled = true
+verify_jwt = true

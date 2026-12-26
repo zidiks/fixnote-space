@@ -1182,8 +1182,8 @@ export const en = {
   consent: {
     title: 'Cookies and analytics',
     stats: 'Statistics only',
-    text: 'Allow PostHog EU to measure time, sections viewed and clicks on this site? Allow all also enables Google Analytics and the X pixel with cookies.',
-    more: 'How we use cookies',
+    text: 'Allow PostHog EU to measure views, time and clicks? With site statistics on, a one-time code in the link can connect your visit to an app session only if you also agree in the app. “Allow all” adds cookies from Google Analytics and the X pixel.',
+    more: 'How it works',
     accept: 'Allow all',
     decline: 'No thanks',
     settings: 'Cookies',
@@ -1346,7 +1346,7 @@ export const en = {
   privacyPage: {
     eyebrow: 'Privacy',
     title: 'Privacy policy',
-    updated: 'Updated December 20, 2026',
+    updated: 'Updated December 26, 2026',
     lead: 'Fixnote encrypts your notes before syncing them. We do not sell your data or show ads. This policy explains what each feature sends, who processes it and how to delete it.',
     sections: [
       {
@@ -1423,13 +1423,31 @@ export const en = {
         ],
       },
       {
-        title: 'Ads and analytics',
+        title: 'Optional app analytics',
+        id: 'app-analytics',
+        text: [
+          'Usage analytics is off by default in the web and desktop apps. You can turn it on or off at any time in Settings → Data, separately in each browser and desktop app. It stays off in “Only on this device” mode. Your choice has no effect on features or gifts.',
+          'With your permission, our server sends selected events to PostHog EU to help us see where people get stuck. For example, we can see when someone starts entering an email address, requests a sign-in code or claims a gift. Events can include the part of the app, step, outcome, repeated attempts, approximate duration, platform, app version, language and, for gift links, the source and ad variant.',
+          'A random ID groups events in one session, which ends when you close or reload the app or after 30 minutes of inactivity. A separate random code links sessions in the same browser or desktop app. When you sign in, our server issues a shared random code to link activity across devices where you enabled analytics for the same account. Both codes change at least every 90 days.',
+          'A one-time code can link a website visit to a web app session or follow a gift from the web app to the desktop app. This requires permission at both ends of each link.',
+          'Turning analytics off stops new events from that browser or app. Changing codes or turning analytics off does not erase past events. PostHog receives no Fixnote account ID, email address, sign-in or gift codes, notes, typed text or searches. We do not record your screen or forward your IP address or User-Agent header to PostHog.',
+        ],
+      },
+      {
+        title: 'Service statistics and gift links',
+        text: [
+          'Separately, our server counts signups, subscriptions and gift activations. For gift links tagged for X ads, the browser keeps a random visit ID in the tab. For up to seven days, our server can match the visit and ad variant to a new account or gift activation to avoid counting the same action twice. These reports send only totals to PostHog EU.',
+        ],
+      },
+      {
+        title: 'Website cookies and analytics',
         id: 'cookies',
         text: [
-          'There are no ads, analytics or trackers in the app. We do not sell data or share it for advertising.',
+          'The app has no ads. We do not sell your data or share app activity with advertisers. Your cookie choices on fixnote.space are separate from app analytics.',
           'Cloudflare, which serves the fixnote.space website, counts visits without cookies (Cloudflare Web Analytics): which pages are read, the site people come from, their country and browser. It does not identify you, so it needs no consent. Clicks on Download are counted from the requests to our download links.',
-          'With permission, our server sends PostHog EU a random tab identifier (sessionStorage), page path, campaign tags, referring domain, country, device category, language, clicks, scroll depth and viewing times. We do not forward your IP. Change your choice under Cookies.',
-          'If you allow it in the banner, Google Analytics and the X (Twitter) conversion pixel also measure visits to this site and set cookies for this. Without your consent neither is loaded. You can change your choice with "Cookies" at the bottom of any page. Your notes and anything you do in the app never reach any of them.',
+          'With permission, our server sends PostHog EU a random tab identifier (sessionStorage), page path, campaign tags, referring domain, country, device category, language, clicks, scroll depth and viewing times. We do not forward your IP.',
+          'If you allow site statistics, we add a random one-time code to the link when you open the web app. PostHog EU can match that click to your app session only if you also allow analytics in the app. Your browser remembers your choice for this site. You can change it under Cookies in the footer.',
+          '“Allow all” also loads Google Analytics and the X conversion pixel. Both use cookies to measure visits to this site. Neither receives your notes or app activity.',
         ],
       },
       {

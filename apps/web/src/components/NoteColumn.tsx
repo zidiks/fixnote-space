@@ -5,6 +5,7 @@ import { Blocks, Inbox, Plus, Upload, X } from 'lucide-react'
 import { type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { clampListWidth, LIST_WIDTH, type ListRoute, useUi } from '../app/store'
+import { track } from '../lib/analytics'
 import { useDb } from '../lib/db'
 import { errorMessage } from '../lib/errors'
 import { listFilter } from '../lib/layout'
@@ -16,6 +17,7 @@ import {
   useInvalidateNotes,
   usePendingSkillProposalCount,
   useSearch,
+  useSearchSession,
 } from '../lib/queries'
 import { startOfDay } from '../lib/time'
 import { FolderKindChips } from './FolderKindChips'
@@ -434,6 +436,8 @@ function Notes({
   )
 }
 
+const openedResult = () => track('search_result_opened')
+
 /** Found among the list's notes, best match first (with the matching words marked). */
 function SearchResults({
   query,
@@ -449,6 +453,7 @@ function SearchResults({
   const { t } = useTranslation()
   const search = useSearch(query, filter, 50)
   const hits = search.data ?? []
+  useSearchSession(Boolean(query), search.isSuccess && !search.isFetching && !hits.length)
   const notes = useMemo(() => hits.map((h) => h.note), [hits])
   if (search.isPending) return <Hint>{t('common.loading')}</Hint>
   if (!hits.length) return <Hint>{t('layout.noResults')}</Hint>
@@ -463,6 +468,7 @@ function SearchResults({
           <div className="pb-0.5">
             <NoteSnippet
               note={h.note}
+              onOpen={openedResult}
               inFolder={inFolder}
               active={h.note.id === activeId}
               excerpt={h.snippet ? <Snippet text={h.snippet} /> : undefined}

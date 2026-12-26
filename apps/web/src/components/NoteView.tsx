@@ -46,6 +46,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
+import { track } from '../lib/analytics'
 import { useLlm } from '../lib/assistant/llm'
 import { suggestForNewNote } from '../lib/assistant/tidy'
 import { useCommentAlerts } from '../lib/comments/store'
@@ -121,6 +122,16 @@ export function NoteView({ id }: { id: string }) {
   const savedNote = useSavedNote()
   const navigate = useUi((s) => s.navigate)
   const note = useNote(id, { fresh: true })
+  // The notes layout can auto-preview a note without the user navigating to it.
+  const selected = useUi((s) => s.route.kind === 'note' && s.route.id === id)
+  const opened = useRef(false)
+  const loaded = note.isFetchedAfterMount && note.data?.id === id
+  useEffect(() => {
+    if (!selected) opened.current = false
+    if (!selected || !loaded || opened.current) return
+    opened.current = true
+    track('note_opened')
+  }, [selected, loaded])
   const folders = useFolders().data ?? []
   const move = useMoveNote()
   const { create: createFolder } = useFolderMutations()
@@ -463,7 +474,10 @@ export function NoteView({ id }: { id: string }) {
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    onClick={() => setSharing(true)}
+                    onClick={() => {
+                      track('share_opened')
+                      setSharing(true)
+                    }}
                     aria-label={t('share.button')}
                   >
                     <Link2 />

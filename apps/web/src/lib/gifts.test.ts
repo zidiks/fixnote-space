@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { takeDesktopHandoff } from './analytics'
 import {
   dismissGift,
   exposePublicGift,
@@ -12,7 +13,10 @@ import {
   useGift,
 } from './gifts'
 
+vi.mock('./analytics', () => ({ takeDesktopHandoff: vi.fn() }))
+
 const id = 'c22c61d9-b2d1-45f2-8235-61f35c9ba130'
+const handoff = '06de991b-b80b-4bc8-95b3-d7a4d75ea67c'
 function storage() {
   const kv = new Map<string, string>()
   return {
@@ -27,6 +31,7 @@ describe('gift links', () => {
     useGift.setState({ active: null, pending: [], animate: false })
     forgetGift(id)
     vi.unstubAllGlobals()
+    vi.clearAllMocks()
     vi.resetModules()
   })
   it('accepts web and native fragments and rejects foreign or malformed links', () => {
@@ -43,6 +48,56 @@ describe('gift links', () => {
     expect(giftCode('#gift=bad')).toBeNull()
     expect(giftCode(`#gift=${id}&extra`)).toBeNull()
   })
+  it('only consumes the handoff on native delivery, without creating an X visit or storing the tag', () => {
+    vi.stubGlobal('localStorage', storage())
+    vi.stubGlobal('sessionStorage', storage())
+    const link = `fixnote://gift?fn_visit=${handoff}#gift=${id}`
+    expect(giftCode(link)).toBe(id)
+    expect(takeDesktopHandoff).not.toHaveBeenCalled()
+    expect(receiveGift(link)).toBe(true)
+    expect(takeDesktopHandoff).toHaveBeenCalledWith(handoff)
+    expect(giftVisit(id)).toBeNull()
+    expect(giftCreative(id)).toBeNull()
+    expect(localStorage.getItem('fixnote.open-gift')).toBe(id)
+    expect(localStorage.getItem('fixnote.pending-gifts')).toBe(JSON.stringify([id]))
+    expect(sessionStorage.getItem(`fixnote.x-gift.${id}`)).toBeNull()
+    dismissGift()
+    expect(reopenGift(id)).toBe(true)
+    expect(takeDesktopHandoff).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores malformed or mixed handoffs without blocking the native gift', () => {
+    for (const token of [
+      '',
+      'not-a-uuid',
+      id,
+      handoff.replace('-4bc8-', '-1bc8-'),
+      handoff.replace('-95b3-', '-05b3-'),
+      `${handoff}&fn_visit=${handoff}`,
+      `${handoff}&utm_source=x&utm_medium=paid_social`,
+    ]) {
+      expect(receiveGift(`fixnote://gift/?fn_visit=${token}#gift=${id}`)).toBe(true)
+      expect(useGift.getState().active).toBe(id)
+      expect(giftVisit(id)).toBeNull()
+    }
+    expect(takeDesktopHandoff).not.toHaveBeenCalled()
+  })
+
+  it('strips an untrusted web handoff and never forwards it from a web URL or fragment', () => {
+    const url = `https://app.fixnote.space/?fn_visit=${handoff}&lang=es#gift=${id}`
+    const replaceState = vi.fn()
+    vi.stubGlobal('localStorage', storage())
+    vi.stubGlobal('location', new URL(url))
+    vi.stubGlobal('history', { state: null, replaceState })
+    expect(takeGift()).toBe(true)
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/?lang=es')
+    expect(receiveGift(url)).toBe(true)
+    expect(receiveGift(`#gift=${id}&fn_visit=${handoff}`)).toBe(false)
+    expect(receiveGift(`fixnote://other?fn_visit=${handoff}#gift=${id}`)).toBe(false)
+    expect(receiveGift(`fixnote://gift?fn_visit=${handoff}#gift=bad`)).toBe(false)
+    expect(takeDesktopHandoff).not.toHaveBeenCalled()
+  })
+
   it('keeps one X visit through reload, strips tracking and clears it on a plain link', async () => {
     vi.stubGlobal('localStorage', storage())
     vi.stubGlobal('sessionStorage', storage())

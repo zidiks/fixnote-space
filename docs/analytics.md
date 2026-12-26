@@ -2,11 +2,17 @@
 
 ## Boundaries
 
-Cloudflare Web Analytics supplies traffic and field performance. Optional landing events start at consent on fixnote.space. The statistics choice enables PostHog EU alone. Allow all also loads GA4 and X. Previous refusals remain in force. A previous grant covered different processing, so the v2 banner asks again. Cookies in the footer changes the choice.
+Cloudflare Web Analytics supplies traffic and field performance. The [site banner](../apps/landing/src/components/ConsentScript.astro) saves `fixnote.consent.v3` in the browser. Statistics enables PostHog EU. Allow all also loads GA4 and X on the site. Earlier refusals remain in force. Earlier grants did not cover matching site visits to app sessions, so the v3 banner asks again. Use Cookies in the footer to change the choice.
 
 PostHog receives a random identifier scoped to browser session storage, a random view ID and a bounded property set. A duplicated tab may inherit session storage. Count tab sessions and page views separately. Campaign labels must contain no personal data. The Worker uses Cloudflare country and continent and drops raw UA, IP, query, fragment and full referrer. Review access logs and retention separately.
 
-The app never imports this beacon. Tagged X gift links use a [separate server aggregate](../supabase/functions/gift-metrics/README.md#x-ads-on-the-existing-new-year-gift). There is no cross-site identifier, install ping, note telemetry or onboarding event. Download redirects and web launches are separate from signups. Neither a count of offline active people nor a linked download-to-signup conversion can be inferred.
+## Website to web app
+
+1. With site statistics enabled, the [landing script](../apps/landing/src/scripts/measure.ts) counts an explicit click on `https://app.fixnote.space/` as `open_web_app`. For the plain app URL it generates a fresh UUID for this click, sends it as `properties.handoff` and temporarily appends `#fn_visit=<uuid>` to the link. The tab ID, page view ID and campaign parameters stay on the site. Links with an existing query, fragment or other path keep their destination.
+2. The app removes the fragment immediately. It holds the code in memory for up to 30 minutes while awaiting its own choice, `fixnote.usage.v2` in Settings → Data. A refusal drops the code. With permission, `fixnote_app_v1` records `action=landing_arrived` with the matching `handoff`. The [app report guide](app-analytics.md) covers later sessions and optional account matching across devices.
+3. Count distinct matched codes to measure observed transitions. Use the site click's `view` to recover its page, CTA and available campaign fields. The referring domain comes from the associated page view. A matched transition tells you that the app reported arrival. An unmatched click can reflect no permission, a failed load, a reload before consent, an old client, a blocked request or a reporting period that excludes one end. Never count every unmatched click as a bounce.
+
+Direct app visits and tagged X gift links can skip the site entirely. Tagged gifts have [separate server counters](../supabase/functions/gift-metrics/README.md#x-ads-on-the-existing-new-year-gift) and their own seven-day association with registrations or redemptions. No landing click is required.
 
 ## Installer requests
 
@@ -18,7 +24,7 @@ no automation and no Chrome below 90 gets 302. Other browsers get 307.
 The Cloudflare digest counts GET 302 responses only, including repeated clicks.
 This estimates download starts. Neither headers nor a redirect prove completion.
 Historical counts before this change also include traffic now handled separately.
-PostHog download_click remains the consented link-click metric.
+PostHog `download_click` remains the consented link-click metric. Neither the installer nor the redirect carries a handoff. A direct download cannot be attributed to an install, first launch or signup by joining these records. A later gift link opened in an existing desktop app is a separate, observable path when both apps permit analytics.
 
 ## Reports
 
@@ -28,7 +34,7 @@ PostHog download_click remains the consented link-click metric.
 
 ## Rollout
 
-1. Deploy the site assets and Worker together. Keep the project's capture key in the Worker secret POSTHOG_API_KEY. The old hash salt is unused.
-2. Run `node scripts/landing-dashboards.mjs` to preview queries. With the verified EU project ID in POSTHOG_PROJECT_ID and a temporary setup credential in POSTHOG_SETUP_TOKEN, run `node scripts/landing-dashboards.mjs --apply "$POSTHOG_PROJECT_ID"`. This checks queries before saving insights and skips existing titles. Inspect the three dashboards and compare visitor_country with Cloudflare by day. Older geo fields are unchanged.
-3. Apply the registration metrics migration and deploy metrics-digest. The optional PostHog line needs POSTHOG_PROJECT_ID and a separate read-only POSTHOG_QUERY_TOKEN in Edge Function secrets. Failure or missing credentials omit this line. Never use a setup credential in the Worker or client.
-4. Check Cloudflare mobile and desktop p75 LCP, INP and CLS by landing URL over comparable traffic windows. Local Lighthouse is only a lab check. Test decline, statistics, allow all and withdrawal with requests intercepted. Run `node --experimental-strip-types --test scripts/verify-landing-worker.mjs` to check the proxy.
+1. Follow the [app rollout order](app-analytics.md#deployment-and-verification) for the database, event receiver and clients. Deploy the site assets and Worker together. Keep `POSTHOG_API_KEY` in the Worker secrets and verify that both sides report to PostHog EU project 381138.
+2. Run `node scripts/landing-dashboards.mjs` and `node scripts/app-dashboards.mjs` locally to preview the queries. Use the PostHog plugin to create or update reports. Keep app and journey reports private. Inspect the three site dashboards and compare `visitor_country` with Cloudflare by day. Older geo fields are unchanged.
+3. For the daily report, apply registration metrics migrations before deploying `metrics-digest`. Its optional PostHog line needs `POSTHOG_PROJECT_ID` and a separate read-only `POSTHOG_QUERY_TOKEN` in Edge Function secrets. Failure or missing credentials omit this line. Never put personal PostHog credentials in the Worker or client.
+4. Check Cloudflare mobile and desktop p75 LCP, INP and CLS by landing URL over comparable traffic windows. Local Lighthouse is only a lab check. Test decline, statistics, allow all and withdrawal with requests intercepted. Run `node --experimental-strip-types --test scripts/verify-landing-worker.mjs` for proxy and installer rules, `node --experimental-strip-types scripts/verify-landing-handoff.mjs` for real browser clicks and `node --experimental-strip-types scripts/verify-app-journey.mjs` for the site-to-app transition.

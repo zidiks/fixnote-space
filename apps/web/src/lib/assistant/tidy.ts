@@ -10,6 +10,7 @@ import {
 import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
+import { track } from '../analytics'
 import { aiRefusalText } from '../plan'
 import { providerLabel } from './assistant'
 import { type LlmUnavailable, llm, offlineText, useLlm } from './llm'
@@ -97,12 +98,16 @@ export async function runTidy(
   noteCount?: number,
 ) {
   if (useTidy.getState().running) return
+  track('tidy_started')
   useTidy.setState({ running: true, error: null, scanningCount: noteCount ?? null })
   try {
     const result = await findSuggestions(tidy)
-    if (typeof result === 'string') useTidy.setState({ error: tidyUnavailableText(result) })
-    else await kv.set(TIDY_LAST_RUN, String(Date.now()))
+    if (typeof result === 'string') {
+      track('tidy_failed')
+      useTidy.setState({ error: tidyUnavailableText(result) })
+    } else await kv.set(TIDY_LAST_RUN, String(Date.now()))
   } catch (err) {
+    track('tidy_failed')
     useTidy.setState({
       error:
         aiRefusalText(err) ??
@@ -147,13 +152,20 @@ interface AcceptDeps {
 export async function acceptWithUndo(
   list: TidySuggestion[],
   deps: AcceptDeps,
-  opts: { toastText?: string; silentToast?: boolean } = {},
+  opts: { toastText?: string; silentToast?: boolean; userInitiated?: boolean } = {},
 ): Promise<string[]> {
   const actions: string[] = []
-  for (const s of list) {
-    const id = await deps.tidy.accept(s, providerLabel(), tidyLabels())
-    if (id) actions.push(id)
+  // Scheduled runs and automatic suggestions for new notes can apply changes too.
+  try {
+    for (const s of list) {
+      const id = await deps.tidy.accept(s, providerLabel(), tidyLabels())
+      if (id) actions.push(id)
+    }
+  } catch (err) {
+    if (opts.userInitiated) track('tidy_failed')
+    throw err
   }
+  if (actions.length && opts.userInitiated) track('tidy_applied')
   await deps.refresh()
   await refreshTidyCount(deps.tidy)
   if (!actions.length) return actions
@@ -214,7 +226,10 @@ export async function suggestForNewNote(
     {
       description: list.map(describeSuggestion).join(' · '),
       duration: 12_000,
-      action: { label: i18n.t('tidy.apply'), onClick: () => void acceptWithUndo(list, deps) },
+      action: {
+        label: i18n.t('tidy.apply'),
+        onClick: () => void acceptWithUndo(list, deps, { userInitiated: true }),
+      },
       cancel: { label: i18n.t('tidy.review'), onClick: deps.review },
     },
   )

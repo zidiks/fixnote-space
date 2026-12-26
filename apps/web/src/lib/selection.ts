@@ -45,7 +45,7 @@ const MOVE_PX = 10
  * long press, or Ctrl/⌘+click), is checked or unchecked. On touch a long press picks instead of
  * opening the right-click menu.
  */
-export function useNotePress(note: NoteSummary) {
+export function useNotePress(note: NoteSummary, onOpen?: () => void) {
   const navigate = useUi((s) => s.navigate)
   const selecting = useSelection((s) => s.active)
   const selected = useSelection((s) => s.ids.includes(note.id))
@@ -110,6 +110,7 @@ export function useNotePress(note: NoteSummary) {
         toggleSelected(note.id)
         return
       }
+      onOpen?.()
       navigate({ kind: 'note', id: note.id })
     },
   }

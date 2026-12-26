@@ -6,9 +6,11 @@ import { Download } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { attachmentSource } from '../../lib/account/account'
+import { track } from '../../lib/analytics'
 import { useDb } from '../../lib/db'
 import { usePlatform } from '../../lib/platform'
 import { localDate } from '../../lib/queries'
+import { AnalyticsChoice } from '../AnalyticsChoice'
 import { ImportSection } from './ImportSection'
 
 export function DataSection() {
@@ -18,6 +20,7 @@ export function DataSection() {
   const [busy, setBusy] = useState(false)
 
   const exportNotes = async () => {
+    track('export_started')
     setBusy(true)
     try {
       const files = await buildExport(
@@ -36,8 +39,10 @@ export function DataSection() {
         { level: 6 },
       )
       const result = await platform.saveFile(`fixnote-${localDate()}.zip`, zip, 'application/zip')
+      track(result === 'saved' ? 'export_saved' : 'export_cancelled')
       if (result === 'saved') toast(t('data.exported'))
     } catch (err) {
+      track('export_failed')
       toast(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
@@ -46,6 +51,7 @@ export function DataSection() {
 
   return (
     <div className="space-y-8">
+      <AnalyticsChoice settings />
       <div className="space-y-3">
         <h3 className="font-medium">{t('data.export')}</h3>
         <p className="max-w-md text-sm text-muted-foreground">{t('data.exportBody')}</p>

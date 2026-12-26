@@ -12,7 +12,7 @@ import {
   Spinner,
 } from '@fixnote/ui'
 import { Copy, Eye, EyeOff, LogOut, MonitorSmartphone, RefreshCw } from 'lucide-react'
-import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
   backToEmail,
   backToPhrase,
@@ -33,6 +33,7 @@ import {
   useAccount,
   verifyCode,
 } from '../../lib/account/account'
+import { track } from '../../lib/analytics'
 import { formatRelative } from '../../lib/time'
 import { GiftInvites, PendingGifts } from '../GiftInvites'
 import { SharedLinksSection } from './SharedLinksSection'
@@ -159,14 +160,25 @@ function parseOtpSendError(err: unknown): { message: string; retryAfter?: number
 
 function SignIn({ gift }: { gift: boolean }) {
   const { t } = useTranslation()
+  const flow = gift ? 'gift' : 'account'
+  const started = useRef(false)
   const [email, setEmail] = useState('')
   const { busy, error, setError, run } = useBusy()
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError(t('account.badEmail'))
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      track('email_invalid', { flow })
+      return setError(t('account.badEmail'))
+    }
     void run(
-      () => sendCode(email),
-      (err) => parseOtpSendError(err).message,
+      async () => {
+        await sendCode(email)
+        track('code_sent', { flow })
+      },
+      (err) => {
+        track('send_code_failed', { flow })
+        return parseOtpSendError(err).message
+      },
     )
   }
   return (
@@ -184,10 +196,18 @@ function SignIn({ gift }: { gift: boolean }) {
           placeholder={t('account.email')}
           aria-label={t('account.email')}
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onInvalid={() => track('email_invalid', { flow })}
+          onChange={(e) => {
+            if (!started.current && e.target.value.trim()) {
+              started.current = true
+              track('email_started', { flow })
+            }
+            setEmail(e.target.value)
+          }}
         />
         <Button
           type="submit"
+          onClick={() => track('send_code_clicked', { flow, step: 'email' })}
           loading={busy}
           className={
             gift
@@ -205,6 +225,8 @@ function SignIn({ gift }: { gift: boolean }) {
 
 function EnterCode({ gift }: { gift: boolean }) {
   const { t } = useTranslation()
+  const flow = gift ? 'gift' : 'account'
+  const started = useRef(false)
   const email = useAccount((s) => s.email)
   const [code, setCode] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -220,9 +242,19 @@ function EnterCode({ gift }: { gift: boolean }) {
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault()
+    track('verify_code_clicked', { flow })
     void run(
-      () => verifyCode(code),
-      () => t('account.badCode'),
+      async () => {
+        await verifyCode(code)
+        track('code_verified', { flow })
+        const phase = useAccount.getState().phase
+        if (phase === 'new-account') track('setup_started', { flow })
+        if (phase === 'ready') track('account_unlocked', { flow })
+      },
+      () => {
+        track('verify_code_failed', { flow })
+        return t('account.badCode')
+      },
     )
   }
 
@@ -246,6 +278,10 @@ function EnterCode({ gift }: { gift: boolean }) {
           value={code}
           onChange={(e) => {
             const digits = e.target.value.replace(/\D/g, '')
+            if (!started.current && digits) {
+              started.current = true
+              track('code_started', { flow })
+            }
             setCode(digits)
           }}
           className={
@@ -286,12 +322,15 @@ function EnterCode({ gift }: { gift: boolean }) {
           onClick={() =>
             void resend.run(
               async () => {
+                track('resend_code_clicked', { flow })
                 await sendCode(email)
+                track('code_resent', { flow })
                 const next = attempt + 1
                 setAttempt(next)
                 setCooldown(cooldownForAttempt(next))
               },
               (err) => {
+                track('resend_code_failed', { flow })
                 const parsed = parseOtpSendError(err)
                 if (parsed.retryAfter) setCooldown(parsed.retryAfter)
                 return parsed.message
@@ -312,7 +351,10 @@ function EnterCode({ gift }: { gift: boolean }) {
             'h-auto p-0 text-muted-foreground',
             gift && 'text-[15px] font-medium hover:text-foreground',
           )}
-          onClick={backToEmail}
+          onClick={() => {
+            track('email_changed', { flow })
+            backToEmail()
+          }}
         >
           {t('account.changeEmail')}
         </Button>
@@ -347,7 +389,10 @@ function NewPhrase({ gift = false }: { gift?: boolean }) {
           className={
             gift ? 'h-[42px] flex-1 rounded-[8px] max-sm:h-[50px] max-sm:rounded-[10px]' : undefined
           }
-          onClick={phraseSaved}
+          onClick={() => {
+            track('setup_continue', { flow: gift ? 'gift' : 'account' })
+            phraseSaved()
+          }}
         >
           {t('account.saved')}
         </Button>
@@ -358,6 +403,7 @@ function NewPhrase({ gift = false }: { gift?: boolean }) {
 
 function ConfirmPhrase({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
+  const flow = gift ? 'gift' : 'account'
   const secret = useAccount((s) => s.pendingSecret)
   const words = useMemo(() => (secret ? secretToPhrase(secret).split(' ') : []), [secret])
   const picks = useMemo(() => {
@@ -370,8 +416,20 @@ function ConfirmPhrase({ gift = false }: { gift?: boolean }) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const ok = picks.every((idx, i) => answers[i]?.trim().toLowerCase() === words[idx])
-    if (!ok) return setError(t('account.confirmWrong'))
-    void run(finishNewAccount, (err) => (err instanceof Error ? err.message : String(err)))
+    if (!ok) {
+      track('setup_invalid', { flow })
+      return setError(t('account.confirmWrong'))
+    }
+    void run(
+      async () => {
+        await finishNewAccount()
+        track('account_created', { flow })
+      },
+      (err) => {
+        track('setup_failed', { flow })
+        return err instanceof Error ? err.message : String(err)
+      },
+    )
   }
 
   return (
@@ -405,7 +463,10 @@ function ConfirmPhrase({ gift = false }: { gift?: boolean }) {
               ? 'h-[42px] rounded-[8px] sm:min-w-[110px] max-sm:h-[50px] max-sm:rounded-[10px]'
               : undefined
           }
-          onClick={backToPhrase}
+          onClick={() => {
+            track('setup_back', { flow })
+            backToPhrase()
+          }}
         >
           {t('nav.back')}
         </Button>
@@ -427,6 +488,7 @@ function ConfirmPhrase({ gift = false }: { gift?: boolean }) {
 /** New device: wait for a device that is set up to let this one in. */
 function PairWithDevice({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
+  const flow = gift ? 'gift' : 'account'
   const pairing = useAccount((s) => s.pairing)
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
@@ -434,7 +496,14 @@ function PairWithDevice({ gift = false }: { gift?: boolean }) {
     setError(null)
     setAsking(true)
     startPairing()
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+      .then((result) => {
+        if (result === 'ok') track('account_unlocked', { flow })
+        if (result === 'expired') track('unlock_failed', { flow })
+      })
+      .catch((err: unknown) => {
+        track('unlock_failed', { flow })
+        setError(err instanceof Error ? err.message : String(err))
+      })
       .finally(() => setAsking(false))
   }
   if (!pairing) {
@@ -517,6 +586,7 @@ function PairWithDevice({ gift = false }: { gift?: boolean }) {
 
 function Unlock({ gift = false }: { gift?: boolean }) {
   const { t } = useTranslation()
+  const flow = gift ? 'gift' : 'account'
   const pairing = useAccount((s) => s.pairing)
   const [phrase, setPhrase] = useState('')
   const { busy, error, setError, run } = useBusy()
@@ -525,10 +595,14 @@ function Unlock({ gift = false }: { gift?: boolean }) {
     void run(
       async () => {
         const res = await unlockWithPhrase(phrase)
+        track(res === 'ok' ? 'account_unlocked' : 'unlock_failed', { flow })
         if (res === 'invalid') setError(t('account.phraseInvalid'))
         if (res === 'wrong') setError(t('account.phraseWrong'))
       },
-      (err) => (err instanceof Error ? err.message : String(err)),
+      (err) => {
+        track('unlock_failed', { flow })
+        return err instanceof Error ? err.message : String(err)
+      },
     )
   }
   if (pairing) return <PairWithDevice gift={gift} />
@@ -798,6 +872,7 @@ function BoundDevice({
   gift: boolean
 }) {
   const { t } = useTranslation()
+  const flow = gift ? 'gift' : 'account'
   const { busy, error, run } = useBusy()
   const [unbind, setUnbind] = useState(false)
   return (
@@ -819,8 +894,15 @@ function BoundDevice({
           }
           onClick={() =>
             void run(
-              () => signInAsOwner(),
-              () => t('account.sendFailed'),
+              async () => {
+                track('send_code_clicked', { flow, step: 'unlock' })
+                await signInAsOwner()
+                track('code_sent', { flow })
+              },
+              () => {
+                track('send_code_failed', { flow })
+                return t('account.sendFailed')
+              },
             )
           }
         >

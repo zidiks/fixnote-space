@@ -1394,6 +1394,9 @@ const en = {
     letter: 'Here’s a little extra room for the ideas you’ll want to come back to.',
     bound: 'If this gift was sent to a different address, open the link in another browser.',
     teamLetter: 'Here’s to a new year full of moments you’ll want to write down.',
+    projectNotes:
+      'Connect ChatGPT and Claude to your project notes. Change a deadline in Fixnote and both can check the new date in a fresh chat.',
+    emailCode: 'We’ll email you a code to sign in or register.',
     team: 'Warmly,',
     personal: 'Use the email address that received this gift.',
     emailHint: 'Enter your email to sign in or create an account.',
@@ -1917,6 +1920,22 @@ const en = {
     unbindTitle: 'Unbind this device?',
     unbindBody: 'Notes are removed from this device. They stay in your account, encrypted.',
     unbindConfirm: 'Unbind',
+  },
+  usage: {
+    title: 'Usage analytics',
+    ask: 'Help improve Fixnote?',
+    compact:
+      'PostHog EU can link site visits, actions and errors across devices for up to 90 days. No note text.',
+    body: 'PostHog EU helps us see where people get stuck. With your permission, random codes link site visits, actions and errors for up to 90 days across devices on the same account. You decide separately on the site and on each device. Turning this off stops new events from this device. We exclude your email address, typed text and notes. No screen recordings.',
+    storageError:
+      'Analytics is off for now. Couldn’t save your choice. Check Settings → Data next time.',
+    details: 'What we share',
+    allow: 'Allow',
+    decline: 'No thanks',
+    on: 'On in this app',
+    off: 'Off in this app',
+    stop: 'Turn off',
+    paused: 'Unavailable in this mode. Nothing is sent.',
   },
   data: {
     export: 'Export notes',

@@ -49,6 +49,7 @@ import {
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { type Route, useUi } from '../app/store'
+import { track } from '../lib/analytics'
 import { warmSemantic } from '../lib/assistant/assistant'
 import { useLlm } from '../lib/assistant/llm'
 import { useDb } from '../lib/db'
@@ -64,6 +65,7 @@ import {
   useLinkFolderMutations,
   usePersonalLinkFolders,
   useSearch,
+  useSearchSession,
   useSimilarLinks,
 } from '../lib/queries'
 import {
@@ -606,6 +608,14 @@ export function LinksView({ route }: { route: LinksRoute }) {
     !searchQuery.isPending &&
     !similarLinksQuery.isFetching &&
     displayedNotes.length === 0
+  useSearchSession(
+    searchOpen && Boolean(queryText.trim()),
+    showSearchEmpty &&
+      queryText.trim() === query &&
+      searchQuery.isSuccess &&
+      !searchQuery.isFetching &&
+      (!similarLinksQuery.isEnabled || similarLinksQuery.isSuccess),
+  )
 
   // iOS-style long-press preview ("Peek") state with hover preloading and automatic disposal.
   const loadPreview = useLoadPreview()
@@ -2137,6 +2147,12 @@ function BookmarkRow({
     peekCleanupRef.current = cleanup
   }
 
+  const openWebsite = () => {
+    if (!url) return
+    if (query) track('search_result_opened')
+    void platform.openExternal(url)
+  }
+
   const copyUrl = async (e?: React.MouseEvent) => {
     e?.stopPropagation()
     if (!url) return
@@ -2187,12 +2203,10 @@ function BookmarkRow({
                   }
                   if (e.metaKey || e.ctrlKey) {
                     e.preventDefault()
-                    if (url) void platform.openExternal(url)
+                    openWebsite()
                   }
                 }}
-                onDoubleClick={() => {
-                  if (url) void platform.openExternal(url)
-                }}
+                onDoubleClick={openWebsite}
                 className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left outline-none select-none"
               >
                 {/* Favicon slot (16x24, Figma `1594:155277`) */}
@@ -2294,9 +2308,7 @@ function BookmarkRow({
 
       <ContextMenuContent className="w-[200px] rounded-lg p-1 shadow-float">
         <ContextMenuItem
-          onSelect={() => {
-            if (url) void platform.openExternal(url)
-          }}
+          onSelect={openWebsite}
           className="h-[34px] gap-2.5 rounded-sm px-2 text-sm font-medium"
         >
           <ArrowUpRightIcon className="size-4 text-muted-foreground" />

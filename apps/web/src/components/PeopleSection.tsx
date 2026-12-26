@@ -24,6 +24,7 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { requestSync, sharedContext } from '../lib/account/account'
+import { track } from '../lib/analytics'
 import { errorMessage } from '../lib/errors'
 import { isFree, showProPrompt } from '../lib/plan'
 import { useFolders, useInvalidateNotes } from '../lib/queries'
@@ -302,7 +303,10 @@ export function PeopleSection({ target, onDone }: { target: PeopleTarget; onDone
       target.kind === 'folder'
         ? t('people.invitedFolder', { email: address })
         : t('people.invited', { email: address }),
-    )
+    ).then((invited) => {
+      track(invited ? 'share_invited' : 'share_invite_failed')
+      return invited
+    })
   }
 
   const status = (m: SharedMember) =>

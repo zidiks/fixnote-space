@@ -1,9 +1,10 @@
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@fixnote/ui'
 import { ArrowUpRight, X } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useUi } from '../app/store'
 import { refreshPlan, sharedContext, signOut, useAccount } from '../lib/account/account'
+import { makeDesktopHandoff, setGiftContext, track, useAnalyticsEnabled } from '../lib/analytics'
 import { useLlm } from '../lib/assistant/llm'
 import {
   dismissGift,
@@ -17,6 +18,7 @@ import {
 import { useBackLayer } from '../lib/nav-history'
 import { usePlatform } from '../lib/platform'
 import { supabase } from '../lib/supabase'
+import { AnalyticsChoice } from './AnalyticsChoice'
 import { GiftHero, GiftSpinner, GiftTeamSignature } from './GiftHero'
 import './gift-reveal.css'
 
@@ -74,6 +76,17 @@ export function GiftDialog() {
 
 const titles = { 1: 'gift.month1', 3: 'gift.month3', 6: 'gift.month6', 12: 'gift.month12' } as const
 
+type GiftStep =
+  | 'loading'
+  | 'email'
+  | 'code'
+  | 'setup'
+  | 'confirm'
+  | 'unlock'
+  | 'claim'
+  | 'done'
+  | 'blocked'
+
 function Presentation({ id }: { id: string }) {
   const { t } = useTranslation()
   const [intro] = useState(() => useGift.getState().animate)
@@ -84,6 +97,36 @@ function Presentation({ id }: { id: string }) {
   const phase = useAccount((s) => s.phase)
   const user = phase === 'ready' ? sharedContext()?.userId : undefined
   const [busy, setBusy] = useState(false)
+  // The letter remounts on login. Count the visible offer once for this opening,
+  // even when consent is granted on the offer itself or React replays effects.
+  const enabled = useAnalyticsEnabled()
+  const seen = useRef({ viewed: false, ready: false, blocked: false, step: 'loading' as GiftStep })
+  const observe = useCallback(
+    (step?: GiftStep) => {
+      if (!enabled || useGift.getState().active !== id) return
+      const current = seen.current
+      if (!current.viewed) {
+        current.viewed = true
+        setGiftContext(giftVisit(id) ? 'x_paid' : 'other', giftCreative(id))
+        track('gift_viewed', { flow: 'gift' })
+      }
+      if (!step) return
+      current.step = step
+      if (step === 'loading' || step === 'done') return
+      if (step === 'blocked') {
+        if (!current.blocked) track('gift_unavailable', { flow: 'gift', step })
+        current.blocked = true
+      } else if (!current.ready) {
+        current.ready = true
+        track('gift_ready', { flow: 'gift', step })
+      }
+    },
+    [enabled, id],
+  )
+  useEffect(() => {
+    if (enabled) observe()
+    else seen.current = { viewed: false, ready: false, blocked: false, step: 'loading' }
+  }, [enabled, observe])
   // Validate a personal invitation as soon as the OTP is verified, before
   // creating a key or binding this device to a possibly different account.
   const email = useAccount((s) => s.email)
@@ -94,7 +137,9 @@ function Presentation({ id }: { id: string }) {
     phase === 'ready' ||
     phase === 'wrong-account'
   function close() {
-    if (!busy) dismissGift()
+    if (busy || useGift.getState().active !== id) return
+    track('gift_closed', { flow: 'gift', step: seen.current.step })
+    dismissGift()
   }
   useBackLayer(true, close)
   return (
@@ -152,6 +197,7 @@ function Presentation({ id }: { id: string }) {
                 user={user}
                 busy={busy}
                 setBusy={setBusy}
+                observe={observe}
                 close={close}
               />
             ) : (
@@ -211,12 +257,14 @@ function Letter({
   user,
   busy,
   setBusy,
+  observe,
   close,
 }: {
   id: string
   user?: string
   busy: boolean
   setBusy: (busy: boolean) => void
+  observe: (step: GiftStep) => void
   close: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -255,6 +303,7 @@ function Letter({
   }, [gift?.state, id])
 
   async function changeEmail() {
+    track('email_changed', { flow: 'gift' })
     setBusy(true)
     try {
       await signOut()
@@ -267,32 +316,48 @@ function Letter({
 
   async function claim() {
     if (!user || busy || sharedContext()?.userId !== user) return
+    track('gift_claim_clicked', { flow: 'gift' })
     setBusy(true)
     const result = await request(id, user)
     setBusy(false)
+    track(result.state === 'success' ? 'gift_claimed' : 'gift_claim_failed', { flow: 'gift' })
     if (result.state === 'success' || result.state === 'claimed') {
       void refreshPlan(true)
     }
     setGift(result)
   }
 
-  if (!gift) return <Loading />
-
-  const state =
-    phase === 'ready' && !user && gift.state !== 'local'
+  const state = !gift
+    ? 'loading'
+    : phase === 'ready' && !user && gift.state !== 'local'
       ? 'offline'
       : user && gift.state === 'login'
         ? 'wrong'
         : gift.state === 'unavailable' && gift.reason === 'exhausted'
           ? 'exhausted'
           : gift.state
+  const valid = state === 'ready' || state === 'login'
+  useEffect(() => {
+    if (state === 'loading') return observe('loading')
+    if (!valid) return observe(state === 'success' ? 'done' : 'blocked')
+    if (user) return observe('claim')
+    if (phase === 'signed-out' && !ownerEmail) return observe('email')
+    if (phase === 'code-sent') return observe('code')
+    if (phase === 'new-account') return observe('setup')
+    if (phase === 'confirm-phrase') return observe('confirm')
+    observe('unlock')
+  }, [observe, state, valid, user, phase, ownerEmail])
+  if (!gift || state === 'loading') return <Loading />
+
   const canCorrect =
     state === 'wrong' &&
     !ownerEmail &&
     (phase === 'new-account' || phase === 'needs-phrase' || phase === 'confirm-phrase')
-  const valid = state === 'ready' || state === 'login'
   const signing = valid && !user
   const setup = signing && (phase !== 'signed-out' || !!ownerEmail)
+  // The server identifies public campaigns, including links without ad tags.
+  const offer =
+    signing && !setup && state === 'ready' && gift.public_campaign === true && !gift.friend
   const date = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.resolvedLanguage, { dateStyle: 'long' })
   const heading =
@@ -305,15 +370,18 @@ function Letter({
           : gift.months
             ? t(titles[gift.months])
             : t('gift.title')
-  const message = valid
-    ? gift.message || t(gift.friend ? 'gift.letter' : 'gift.teamLetter')
-    : t(`gift.${state}`, { date: gift.until ? date(gift.until) : '' })
+  const message = offer
+    ? t('gift.projectNotes')
+    : valid
+      ? gift.message || t(gift.friend ? 'gift.letter' : 'gift.teamLetter')
+      : t(`gift.${state}`, { date: gift.until ? date(gift.until) : '' })
 
   const showOpenInApp =
     web && !setup && (valid || state === 'local' || state === 'offline' || state === 'wrong')
+  const desktopLink = `fixnote://gift#gift=${id}`
 
   return (
-    <div className="gift-body">
+    <div className="gift-body" data-offer={offer}>
       <div className="gift-header">
         <DialogTitle className="gift-title">
           {heading.replace('Fixnote Pro', 'Fixnote\u00a0Pro')}
@@ -342,7 +410,11 @@ function Letter({
           <>
             <div className="gift-recipient">
               <p className="gift-recipient-primary">
-                {signing ? t(state === 'login' ? 'gift.personal' : 'gift.emailHint') : email}
+                {offer
+                  ? t('gift.emailCode')
+                  : signing
+                    ? t(state === 'login' ? 'gift.personal' : 'gift.emailHint')
+                    : email}
               </p>
               <p className="gift-recipient-meta">
                 {t('gift.noCard')}{' '}
@@ -377,6 +449,7 @@ function Letter({
                 </Button>
               )}
             </div>
+            <AnalyticsChoice gift />
             <GiftSignatures gift={gift} />
           </>
         )
@@ -395,7 +468,13 @@ function Letter({
                 {t('account.changeEmail')}
               </Button>
             ) : state === 'offline' ? (
-              <Button className="gift-cta w-full" onClick={() => setGift(undefined)}>
+              <Button
+                className="gift-cta w-full"
+                onClick={() => {
+                  track('gift_retry', { flow: 'gift' })
+                  setGift(undefined)
+                }}
+              >
                 {t('gift.retry')}
               </Button>
             ) : (
@@ -410,7 +489,18 @@ function Letter({
       {showOpenInApp ? (
         <a
           className={valid ? 'gift-app-link mt-11' : 'gift-app-link mt-5'}
-          href={`fixnote://gift#gift=${id}`}
+          href={desktopLink}
+          onClick={(event) => {
+            const handoff = makeDesktopHandoff()
+            if (!handoff) return
+            // Older clients ignore the query but reject extra fragment fields.
+            // Keep the copied link clean outside this one browser navigation.
+            const link = event.currentTarget
+            link.href = `fixnote://gift?fn_visit=${handoff}#gift=${id}`
+            setTimeout(() => {
+              link.href = desktopLink
+            }, 0)
+          }}
         >
           <span>{t('gift.app')}</span>
           <ArrowUpRight className="size-3.5" />

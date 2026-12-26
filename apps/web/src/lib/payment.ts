@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { track } from './analytics'
 import { usePlan } from './plan'
 
 /**
@@ -55,6 +56,7 @@ export function closePaymentDialog() {
 // back to the app was never followed): the welcome shows by itself.
 usePlan.subscribe((s, prev) => {
   if (s.info?.status === 'active' && prev.info?.status !== 'active' && paymentPending()) {
+    track('checkout_paid')
     showPaymentDialog()
   }
 })

@@ -8,6 +8,7 @@ import { useUi } from '../../app/store'
 import discord from '../../assets/discord.png'
 import telegram from '../../assets/telegram.png'
 import { captureBackend, useAccount } from '../../lib/account/account'
+import { track } from '../../lib/analytics'
 import { useLlm } from '../../lib/assistant/llm'
 import { CAPTURE_TO_DAILY, captureToDaily } from '../../lib/daily'
 import { useDb } from '../../lib/db'
@@ -116,12 +117,17 @@ function CaptureCard({
       known.current = list.length
       return
     }
-    if (known.current !== null && list.length > known.current) setCode(null)
+    if (known.current !== null && list.length > known.current) {
+      known.current = list.length
+      track('capture_linked')
+      setCode(null)
+    }
   }, [code, list.length])
 
   const connect = async () => {
     if (!backend || !open) return
     setBusy(true)
+    track('capture_started')
     try {
       const next = await backend.createCaptureCode()
       known.current = list.length
@@ -129,6 +135,7 @@ function CaptureCard({
       await open(next)
       setTimeout(() => setCode((c) => (c === next ? null : c)), 15 * 60_000)
     } catch (err) {
+      track('capture_failed')
       toast.error(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)

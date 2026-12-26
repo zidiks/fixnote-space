@@ -60,7 +60,7 @@ export function useAcceptSuggestions() {
     ])
   }
   return (list: TidySuggestion[], opts?: { toastText?: string; silentToast?: boolean }) =>
-    acceptWithUndo(list, { tidy, audit, refresh }, opts)
+    acceptWithUndo(list, { tidy, audit, refresh }, { ...opts, userInitiated: true })
 }
 
 function formatShortDate(ts: number | undefined, locale: string): string {

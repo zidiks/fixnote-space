@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
+import { track } from '../lib/analytics'
 import { errorMessage, isServerOutdated } from '../lib/errors'
 import { withPro } from '../lib/plan'
 import { listShares, publishShare, revokeShare } from '../lib/share'
@@ -58,8 +59,10 @@ export function ShareDialog({
     try {
       await task()
       await qc.invalidateQueries({ queryKey: SHARES_KEY })
+      if (key === 'create') track('share_created')
       if (done) toast(done)
     } catch (err) {
+      if (key === 'create') track('share_failed')
       toast(shareError(err))
     } finally {
       setBusy(null)

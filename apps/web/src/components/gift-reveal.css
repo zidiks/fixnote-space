@@ -1,4 +1,8 @@
 .gift-scene {
+  /* The gift uses light paper even in dark mode. The analytics card keeps the app theme. */
+  --usage-secondary: var(--muted-foreground);
+  --usage-border: var(--border);
+  --usage-text: var(--foreground);
   isolation: isolate;
   overscroll-behavior: contain;
   background: #eae7e4;
@@ -189,6 +193,14 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
   gap: 4px;
   margin-top: 40px;
   width: 100%;
+}
+
+.gift-body[data-offer="true"] .gift-recipient {
+  margin-top: 20px;
+}
+
+.gift-body[data-offer="true"] .gift-message {
+  max-width: 370px;
 }
 
 .gift-recipient-primary {
@@ -398,6 +410,54 @@ html[data-mac-vibrancy="true"] .gift-toolbar {
 
   .gift-account ol[aria-label="recovery phrase"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Keep the optional question visually independent from the gift's primary action.
+   The card itself is transformed during the entrance animation. Anchor to its edge. */
+.gift-analytics {
+  color-scheme: light;
+  --muted-foreground: var(--usage-secondary);
+  --border: var(--usage-border);
+  --foreground: var(--usage-text);
+  --color-muted-foreground: var(--usage-secondary);
+  --color-border: var(--usage-border);
+  --color-foreground: var(--usage-text);
+  width: min(100%, 348px);
+  margin-top: 20px;
+  text-align: left;
+  font-size: 14px;
+}
+
+.dark .gift-analytics {
+  color-scheme: dark;
+}
+
+@media (min-width: 1200px) {
+  .gift-analytics {
+    position: absolute;
+    bottom: 0;
+    left: calc(50% - 50vw + 20px);
+    width: min(348px, calc(50vw - 280px));
+    margin: 0;
+  }
+}
+
+/* Keep the action and optional analytics choice in reach on short screens. */
+@media (max-height: 880px) {
+  .gift-card:has([data-offer="true"]) .gift-hero {
+    margin-bottom: 72px;
+  }
+
+  .gift-card:has([data-offer="true"]) .gift-hero-banner {
+    height: calc(120px + env(safe-area-inset-top));
+  }
+
+  .gift-card:has([data-offer="true"]) .gift-hero-box {
+    top: calc(43px + env(safe-area-inset-top));
+    width: 142px;
+    height: 130px;
+    transform: translateX(calc(-50% + 13px));
   }
 }
 

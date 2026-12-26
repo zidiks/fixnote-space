@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.2.41",
+    "date": "2026-12-26",
+    "summary": {
+      "ru": "Добровольная статистика использования и обновлённый экран подарка.",
+      "en": "Optional usage analytics and a clearer gift screen.",
+      "es": "Estadísticas de uso opcionales y una pantalla de regalo más clara."
+    },
+    "notes": {
+      "ru": [
+        "Статистика выключена по умолчанию. Включить или выключить её можно в разделе «Настройки → Данные» отдельно на каждом устройстве.",
+        "По публичной ссылке на подарок ещё до ввода почты видно, как ChatGPT и Claude могут работать с одними и теми же заметками проекта."
+      ],
+      "en": [
+        "Usage analytics is off by default. You can turn it on or off for each device in Settings → Data.",
+        "Public gift links now show how ChatGPT and Claude can use the same project notes before you enter your email."
+      ],
+      "es": [
+        "Las estadísticas de uso están desactivadas por defecto. Puedes activarlas o desactivarlas en Ajustes → Datos en cada dispositivo.",
+        "Al abrir un enlace público de regalo, antes de introducir tu correo ya puedes ver cómo ChatGPT y Claude pueden usar las mismas notas del proyecto."
+      ]
+    }
+  },
+  {
     "version": "0.2.33",
     "date": "2026-12-21",
     "summary": {

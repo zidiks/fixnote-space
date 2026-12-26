@@ -71,6 +71,7 @@ import { toast } from 'sonner'
 import * as Y from 'yjs'
 import { useUi } from '../../app/store'
 import { useAccount } from '../../lib/account/account'
+import { track } from '../../lib/analytics'
 import { providerLabel, refreshAfterProtection, stop } from '../../lib/assistant/assistant'
 import { useLlm } from '../../lib/assistant/llm'
 import { registerOpenNote } from '../../lib/assistant/open-notes'
@@ -832,6 +833,9 @@ export function NoteEditor({
     latest.current = markdown
   }).current
 
+  // Count each outcome once per editor. Only locally changed documents reach this save queue.
+  const savedEdit = useRef(false)
+  const failedEdit = useRef(false)
   const flush = useRef(async () => {
     clearTimeout(timer.current)
     const doc = pending.current
@@ -852,6 +856,10 @@ export function NoteEditor({
         if (markdown === base.current) return
         callbacks.current.onStateChange?.('saving')
         const saved = await callbacks.current.onSave(markdown, base.current, undefined, yState)
+        if (!savedEdit.current && saved.content !== base.current) {
+          savedEdit.current = true
+          track('note_edited')
+        }
         base.current = saved.content
         if (
           !liveRef.current &&
@@ -866,6 +874,10 @@ export function NoteEditor({
       })
       .catch((err) => {
         pending.current ??= doc
+        if (!failedEdit.current) {
+          failedEdit.current = true
+          track('note_save_failed')
+        }
         if (saving.current === 1) callbacks.current.onStateChange?.('idle')
         throw err
       })

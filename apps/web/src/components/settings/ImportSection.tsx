@@ -12,6 +12,7 @@ import { Button, Spinner } from '@fixnote/ui'
 import { FileUp, FolderUp, StickyNote } from 'lucide-react'
 import { type ChangeEvent, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { track } from '../../lib/analytics'
 import { convertAppleNote, folderPath, isTrash } from '../../lib/apple-notes'
 import { useDb } from '../../lib/db'
 import { prepareImage } from '../../lib/images'
@@ -95,6 +96,7 @@ export function ImportSection() {
                   for (const id of result.noteIds) await repo.deleteNote(id)
                   for (const id of [...result.folderIds].reverse()) await repo.deleteFolder(id)
                   await invalidate()
+                  track('import_undone')
                   toast(i18n.t('data.undone'))
                 })(),
             },
@@ -107,6 +109,7 @@ export function ImportSection() {
     toast(t('data.importFailed', { error: err instanceof Error ? err.message : String(err) }))
 
   const start = async (plan: ImportPlan, files: ImportFile[]) => {
+    track('import_started')
     setState({ phase: 'running', done: 0, total: plan.notes.length })
     try {
       const result = await runImport(plan, files, {
@@ -115,8 +118,10 @@ export function ImportSection() {
         onProgress: (done, total) => setState({ phase: 'running', done, total }),
       })
       await invalidate()
+      track('import_completed')
       report(result)
     } catch (err) {
+      track('import_failed')
       failed(err)
     } finally {
       setState({ phase: 'idle' })
@@ -153,6 +158,7 @@ export function ImportSection() {
     let done = 0
     let locked = 0
     let lost = 0
+    track('import_started')
     setState({ phase: 'running', done, total })
     try {
       for (const folder of folders) {
@@ -179,7 +185,9 @@ export function ImportSection() {
           setState({ phase: 'running', done: Math.min(done, total), total })
         }
       }
+      track('import_completed')
     } catch (err) {
+      track(result.noteIds.length ? 'import_partial' : 'import_failed')
       failed(err)
       if (!result.noteIds.length) return
     } finally {

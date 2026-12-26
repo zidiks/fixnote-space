@@ -42,6 +42,7 @@ import {
 } from '@fixnote/core'
 import { i18n } from '@fixnote/i18n'
 import { create } from 'zustand'
+import { track } from '../analytics'
 import { aiRefusalText } from '../plan'
 import { platform } from '../platform'
 import {
@@ -467,9 +468,11 @@ export async function ask(
   const repo = chat
   const d = deps
   if (!repo || !d || !question.trim()) return 'ok'
+  track('ai_requested')
   await ensureChatLoaded()
   const reach = await llmRoute()
   if (!reach.ok) {
+    track('ai_failed')
     set({ status: 'error', error: unavailableText(reach.reason), refused: false })
     return reach.reason
   }
@@ -658,16 +661,19 @@ export async function ask(
     })
     patchMessage(answer.id, { content: text, status: 'done', citations, confidence: conf, trace })
     set({ status: 'done' })
+    track('ai_completed')
     doneTimer = setTimeout(() => set({ status: 'idle' }), 1600)
   } catch (err) {
     const aborted = ctrl.signal.aborted
+    const refused = !aborted && aiRefusalText(err) !== null
+    track(aborted ? 'ai_cancelled' : refused ? 'ai_refused' : 'ai_failed')
     const status = aborted ? 'stopped' : 'error'
     await repo.finish(answer.id, { content: text, status, trace })
     patchMessage(answer.id, { content: text, status, trace })
     set({
       status: aborted ? 'idle' : 'error',
       error: aborted ? null : errorText(err),
-      refused: !aborted && aiRefusalText(err) !== null,
+      refused,
     })
     if (!aborted) doneTimer = setTimeout(() => set({ status: 'idle' }), 4000)
   } finally {

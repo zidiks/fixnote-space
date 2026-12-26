@@ -1,4 +1,4 @@
-// Marketing pages only. One random tab session after consent, never carried into the app.
+// Marketing pages only. The tab and view IDs never leave the site in links.
 export function measure(path: string) {
   let started = false
   const enable = () => {
@@ -122,16 +122,21 @@ export function measure(path: string) {
       },
       { passive: true },
     )
-    document.addEventListener('click', (e) => {
-      if (!(e.target instanceof Element)) return
+    // Let the browser handle navigation, including Ctrl/Cmd, keyboard and middle clicks.
+    // The short-lived fragment contains only a new random number for this one transition.
+    const clicked = (e: MouseEvent) => {
+      if (document.documentElement.dataset.measure !== 'yes' || !(e.target instanceof Element))
+        return
       const target = e.target
+      const a = target.closest('a')
+      if (e.type === 'auxclick' && (e.button !== 1 || a?.origin !== 'https://app.fixnote.space'))
+        return
       const area = target.closest('section[id],header,footer')
       const cta_id =
         target.closest<HTMLElement>('[data-analytics]')?.dataset.analytics ||
         area?.id ||
         area?.localName ||
         'content'
-      const a = target.closest('a')
       if (target.closest('#consent,[data-consent-open]')) return
       interactions++
       const details = target.closest('details')
@@ -144,13 +149,31 @@ export function measure(path: string) {
         send('demo_click', { cta_id })
       if (!a) return
       const download = a.pathname.match(/^\/download\/(windows|mac-arm|mac-intel)$/)
-      if (a.origin === 'https://app.fixnote.space') send('open_web_app', { cta_id })
-      else if (a.origin !== location.origin) send('outbound_click', { cta_id })
+      if (a.origin === 'https://app.fixnote.space') {
+        if (!e.isTrusted || e.defaultPrevented || e.altKey || a.hasAttribute('download')) return
+        const href = a.getAttribute('href')
+        if (!href || a.href !== 'https://app.fixnote.space/') {
+          send('open_web_app', { cta_id })
+          return
+        }
+        const handoff = id()
+        const next = `https://app.fixnote.space/#fn_visit=${handoff}`
+        const restore = () => {
+          removeEventListener('pagehide', restore)
+          if (a.href === next) a.setAttribute('href', href)
+        }
+        a.href = next
+        addEventListener('pagehide', restore, { once: true })
+        setTimeout(restore, 0)
+        send('open_web_app', { cta_id, handoff })
+      } else if (a.origin !== location.origin) send('outbound_click', { cta_id })
       else if (download?.[1]) send('download_click', { cta_id, platform: download[1] })
       else if (/^(\/(es|ru))?\/download\/?$/.test(a.pathname))
         send('download_page_click', { cta_id })
       else send('navigation_click', { cta_id })
-    })
+    }
+    addEventListener('click', clicked)
+    addEventListener('auxclick', clicked)
     document.getElementById('plans-yearly')?.addEventListener('change', (e) => {
       send('pricing_toggle', {
         plan: (e.target as HTMLInputElement).checked ? 'yearly' : 'monthly',

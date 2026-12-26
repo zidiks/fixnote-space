@@ -5,9 +5,17 @@ import { Command } from 'cmdk'
 import { CalendarDays, FileText, Search, Sparkles, SquarePen } from 'lucide-react'
 import { type ReactNode, useDeferredValue, useEffect, useState } from 'react'
 import { useUi } from '../app/store'
+import { track } from '../lib/analytics'
 import { warmSemantic } from '../lib/assistant/assistant'
 import { useBackLayer } from '../lib/nav-history'
-import { useCreateNote, useOpenDaily, useRecents, useSearch, useSimilar } from '../lib/queries'
+import {
+  useCreateNote,
+  useOpenDaily,
+  useRecents,
+  useSearch,
+  useSearchSession,
+  useSimilar,
+} from '../lib/queries'
 import { formatCardDate } from '../lib/time'
 
 /** Renders an FTS snippet, turning the private-use markers into <mark> without any HTML parsing. */
@@ -69,6 +77,7 @@ export function Spotlight() {
   }
   useBackLayer(open, close)
   const openNote = (n: { id: string }) => {
+    if (q.trim()) track('search_result_opened')
     close()
     navigate({ kind: 'note', id: n.id })
   }
@@ -100,6 +109,17 @@ export function Spotlight() {
     ? (similar.data ?? []).filter((s) => !hitIds.has(s.noteId)).slice(0, 4)
     : []
   const lang = i18n.resolvedLanguage
+
+  // Ignore stale/deferred results and wait for both word and semantic matches.
+  const empty =
+    query === q &&
+    !hits.length &&
+    !related.length &&
+    !commands.length &&
+    search.isSuccess &&
+    !search.isFetching &&
+    (!similar.isEnabled || (similar.isSuccess && !similar.isFetching))
+  useSearchSession(open && Boolean(q.trim()), empty)
 
   return (
     <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>

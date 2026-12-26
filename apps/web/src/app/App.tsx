@@ -4,6 +4,7 @@ import { cn, isApple, TooltipProvider } from '@fixnote/ui'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react'
 import { Toaster } from 'sonner'
+import { AppAnalytics } from '../components/AppAnalytics'
 import { CallBar } from '../components/CallBar'
 import { CardPaymentDialog } from '../components/CardPaymentDialog'
 import { ConnectDialog } from '../components/connect/ConnectDialog'
@@ -33,6 +34,7 @@ import { VoiceBar } from '../components/VoiceBar'
 import { paymentReturned } from '../lib/account/account'
 import { usesDevBackend } from '../lib/account/pick'
 import { AccountProvider } from '../lib/account/provider'
+import { takeLandingHandoff } from '../lib/analytics'
 import { AssistantProvider } from '../lib/assistant/provider'
 import { DbProvider, useDb } from '../lib/db'
 import { askExtension, parseExtensionLink, takeExtensionParam } from '../lib/extension-connect'
@@ -66,6 +68,7 @@ const SettingsDialog = lazy(() =>
 const TidyView = lazy(() => import('../components/TidyView').then((m) => ({ default: m.TidyView })))
 const PrivacyLibrary = lazy(() => import('../components/editor/PrivacyLibrary'))
 
+takeLandingHandoff()
 takeGift()
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -410,6 +413,7 @@ function AppShell() {
             </main>
           )}
           <div id="comments-panel-slot" className="contents" />
+          <AppAnalytics />
         </div>
       </div>
       {/* Full window height, beside the title bar: its buttons end next to the panel. */}

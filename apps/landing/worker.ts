@@ -97,6 +97,7 @@ function isAllowedOrigin(request: Request): boolean {
 }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+const handoffId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const sections = [
   'intro',
   'experience',
@@ -120,6 +121,16 @@ function sanitizeProperties(event: string, raw: unknown) {
     view: p.view,
     $pathname: p.path,
     $current_url: 'https://fixnote.space' + p.path,
+  }
+  if (p.handoff !== undefined) {
+    if (
+      event !== 'open_web_app' ||
+      !valid('handoff', handoffId) ||
+      p.handoff === p.session ||
+      p.handoff === p.view
+    )
+      return null
+    result.handoff = p.handoff
   }
   const copy = (key: string, re: RegExp) => {
     if (valid(key, re)) result[key] = p[key]

@@ -1,0 +1,188 @@
+// node --experimental-strip-types scripts/verify-app-journey.mjs
+// Synthetic landing, real app, isolated Chrome profiles. Only the local Vite origin is reachable.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { chromium } from 'playwright'
+import { measure } from '../apps/landing/src/scripts/measure.ts'
+
+const root = new URL('../apps/web/', import.meta.url)
+const requireWeb = createRequire(new URL('package.json', root))
+const { createServer } = await import(pathToFileURL(requireWeb.resolve('vite')).href)
+process.env.VITE_SUPABASE_URL = 'https://stub.invalid'
+process.env.VITE_SUPABASE_ANON_KEY = 'test'
+process.env.VITE_APP_METRICS_TEST = 'true'
+const server = await createServer({
+  root: fileURLToPath(root),
+  server: { host: '127.0.0.1', port: 5197, strictPort: true, hmr: false },
+})
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+async function exercise(origin, declineFirst) {
+  const context = await browser.newContext({
+    locale: 'en-US',
+    serviceWorkers: 'block',
+    reducedMotion: 'reduce',
+  })
+  context.setDefaultTimeout(15000)
+  const batches = []
+  const clicks = []
+  const errors = []
+  const app = `${origin}/?dev-backend`
+  await context.route('**/*', (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin === origin) return route.continue()
+    if (url.origin === 'https://fixnote.space') {
+      if (url.pathname === '/e') {
+        const event = req.postDataJSON()
+        if (event.event === 'open_web_app') clicks.push(event.properties)
+        return route.fulfill({ status: 204 })
+      }
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<html lang="en" data-measure="yes"><body><a href="https://app.fixnote.space/">Open Fixnote</a></body></html>',
+      })
+    }
+    // The browser keeps fragments out of HTTP. Forward exactly what it received in the tab.
+    if (url.origin === 'https://app.fixnote.space' && url.pathname === '/')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<script>location.replace(${JSON.stringify(app)} + location.hash)</script>`,
+      })
+    if (url.href === 'https://stub.invalid/functions/v1/app-metrics') {
+      if (req.method() === 'POST') {
+        const headers = req.headers()
+        if (headers.authorization !== 'Bearer test' || headers.referer || headers.cookie)
+          errors.push('Expected only the test project key and no referer or cookies')
+        batches.push(req.postDataJSON())
+      }
+      return route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        },
+      })
+    }
+    return route.abort()
+  })
+  const page = await context.newPage()
+  page.on('pageerror', (err) => errors.push(err.message))
+  const events = () => batches.flatMap((b) => b.events)
+  const arrivals = () => events().filter((e) => e.name === 'landing_arrived')
+  const wait = async (label, check) => {
+    const until = Date.now() + 15000
+    while (!(await check())) {
+      if (Date.now() > until)
+        assert.fail(`${label} timed out. Events: ${events().map((e) => e.name)}. Errors: ${errors}`)
+      await page.waitForTimeout(100)
+    }
+  }
+  const stored = (key) => page.evaluate((k) => localStorage.getItem(k), key)
+  const data = async () => {
+    await page.evaluate(async () => {
+      const { useUi } = await import('/src/app/store.ts')
+      useUi.getState().setLayout('notes')
+      useUi.getState().openSettings('data')
+    })
+  }
+  const choose = async (decision) => {
+    await page.locator(`[data-analytics-choice="${decision}"]`).click()
+    assert.equal(await stored('fixnote.usage.v2'), decision)
+  }
+  const off = async () => {
+    await choose('decline')
+    assert.equal(await stored('fixnote.journey.v2'), null)
+    const count = batches.length
+    await page.evaluate(async () =>
+      (await import('/src/app/store.ts')).useUi.getState().openSettings('general'),
+    )
+    await page.waitForTimeout(1100)
+    assert.equal(batches.length, count)
+    await data()
+  }
+
+  await page.goto('https://fixnote.space/?utm_source=test&utm_campaign=synthetic')
+  await page.evaluate(measure, '/')
+  await page.getByRole('link', { name: 'Open Fixnote' }).click()
+  await page.waitForURL((u) => u.origin === origin)
+  await wait('app preferences', () =>
+    page.evaluate(
+      async () => (await import('/src/lib/analytics.ts')).useAnalytics.getState().available,
+    ),
+  )
+  await data()
+  await wait('landing click', () => clicks.length > 0)
+  assert.equal(clicks.length, 1)
+  const { handoff, session: tab, view } = clicks[0]
+  assert.match(handoff, uuid)
+  assert.equal(new URL(page.url()).hash, '')
+  assert.equal(new URL(page.url()).search, '?dev-backend')
+  assert.equal(await stored('fixnote.journey.v2'), null)
+  assert.ok(
+    !(await page.evaluate(
+      (token) => JSON.stringify([localStorage, sessionStorage]).includes(token),
+      handoff,
+    )),
+  )
+  await page.waitForTimeout(1100)
+  assert.equal(batches.length, 0)
+  if (declineFirst) await off()
+  await choose('allow')
+  await wait('first opt-in batch', () => batches.length > 0)
+  const first = batches[0]
+  assert.match(first.journey, uuid)
+  assert.match(first.session, uuid)
+  assert.notEqual(first.journey, first.session)
+  assert.notEqual(first.journey, handoff)
+  assert.ok((await stored('fixnote.journey.v2')).includes(first.journey))
+  if (declineFirst) {
+    assert.equal(arrivals().length, 0)
+    assert.ok(!JSON.stringify(batches).includes(handoff))
+  } else {
+    assert.deepEqual(
+      arrivals().map((e) => e.handoff),
+      [handoff],
+    )
+    await page.reload()
+    await wait('returning session', () => batches.some((b) => b.session !== first.session))
+    const returned = batches.at(-1)
+    assert.equal(returned.journey, first.journey)
+    assert.match(returned.session, uuid)
+    assert.notEqual(returned.session, first.session)
+    assert.deepEqual(
+      arrivals().map((e) => e.handoff),
+      [handoff],
+    )
+    await data()
+    await off()
+    const previousCount = batches.length
+    await choose('allow')
+    await wait('renewed consent', () => batches.length > previousCount)
+    assert.match(batches.at(-1).journey, uuid)
+    assert.notEqual(batches.at(-1).journey, first.journey)
+    assert.deepEqual(
+      arrivals().map((e) => e.handoff),
+      [handoff],
+    )
+    assert.ok(events().every((e) => e.handoff === undefined || e.name === 'landing_arrived'))
+  }
+  for (const secret of [tab, view, 'synthetic'])
+    assert.ok(!JSON.stringify(batches).includes(secret))
+  assert.deepEqual(errors, [])
+  await context.close()
+}
+
+try {
+  await server.listen()
+  const origin = new URL(server.resolvedUrls.local[0]).origin
+  await exercise(origin, false)
+  await exercise(origin, true)
+  console.log('Landing to app, opt-in, reload, withdrawal, re-grant and first refusal passed.')
+} finally {
+  await browser.close()
+  await server.close()
+}

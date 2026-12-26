@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../../app/store'
 import { sharedContext, useAccount } from '../../lib/account/account'
+import { track } from '../../lib/analytics'
 import { useLlm } from '../../lib/assistant/llm'
 import { useDb } from '../../lib/db'
 import { kvStore } from '../../lib/kv'
@@ -61,11 +62,15 @@ export function RemoteMcpCard({ accessOff }: { accessOff: boolean }) {
     qc.setQueryData(REMOTE_KEY, on)
     await kvStore(driver).set(MCP_REMOTE_KEY, on ? '1' : '0')
     await qc.invalidateQueries({ queryKey: REMOTE_KEY })
-    if (on) await remoteScopeChanged(driver)
+    if (on) {
+      await remoteScopeChanged(driver)
+      track('mcp_remote_enabled')
+    }
   }
   const copy = async () => {
     if (!api) return
     await navigator.clipboard.writeText(api.serverUrl)
+    track('mcp_link_copied')
     toast(t('remoteMcp.copied'))
   }
   const revoke = async (id: string, name: string) => {

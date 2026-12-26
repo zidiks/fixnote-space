@@ -15,9 +15,11 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { FAST_SYNC_DELAY, requestSync, scheduleLaterSync, sharedContext } from './account/account'
+import { track } from './analytics'
 import {
   findSimilar,
   findSimilarLinks,
@@ -202,6 +204,27 @@ export function useFolders() {
   })
 }
 
+/** One search until the field is cleared or dismissed. Only count a settled, visible empty state. */
+export function useSearchSession(active: boolean, empty: boolean) {
+  const state = useRef<'idle' | 'started' | 'empty'>('idle')
+  useEffect(() => {
+    if (!active) {
+      state.current = 'idle'
+      return
+    }
+    if (state.current === 'idle') {
+      state.current = 'started'
+      track('search_started')
+    }
+    if (!empty || state.current === 'empty') return
+    const timer = setTimeout(() => {
+      state.current = 'empty'
+      track('search_empty')
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [active, empty])
+}
+
 /** Full-text search; with `filter`, only among those notes (a list of the notes layout). */
 export function useSearch(q: string, filter?: NoteFilter, limit = 20) {
   const repo = useRepo()
@@ -301,7 +324,11 @@ export function useCreateNote() {
   const invalidate = useInvalidateNotes()
   return useMutation({
     mutationFn: (input: { content: string; folderId?: string | null }) => repo.createNote(input),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      track('note_created')
+      return invalidate()
+    },
+    onError: () => track('note_create_failed'),
   })
 }
 

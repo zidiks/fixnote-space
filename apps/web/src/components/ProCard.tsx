@@ -1,9 +1,10 @@
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@fixnote/ui'
 import { ArrowUpRight, Check, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useUi } from '../app/store'
 import { startTrial, useAccount } from '../lib/account/account'
+import { track } from '../lib/analytics'
 import { useLlm } from '../lib/assistant/llm'
 import { type ProFeature, showPaywall, usePlan } from '../lib/plan'
 import { GiftPromo } from './GiftInvites'
@@ -186,6 +187,12 @@ export function TrialButton({
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const viewed = useRef(false)
+  useEffect(() => {
+    if (viewed.current) return
+    viewed.current = true
+    track('trial_offer_viewed')
+  }, [])
   return (
     <div className="space-y-1.5">
       <Button
@@ -195,8 +202,14 @@ export function TrialButton({
           setBusy(true)
           setFailed(false)
           startTrial()
-            .then(() => onStarted?.())
-            .catch(() => setFailed(true))
+            .then(() => {
+              track('trial_started')
+              onStarted?.()
+            })
+            .catch(() => {
+              track('trial_failed')
+              setFailed(true)
+            })
             .finally(() => setBusy(false))
         }}
       >

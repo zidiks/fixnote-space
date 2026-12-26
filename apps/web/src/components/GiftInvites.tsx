@@ -13,8 +13,9 @@ import { Check, Copy, Gift, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useUi } from '../app/store'
 import { billingApi, sharedContext, useAccount } from '../lib/account/account'
+import { setGiftContext, track, useAnalyticsEnabled } from '../lib/analytics'
 import { useLlm } from '../lib/assistant/llm'
-import { forgetGift, reopenGift, useGift } from '../lib/gifts'
+import { forgetGift, giftCreative, giftVisit, reopenGift, useGift } from '../lib/gifts'
 import { usePlan } from '../lib/plan'
 import { supabase } from '../lib/supabase'
 import { GiftArt } from './GiftArt'
@@ -119,6 +120,7 @@ export function GiftPromo() {
 export function PendingGifts() {
   const { t } = useTranslation()
   const pending = useGift((s) => s.pending)
+  const enabled = useAnalyticsEnabled()
   if (!pending.length) return null
   return (
     <div className="mb-4 space-y-2">
@@ -130,7 +132,10 @@ export function PendingGifts() {
             className="flex-1 text-left text-sm font-medium hover:underline"
             onClick={() => {
               useUi.getState().openSettings(null)
-              reopenGift(id)
+              if (reopenGift(id) && enabled) {
+                setGiftContext(giftVisit(id) ? 'x_paid' : 'other', giftCreative(id))
+                track('gift_reopened', { flow: 'gift' })
+              }
             }}
           >
             {t('gift.open')} {pending.length > 1 ? i + 1 : ''}
@@ -139,7 +144,10 @@ export function PendingGifts() {
             variant="ghost"
             size="sm"
             aria-label={t('gift.remove')}
-            onClick={() => forgetGift(id)}
+            onClick={() => {
+              track('gift_removed', { flow: 'gift' })
+              forgetGift(id)
+            }}
           >
             <X />
           </Button>

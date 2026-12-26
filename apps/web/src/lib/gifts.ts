@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { isRandomId } from '../../../../supabase/functions/_shared/app-metrics'
+import { takeDesktopHandoff } from './analytics'
 
 const storageKey = 'fixnote.pending-gifts'
 const openKey = 'fixnote.open-gift'
@@ -23,11 +25,17 @@ function parseGift(link: string) {
     if (!v || !tracking.has(k)) return null
     params.set(k, v)
   }
+  // Only the native link can carry a handoff. Keep the gift usable if the
+  // optional tag is malformed, and never turn a handoff into another X visit.
+  const id = match[3].toLowerCase()
+  const token = match[1]?.startsWith('fixnote://gift') ? params.get('fn_visit') : null
+  const handoff = token !== id && params.size === 1 && isRandomId(token) ? token : null
   // Campaign and creative names can vary. Only the channel is aggregated.
   const paid =
+    token === null &&
     params.get('utm_source')?.trim().toLowerCase() === 'x' &&
     params.get('utm_medium')?.trim().toLowerCase() === 'paid_social'
-  return { id: match[3].toLowerCase(), paid, creative: creativeCode(params.get('utm_content')) }
+  return { id, paid, creative: creativeCode(params.get('utm_content')), handoff }
 }
 
 export function giftCode(link: string) {
@@ -122,6 +130,7 @@ function openGift({ id, paid, creative }: NonNullable<ReturnType<typeof parseGif
 export function receiveGift(link: string) {
   const gift = parseGift(link)
   if (!gift) return false
+  if (gift.handoff) takeDesktopHandoff(gift.handoff)
   openGift(gift)
   return true
 }
@@ -162,6 +171,7 @@ export function takeGift() {
   const stored = openGift(gift)
   const params = new URLSearchParams(location.search)
   for (const key of tracking) params.delete(key)
+  params.delete('fn_visit')
   const search = params.size ? '?' + params.toString() : ''
   const hash = stored ? '' : gift.paid ? paidFragment(gift.id) : '#gift=' + gift.id
   if (hash !== location.hash || search !== (location.search ?? ''))
