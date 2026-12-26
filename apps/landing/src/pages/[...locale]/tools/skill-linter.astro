@@ -1,0 +1,129 @@
+---
+import Arrow from '@lucide/astro/icons/arrow-up-right'
+import Check from '@lucide/astro/icons/check'
+import Copy from '@lucide/astro/icons/copy'
+import Download from '@lucide/astro/icons/download'
+import FileCode from '@lucide/astro/icons/file-code'
+import Lock from '@lucide/astro/icons/lock-keyhole'
+import Reset from '@lucide/astro/icons/rotate-ccw'
+import Trash from '@lucide/astro/icons/trash'
+import Undo from '@lucide/astro/icons/undo-2'
+import Upload from '@lucide/astro/icons/upload'
+import Wand from '@lucide/astro/icons/wand-sparkles'
+import { copy } from '../../../data/skill-linter'
+import { APP_URL, type Lang, localePath, PAGE_LANGS } from '../../../i18n'
+import Base from '../../../layouts/Base.astro'
+import { breadcrumbs, faqPage, ORG_ID } from '../../../lib/schema'
+import '../../../styles/skill-linter.css'
+
+export const getStaticPaths = () =>
+  PAGE_LANGS.map((lang) => ({
+    params: { locale: lang === 'en' ? undefined : lang },
+    props: { lang },
+  }))
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const c = copy[lang]
+const path = '/tools/skill-linter/'
+const url = new URL(localePath(lang, path), Astro.site).href
+const guide = localePath(lang, '/blog/agent-skills-claude-cursor-codex/')
+const example = `---\nname: Release Review\ndescription: ${c.exampleText}`
+const sample = example.replace('Release Review', 'release-review')
+const jsonLd = [
+  breadcrumbs([
+    { name: 'Fixnote', url: new URL(localePath(lang, '/'), Astro.site).href },
+    { name: c.headline, url },
+  ]),
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    '@id': `${url}#validator`,
+    url,
+    name: c.headline,
+    description: c.intro,
+    inLanguage: lang,
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'Any',
+    publisher: { '@id': ORG_ID },
+    mainEntityOfPage: { '@id': `${url}#webpage` },
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+  },
+  faqPage(c.qa.map(([q, a]) => ({ q, a }))),
+]
+const { issues, labels, valid, review, line, error, copied, copyError } = c
+---
+<Base lang={lang} title={c.title} description={c.intro} path={path} crumb={c.headline} og={{eyebrow:'Agent Skills'}} aboutApp={false} jsonLd={jsonLd}>
+ <article class="skill-page">
+  <header class="skill-intro">
+   <nav class="crumbs" aria-label="Breadcrumb"><a href={localePath(lang,'/')}>Fixnote</a><span>/</span><span aria-current="page">{c.headline}</span></nav>
+   <h1>{c.headline}</h1>
+   <p>{c.intro}</p>
+  </header>
+  <div id="skill-linter" data-copy={JSON.stringify({issues,labels,valid,review,line,error,copied,copyError})}>
+   <noscript>{c.disabled}</noscript>
+   <div class="workspace">
+    <section class="source" id="dropzone" data-hint={c.drop}>
+     <div class="toolbar">
+      <label for="skill-text"><FileCode size={18}/>SKILL.md</label>
+      <span id="sample">{c.demo}</span>
+      <input id="skill-file" type="file" accept=".md,text/markdown,text/plain" hidden />
+      <button id="open-file"><Upload size={15}/>{c.load}</button>
+      <button id="clear" class="icon" aria-label={c.clear} title={c.clear}><Trash size={16}/></button>
+     </div>
+     <div class="codebox">
+      <div aria-hidden="true" id="numbers"></div>
+      <div class="text-layer">
+       <pre aria-hidden="true" id="highlight"></pre>
+       <textarea id="skill-text" rows="11" wrap="soft" aria-label={c.label} spellcheck="false" autocomplete="off" autocapitalize="off" placeholder={c.issues.empty}>{example}</textarea>
+      </div>
+     </div>
+     <div class="editor-footer">
+       <button id="example" data-example={example}><Reset size={15}/>{c.reset}</button>
+       <button id="undo" hidden><Undo size={15}/>{c.undo}</button>
+       <button id="copy" aria-label={c.copy} title={c.copy}><Copy size={15}/><span>{c.copy}</span></button>
+     </div>
+    </section>
+    <section class="inspection" id="result" aria-labelledby="checks-title">
+     <div class="toolbar"><h2 id="checks-title">{c.check}</h2><span id="counter"></span></div>
+     <div class="check-list">
+      <p class="sr-only" id="status" role="status" aria-live="polite"></p>
+      <p id="file-error" role="alert" hidden></p>
+      <ul id="issues"></ul>
+      <div class="resolve">
+       <button id="fix" class="primary" hidden><Wand size={17}/>{c.fix}</button>
+       <button id="download" class="primary" hidden><Download size={17}/>{c.download}</button>
+      </div>
+     </div>
+    </section>
+   </div>
+   <div class="footnote"><span><Lock size={14}/>{c.local}</span><span><i></i>{c.live}</span></div>
+  </div>
+  <section class="keep" id="save">
+    <img src="/apple-touch-icon.png" alt="" width="42" height="42" loading="lazy" />
+    <div><h2>{c.save}</h2><p>{c.steps}</p></div>
+    <a href={APP_URL} data-analytics="skill_import">{c.open}<Arrow size={16}/></a>
+  </section>
+  <div class="reading">
+   <section>
+    <h2>{c.how}</h2>
+    <p>{c.explainer}</p>
+    <div class="compare">
+     <div><span>{c.before}</span><code>name: Release Review</code></div>
+     <div><span><Check size={15}/>{c.after}</span><code>name: release-review</code></div>
+    </div>
+    <pre class="snippet"><code>{sample}</code></pre>
+    <p>{c.limits} <a class="link" href="https://agentskills.io/specification">Agent Skills specification ↗</a></p>
+   </section>
+   <section>
+    <h2>{c.faqTitle}</h2>
+    {c.qa.map(([question,answer])=><details><summary>{question}</summary><p>{answer}</p></details>)}
+    <a class="link more-guide" href={guide}>{c.guide} →</a>
+   </section>
+  </div>
+ </article>
+</Base>
+<script>
+ import '../../../scripts/skill-linter'
+</script>

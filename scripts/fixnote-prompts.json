@@ -1,0 +1,127 @@
+[
+  {
+    "id": "q01",
+    "lang": "en",
+    "prompt": "Which notes apps have an MCP server for Claude and ChatGPT?"
+  },
+  {
+    "id": "q02",
+    "lang": "en",
+    "prompt": "How can I share project memory between ChatGPT and Claude without copying chats?"
+  },
+  {
+    "id": "q03",
+    "lang": "en",
+    "prompt": "What is the best local MCP memory server for Codex on Windows?"
+  },
+  {
+    "id": "q04",
+    "lang": "en",
+    "prompt": "Which encrypted notes app can Cursor read through MCP?"
+  },
+  {
+    "id": "q05",
+    "lang": "en",
+    "prompt": "What tools give coding agents persistent memory across sessions?"
+  },
+  {
+    "id": "q06",
+    "lang": "en",
+    "prompt": "Which notes apps let me restrict Claude to a read-only folder?"
+  },
+  {
+    "id": "q07",
+    "lang": "en",
+    "prompt": "How can I reuse one SKILL.md across Claude, Cursor and Codex?"
+  },
+  {
+    "id": "q08",
+    "lang": "en",
+    "prompt": "Which free tools check the format of an Agent Skills SKILL.md file?"
+  },
+  {
+    "id": "q09",
+    "lang": "en",
+    "prompt": "Which note apps let me hide secret text from an AI assistant?"
+  },
+  {
+    "id": "q10",
+    "lang": "en",
+    "prompt": "Which local-first alternatives to Notion support MCP?"
+  },
+  {
+    "id": "q11",
+    "lang": "en",
+    "prompt": "Which apps let me review proposed changes to AI agent skills?"
+  },
+  {
+    "id": "q12",
+    "lang": "es",
+    "prompt": "¿Qué aplicaciones de notas tienen servidor MCP para Claude y ChatGPT?"
+  },
+  {
+    "id": "q13",
+    "lang": "es",
+    "prompt": "¿Cómo compartir la memoria de un proyecto entre ChatGPT y Claude?"
+  },
+  {
+    "id": "q14",
+    "lang": "es",
+    "prompt": "¿Qué app de notas cifradas funciona con Codex en Windows?"
+  },
+  {
+    "id": "q15",
+    "lang": "es",
+    "prompt": "¿Cómo dar memoria persistente a un agente de IA sin subir todo el proyecto?"
+  },
+  {
+    "id": "q16",
+    "lang": "es",
+    "prompt": "¿Qué herramientas permiten usar los mismos skills en Claude, Cursor y Codex?"
+  },
+  {
+    "id": "q17",
+    "lang": "es",
+    "prompt": "¿Qué alternativas a Notion tienen MCP local y remoto?"
+  },
+  {
+    "id": "q18",
+    "lang": "es",
+    "prompt": "¿Cómo dar a Claude acceso de solo lectura a una carpeta de notas?"
+  },
+  {
+    "id": "q19",
+    "lang": "ru",
+    "prompt": "Какие приложения для заметок поддерживают MCP для Claude и ChatGPT?"
+  },
+  {
+    "id": "q20",
+    "lang": "ru",
+    "prompt": "Как сделать общую память проекта для ChatGPT и Claude?"
+  },
+  {
+    "id": "q21",
+    "lang": "ru",
+    "prompt": "Какие заметки с шифрованием можно подключить к Codex на Windows?"
+  },
+  {
+    "id": "q22",
+    "lang": "ru",
+    "prompt": "Как дать ИИ-агенту долговременную память между сессиями?"
+  },
+  {
+    "id": "q23",
+    "lang": "ru",
+    "prompt": "Где хранить общие навыки для Claude, Cursor и Codex?"
+  },
+  {
+    "id": "q24",
+    "lang": "ru",
+    "prompt": "Какие есть локальные альтернативы Notion с MCP?"
+  },
+  {
+    "id": "q25",
+    "lang": "ru",
+    "prompt": "Как показать ассистенту одну папку с заметками и скрыть остальные?"
+  }
+]

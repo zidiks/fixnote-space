@@ -32,7 +32,7 @@ const websiteId = (lang: SchemaLang) => `${new URL(pathOf(lang, '/'), SITE).href
 export const SAME_AS: readonly string[] = [
   'https://claude.ai/directory/fixnote',
   'https://registry.modelcontextprotocol.io/v0/servers?search=space.fixnote',
-  'https://glama.ai/mcp/connectors/fixnote',
+  'https://glama.ai/mcp/connectors/space.fixnote/fixnote',
   'https://www.saashub.com/fixnote',
   'https://launchnest.io/p/fixnote',
   'https://alternativeto.net/software/fixnote/about/',

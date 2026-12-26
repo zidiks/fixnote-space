@@ -3,6 +3,7 @@ import { sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { readMentions } from './fixnote-mentions.mjs'
 
 const day = 86400000
 const shift = (date, days) => new Date(Date.parse(date) + days * day).toISOString().slice(0, 10)
@@ -170,7 +171,14 @@ const dates = (n, offset = 0) => ({
   startDate: shift(endDate, 1 - n - offset),
   endDate: shift(endDate, -offset),
 })
-const output = { today, host, property, warnings }
+// Answer observations don't have the GSC reporting delay.
+const output = {
+  today,
+  host,
+  property,
+  warnings,
+  aiMentions: readMentions(new Date().toISOString().slice(0, 10)),
+}
 const focus =
   /mcp|memor|памят|agent|агент|skill|скилл|claude|cursor|chatgpt|codex|privat|приват|зашифр|cifrad|privad/i
 for (const [name, range] of Object.entries({

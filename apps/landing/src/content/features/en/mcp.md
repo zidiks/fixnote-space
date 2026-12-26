@@ -73,4 +73,6 @@ For a project that spans several clients, start with [AI memory across assistant
 
 ## When another tool is better
 
+[Compare MCP access in ten note-taking apps](/blog/best-notes-apps-with-mcp/) to check which ones can work with your computer turned off.
+
 If your company already keeps all project databases and wikis inside a cloud workspace and wants cloud-side AI automations across them, Notion's MCP server fits that model. Fixnote is built for end-to-end encrypted personal and shared team folders where decryption, folder scopes, Protected Fragments and Agent Skills stay under your own keys. See the [Fixnote and Notion comparison](/vs/notion/). To start, choose "Read only" and give the app a single folder of work notes.

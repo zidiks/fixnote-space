@@ -88,6 +88,7 @@ const CLUSTERS: readonly (readonly string[])[] = [
   ['security-2026', 'e2ee', 'recovery-phrase'],
   [
     'mcp',
+    'best-notes-apps-with-mcp',
     'assistant-agent',
     'ai-models',
     'tidy',

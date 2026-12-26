@@ -30,6 +30,8 @@ faq:
 
 ## One playbook across every AI client
 
+[Validate your SKILL.md](/tools/skill-linter/) to catch formatting errors before importing a skill.
+
 Most teams use more than one assistant: Claude Code or Cursor in the editor, Claude Desktop for planning, and ChatGPT or claude.ai for quick research. Instead of copying system prompts into four different settings screens, store each workflow once in Fixnote as a `SKILL.md` file.
 
 Fixnote implements the MCP Skills extension (**SEP-2640**: `skills/list`, `skills/get`, `resources/read`) alongside standard MCP tools (`list_skills`, `get_skill`, `propose_skill_edit`). Whether a client speaks native SEP-2640 or plain tool calls, it can discover your available skills and load the exact instructions on demand.

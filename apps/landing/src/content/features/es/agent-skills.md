@@ -30,6 +30,8 @@ faq:
 
 ## Un solo manual para todos tus clientes de IA
 
+[Valida tu SKILL.md](/es/tools/skill-linter/) para detectar errores de formato antes de importar el archivo.
+
 La mayoría de los equipos combinan varios asistentes: Claude Code o Cursor en el editor, Claude Desktop para planificar y ChatGPT o claude.ai para investigar. En lugar de copiar instrucciones en cuatro paneles distintos, guarda cada procedimiento una sola vez en Fixnote como `SKILL.md`.
 
 Fixnote implementa la extensión MCP de Skills (**SEP-2640**: `skills/list`, `skills/get`, `resources/read`) junto con las herramientas estándar (`list_skills`, `get_skill`, `propose_skill_edit`). Así cualquier cliente MCP puede descubrir tus skills y cargar las instrucciones exactas bajo demanda.

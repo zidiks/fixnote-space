@@ -32,7 +32,7 @@ description: Review a release draft against supplied evidence.
 5. Keep the original draft unchanged.
 ```
 
-Keep the procedure in the skill. Put this week’s results in the task or a [project note](/ai-memory/persistent-memory-for-ai-agents/). You can reuse the procedure when those results change.
+[Check your SKILL.md in the browser](/tools/skill-linter/) before importing. Keep the procedure in the skill and put this week’s results in the task or a [project note](/ai-memory/persistent-memory-for-ai-agents/).
 
 ## 2. Connect the three clients
 

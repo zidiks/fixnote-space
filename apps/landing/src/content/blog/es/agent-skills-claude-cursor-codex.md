@@ -32,7 +32,7 @@ description: Revisar un anuncio con los resultados de las pruebas.
 5. Conserva el borrador original.
 ```
 
-Guarda el procedimiento en el skill. Los resultados de esta semana pueden ir en la tarea o en una [nota del proyecto](/es/ai-memory/persistent-memory-for-ai-agents/). Así podrás repetir la revisión cuando cambien los resultados.
+[Comprueba tu SKILL.md en el navegador](/es/tools/skill-linter/) antes de importarlo. Guarda el procedimiento en el skill. Los resultados de esta semana pueden ir en la tarea o en una [nota del proyecto](/es/ai-memory/persistent-memory-for-ai-agents/).
 
 ## 2. Conecta los tres clientes
 
