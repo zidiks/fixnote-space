@@ -1944,7 +1944,7 @@ const es: LocaleResource = {
     title: 'Estadísticas de uso',
     ask: '¿Nos ayudas a mejorar Fixnote?',
     compact:
-      'PostHog EU puede vincular visitas, acciones y errores entre dispositivos hasta 90 días. Sin el texto de tus notas.',
+      'Comparte estadísticas de uso para que podamos corregir errores y hacer Fixnote más fácil de usar. Tus notas siguen siendo privadas.',
     body: 'PostHog EU nos ayuda a detectar dificultades. Con tu permiso, unos códigos aleatorios vinculan las visitas al sitio, las acciones y los errores en dispositivos de la misma cuenta durante un máximo de 90 días. Tú decides por separado en el sitio y en cada dispositivo. Al desactivar esta opción, este dispositivo deja de enviar eventos. No enviamos tu correo, el texto que escribes ni tus notas. No grabamos la pantalla.',
     storageError:
       'Estadísticas desactivadas por ahora. No se pudo guardar tu elección. Revisa Ajustes → Datos la próxima vez.',

@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from 'vite'
 // environment sets them. Variables set by the host still win.
 const root = new URL('../../', import.meta.url)
 if (!existsSync(new URL('.env', root))) {
-  for (const line of readFileSync(new URL('.env.example', root), 'utf8').split('\n')) {
+  for (const line of readFileSync(new URL('.env.example', root), 'utf8').split(/\r?\n/)) {
     const m = line.match(/^(VITE_\w+)=(.*)$/)
     if (m?.[1] && m[2] && process.env[m[1]] === undefined) process.env[m[1]] = m[2].trim()
   }
