@@ -70,4 +70,18 @@ const vs = defineCollection({
   }),
 })
 
-export const collections = { blog, features, vs }
+const guides = defineCollection({
+  loader: glob({ pattern: '*/*.md', base: './src/content/guides' }),
+  schema: z.object({
+    title: z.string(),
+    metaTitle: z.string(),
+    description: z.string(),
+    label: z.string(),
+    intro: z.string(),
+    example: z.string(),
+    prompt: z.string(),
+    faq: z.array(qa).min(2),
+  }),
+})
+
+export const collections = { blog, features, vs, guides }

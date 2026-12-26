@@ -1,3 +1,5 @@
+import { GUIDE_PATHS } from '../data/guides'
+
 /**
  * What exists in Russian.
  *
@@ -53,6 +55,7 @@ export const RU_PAGES: ReadonlySet<string> = new Set([
   '/windows/',
   '/blog/',
   '/authors/vladimir/',
+  ...Object.values(GUIDE_PATHS),
   ...RU_FEATURE_SLUGS.map((slug) => `/features/${slug}/`),
   ...RU_RIVALS.map((rival) => `/vs/${rival}/`),
 ])

@@ -100,6 +100,14 @@ const jsonLd = [
         {es ? 'Otros clientes MCP y guías' : 'Other MCP clients & guides'}
       </p>
       <ul class="mt-4 space-y-2.5">
+        <li>
+          <a class="link typo-body" href={localePath(lang, '/mcp/codex/')}>Codex</a>
+        </li>
+        <li>
+          <a class="link typo-body" href={localePath(lang, '/mcp/memory-server/')}>
+            {es ? 'Servidor MCP de memoria' : 'MCP memory server'}
+          </a>
+        </li>
         {
           MCP_CLIENTS.filter((other) => other !== slug).map((other) => (
             <li>

@@ -45,7 +45,7 @@ const pool = own.length ? own : lang === 'en' ? [] : await getPosts('en')
 const more = relatedPosts(post, pool, 4)
 const others = PAGE_LANGS.filter((l) => l !== lang && alternates[l])
 const site = Astro.site ?? new URL('https://fixnote.space')
-const url = new URL(linkPath(lang, `/blog/${slug}/`), site).href
+const url = new URL(postPath(post), site).href
 const by = authorOf(post.data.author)
 const cover = coverOf(post)
 const image = cover

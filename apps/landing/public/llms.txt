@@ -41,6 +41,17 @@ over MCP, either locally on your computer or remotely through mcp.fixnote.space.
 - [Import and export](https://fixnote.space/features/import-export/): Bear, Notion, Obsidian, a
   Markdown folder, Apple Notes on macOS; export back to Markdown at any time.
 
+## AI memory and Agent Skills
+
+- [AI memory in editable notes](https://fixnote.space/ai-memory/)
+- [Shared memory for ChatGPT and Claude](https://fixnote.space/ai-memory/shared-memory-chatgpt-claude/)
+- [Persistent memory for agents](https://fixnote.space/ai-memory/persistent-memory-for-ai-agents/)
+- [Connect Codex to local notes](https://fixnote.space/mcp/codex/)
+- [Local and remote MCP memory servers](https://fixnote.space/mcp/memory-server/)
+- [Test a handoff between ChatGPT and Claude](https://fixnote.space/blog/share-memory-chatgpt-claude/)
+- [Test agent memory in a fresh session](https://fixnote.space/blog/give-ai-agents-persistent-memory/)
+- [Use one SKILL.md in Claude, Cursor and Codex](https://fixnote.space/blog/agent-skills-claude-cursor-codex/)
+
 ## Comparisons
 
 - [Fixnote vs Notion](https://fixnote.space/vs/notion/)

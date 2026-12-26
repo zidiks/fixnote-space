@@ -86,7 +86,15 @@ export async function topicHref(lang: Lang, key: string, fallback: string): Prom
  */
 const CLUSTERS: readonly (readonly string[])[] = [
   ['security-2026', 'e2ee', 'recovery-phrase'],
-  ['mcp', 'assistant-agent', 'ai-models', 'tidy'],
+  [
+    'mcp',
+    'assistant-agent',
+    'ai-models',
+    'tidy',
+    'share-memory-chatgpt-claude',
+    'give-ai-agents-persistent-memory',
+    'agent-skills-claude-cursor-codex',
+  ],
   ['ocr', 'search', 'findable-notes', 'hotkeys'],
   ['offline', 'voice-on-device'],
   ['shared-notes', 'share-links'],

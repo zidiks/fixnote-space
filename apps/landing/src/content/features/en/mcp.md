@@ -69,6 +69,8 @@ If a note contains passwords, API keys or private snippets, mark them as **Prote
 
 In Cursor you can ask "find in my notes what we decided about the API and follow it". In Claude Desktop you can build a task list from the week's work notes or, with write access, add a summary of a discussion to today's [daily note](/features/daily-notes/). These are the same note tools Fixnote's own [assistant](/features/ask-your-notes/) uses, so within the access you give it, an app can do what the assistant can.
 
+For a project that spans several clients, start with [AI memory across assistants](/ai-memory/) or [connect Codex to one folder](/mcp/codex/).
+
 ## When another tool is better
 
 If your company already keeps all project databases and wikis inside a cloud workspace and wants cloud-side AI automations across them, Notion's MCP server fits that model. Fixnote is built for end-to-end encrypted personal and shared team folders where decryption, folder scopes, Protected Fragments and Agent Skills stay under your own keys. See the [Fixnote and Notion comparison](/vs/notion/). To start, choose "Read only" and give the app a single folder of work notes.

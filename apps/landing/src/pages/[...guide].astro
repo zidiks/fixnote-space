@@ -1,0 +1,70 @@
+---
+import { type CollectionEntry, getCollection, render } from 'astro:content'
+import type { GetStaticPaths } from 'astro'
+import Article from '../components/Article.astro'
+import QA from '../components/QA.astro'
+import TryCard from '../components/TryCard.astro'
+import { GUIDE_PATHS } from '../data/guides'
+import { type Lang, localePath, PAGE_LANGS, t } from '../i18n'
+import Base from '../layouts/Base.astro'
+import { breadcrumbs, faqPage } from '../lib/schema'
+
+interface Props {
+  lang: Lang
+  path: string
+  entry: CollectionEntry<'guides'>
+}
+
+export const getStaticPaths = (async () => {
+  const entries = await getCollection('guides')
+  const paths = PAGE_LANGS.flatMap((lang) =>
+    Object.entries(GUIDE_PATHS).map(([slug, path]) => {
+      const entry = entries.find((item) => item.id === `${lang}/${slug}`)
+      if (!entry) throw new Error(`Missing guide ${lang}/${slug}`)
+      return {
+        params: { guide: localePath(lang, path).slice(1, -1) },
+        props: { lang, path, entry },
+      }
+    }),
+  )
+  if (paths.length !== entries.length) throw new Error('Unmapped entry in content/guides')
+  return paths
+}) satisfies GetStaticPaths
+
+const { lang, path, entry } = Astro.props
+const { Content } = await render(entry)
+const { title, metaTitle, description, intro, example, prompt, faq, label } = entry.data
+const site = Astro.site ?? new URL('https://fixnote.space')
+const crumbs = [{ href: localePath(lang, '/'), label: 'Fixnote' }]
+if (path !== GUIDE_PATHS['ai-memory']) {
+  const mcp = path.startsWith('/mcp/')
+  crumbs.push({
+    href: localePath(lang, mcp ? '/features/mcp/' : '/ai-memory/'),
+    label: mcp ? 'MCP' : { en: 'AI memory', es: 'Memoria de IA', ru: 'Память ИИ' }[lang],
+  })
+}
+crumbs.push({ href: localePath(lang, path), label })
+const jsonLd = [
+  breadcrumbs(crumbs.map(({ href, label }) => ({ name: label, url: new URL(href, site).href }))),
+  faqPage(faq),
+]
+const eyebrow = { en: 'Using Fixnote', es: 'Cómo usar Fixnote', ru: 'Как пользоваться Fixnote' }[
+  lang
+]
+---
+<Base lang={lang} title={metaTitle} description={description} path={path} crumb={label} jsonLd={jsonLd} og={{ eyebrow: label }}>
+  <Article lang={lang} eyebrow={eyebrow} title={title} intro={intro} crumbs={crumbs}>
+    <figure class="mt-12 rounded-[18px] bg-panel p-7 small:p-9">
+      <figcaption class="typo-caption font-semibold text-muted">{example}</figcaption>
+      <blockquote class="typo-body mt-3 whitespace-pre-line text-ink">{prompt}</blockquote>
+    </figure>
+    <div class="prose-note prose-page mt-12 text-ink">
+      <Content />
+    </div>
+    <section class="mt-14">
+      <h2 class="typo-subhead text-ink">{t(lang).featurePage.faq}</h2>
+      <QA items={faq} />
+    </section>
+    <TryCard lang={lang} />
+  </Article>
+</Base>

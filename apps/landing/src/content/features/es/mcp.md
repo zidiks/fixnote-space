@@ -67,6 +67,8 @@ Si una nota contiene contraseñas, claves API o datos privados, márcalos como *
 
 En Cursor puedes pedir «busca en mis notas qué decidimos sobre la API y tenlo en cuenta». En Claude Desktop puedes armar una lista de tareas con las notas de trabajo de la semana o, con permiso de escritura, añadir el resumen de una conversación a la [nota del día](/es/features/daily-notes/). Son las mismas herramientas de notas que usa el [asistente](/es/features/ask-your-notes/) de Fixnote, así que, dentro del acceso que le des, una app puede hacer lo mismo que él.
 
+Si trabajas con varios asistentes, puedes [compartir la memoria del proyecto](/es/ai-memory/) o [conectar Codex a una carpeta](/es/mcp/codex/).
+
 ## Cuándo conviene otra herramienta
 
 Si tu empresa ya guarda todas sus bases de datos y wikis en un espacio en la nube y busca automatizaciones de IA del lado del servidor, el servidor MCP de Notion encaja con ese modelo. Fixnote está pensado para notas personales y carpetas compartidas de equipo con cifrado de extremo a extremo, donde el descifrado, el alcance por carpetas, los Fragmentos protegidos y los Agent Skills quedan bajo tus propias claves. Mira la [comparación entre Fixnote y Notion](/es/vs/notion/). Para empezar, elige «Solo lectura» y dale a la app una sola carpeta de notas de trabajo.
