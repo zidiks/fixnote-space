@@ -32,6 +32,18 @@
   "errorFailed": {
     "message": "No se pudo guardar en Fixnote. Revisa la conexión e inténtalo de nuevo."
   },
+  "errorReadAccess": {
+    "message": "No se pudo leer la pestaña. Revisa los permisos del sitio y recarga la página o elige Enlace."
+  },
+  "errorXArticle": {
+    "message": "Se encontró el artículo, pero no se pudo leer su contenido. Prueba el modo de lectura de X o elige Enlace."
+  },
+  "errorNoContent": {
+    "message": "No se encontró texto ni contenido multimedia. Selecciona el texto y abre la extensión de nuevo o elige Enlace."
+  },
+  "errorXContent": {
+    "message": "No se pudo leer la publicación de X. Ábrela completa y vuelve a intentarlo. Elige Enlace para guardar solo la dirección."
+  },
   "errorPage": {
     "message": "Esta página no se puede guardar (páginas del navegador y archivos)."
   },

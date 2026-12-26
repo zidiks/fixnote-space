@@ -1,5 +1,5 @@
 import type { Article } from './article'
-import { readPage } from './extract'
+import { clipPage, readPage } from './extract'
 
 /**
  * Saving a post when the person presses a social network's own Save / Bookmark (only on the sites
@@ -111,7 +111,15 @@ const label = (el: Element) =>
 
 /** The Save button the click was on, if it is one (by selector, or by its label). */
 export function saveButton(rule: SiteRule, target: Element): Element | null {
-  const bySelector = safeClosest(target, rule.button)
+  let bySelector = safeClosest(target, rule.button)
+  if (!bySelector && rule.id === 'x') {
+    const control = target.closest('button[aria-label],[role="button"][aria-label]')
+    if (
+      control?.closest('article') &&
+      /^(bookmark|добавить в закладки|guardar en elementos guardados)$/i.test(label(control))
+    )
+      bySelector = control
+  }
   if (
     bySelector &&
     (bySelector.getAttribute('aria-pressed') === 'true' ||
@@ -173,7 +181,20 @@ export function postOf(rule: SiteRule, button: Element, page: Document): SavedPo
   const item =
     safeClosest(button, rule.item) ?? (rule.id === 'x' ? button.closest('article') : null)
   const scope: Element | Document = item ?? page
-  const anchor = item ? safeQuery(item, rule.link) : null
+  const anchor =
+    item && rule.id === 'x'
+      ? Array.from(item.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')).find(
+          (el) =>
+            el.closest('article') === item &&
+            !el.closest(
+              '[data-slot="embedded-tweet-frame"],[data-testid="simpleTweet"],[data-testid="tweetText"],div[dir="auto"][lang],.x-article-body,[data-testid="twitterArticleRichTextView"]',
+            ) &&
+            rule.hosts.includes(el.hostname) &&
+            /^\/\w+\/status\/\d+\/?$/.test(el.pathname),
+        )
+      : item
+        ? safeQuery(item, rule.link)
+        : null
   const href = anchor?.getAttribute('href')
   let url = page.location.href
   if (href) {
@@ -192,5 +213,15 @@ export function postOf(rule: SiteRule, button: Element, page: Document): SavedPo
   )
     .replace(/\s+/g, ' ')
     .trim()
-  return { url, title: text.slice(0, 120) || page.title, text: text.slice(0, 5000) }
+  const post = { url, title: text.slice(0, 120) || page.title, text: text.slice(0, 5000) }
+  if (rule.id === 'youtube') {
+    const { article } = clipPage({
+      ...post,
+      site: 'YouTube',
+      description: post.text,
+      selection: '',
+    })
+    if (article) return { ...post, article }
+  }
+  return post
 }

@@ -70,7 +70,7 @@ import {
 import { toast } from 'sonner'
 import * as Y from 'yjs'
 import { useUi } from '../../app/store'
-import { useAccount } from '../../lib/account/account'
+import { attachmentSource, useAccount } from '../../lib/account/account'
 import { track } from '../../lib/analytics'
 import { providerLabel, refreshAfterProtection, stop } from '../../lib/assistant/assistant'
 import { useLlm } from '../../lib/assistant/llm'
@@ -184,6 +184,7 @@ import { RemoteFade } from './remote-fade'
 import { SlashMenu } from './SlashMenu'
 import { noteSchema } from './schema'
 import { useNoteComments } from './use-comments'
+import { stopVideo } from './video-block'
 
 export type SaveState = 'idle' | 'saving' | 'saved'
 
@@ -751,6 +752,18 @@ export function NoteEditor({
   const [selectionLink, setSelectionLink] = useState<SelectionLinkTarget | null>(null)
   const platform = usePlatform()
   const loadPreview = useLoadPreview()
+  useEffect(() => {
+    const offline = useLlm.subscribe((state, prev) => {
+      if (state.localOnly !== prev.localOnly) stopVideo()
+    })
+    const account = useAccount.subscribe((state, prev) => {
+      if (state.phase !== prev.phase) stopVideo()
+    })
+    return () => {
+      offline()
+      account()
+    }
+  }, [])
   const { attachments, audit, driver, repo } = useDb()
   const [manualPrivacy, setManualPrivacy] = useState<ScanRange | null>(null)
   const protectRef = useRef<
@@ -901,6 +914,8 @@ export function NoteEditor({
         shouldAutoLink: (url) => !plainUrls.current.has(url),
         resolveImage: (id) => acquireAttachmentUrl(images.current, id),
         releaseImage: (id) => releaseAttachmentUrl(id),
+        loadVideo: (id) => images.current.load(id, attachmentSource()),
+        allowOnlineVideo: () => !useLlm.getState().localOnly,
         allowExternalImages: () => !useLlm.getState().localOnly,
         openAttachment: (file) => setViewerTarget(file),
         downloadAttachment: (file) => void saveAttachment(images.current, file.id, file.name),

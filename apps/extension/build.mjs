@@ -190,6 +190,7 @@ if (pack) {
     'brand/fixnote-wordmark.svg',
     'apps/web/src/components/SidebarIcons.tsx',
     'apps/extension/build.mjs',
+    'packages/core/src/links/video.ts',
     'apps/extension/package.json',
     'apps/extension/tsconfig.json',
     'apps/landing/public/extension/sites.json',

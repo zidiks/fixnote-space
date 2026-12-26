@@ -37,6 +37,8 @@ async function fixture() {
   async function file(mime: string, size = 8) {
     const bytes = new Uint8Array(size).fill(0xff)
     bytes[0] = 0
+    if (mime === 'video/mp4' && size >= 16)
+      bytes.set([0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109])
     const ids = []
     const chunk = 1024 * 1024
     for (let offset = 0; offset < size; offset += chunk) {
@@ -184,7 +186,9 @@ describe('Web Clipper articles', () => {
     expect(await importInbox(opts)).toEqual({ imported: 1, failed: 0 })
     const [note = ''] = await contents()
     expect(note).toContain('[cdn.test](https://cdn.test/1)\n\n[cdn.test](https://cdn.test/2)')
-    expect(note).toMatch(/!\[\]\(attachment:[\w-]+\)\n\n\[x\.com\]\(https:\/\/x\.com\/clip\)/)
+    expect(note).toMatch(
+      /!\[\]\(attachment:[\w-]+\) \[Video\]\(https:\/\/x\.com\/clip "fixnote-video"\)/,
+    )
     expect(attachmentIds(note)).toHaveLength(1)
     expect(note).not.toContain('stolen')
     expect(blobs.size).toBe(1)

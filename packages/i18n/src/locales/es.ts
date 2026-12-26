@@ -73,6 +73,12 @@ const es: LocaleResource = {
     emptyFolder: 'Esta carpeta está vacía.',
   },
   note: {
+    videoPlay: 'Reproducir vídeo',
+    videoOnline: 'Ver en línea · {{provider}}',
+    videoOpen: 'Abrir en el sitio · {{provider}}',
+    videoFailed: 'Vídeo no disponible',
+    videoOffline: 'Los vídeos en línea están desactivados en modo local',
+    videoClose: 'Cerrar reproductor',
     expand: 'Desplegar',
     collapse: 'Plegar',
     imageTooLarge: 'La imagen es demasiado grande (más de 20 MB).',

@@ -1,8 +1,10 @@
 import { attachmentUrl } from '@fixnote/core'
 import { type JSONContent, mergeAttributes, Node } from '@tiptap/core'
 import { attachmentBadge, attachmentKind } from '../../lib/attachment-kind'
+import { posterMarkdown, type VideoOptions, videoView } from './video-block'
 
 export interface AttachmentFileOptions {
+  video?: VideoOptions
   onOpen?: (file: { id: string; name: string; size: string }) => void
   onDownload?: (file: { id: string; name: string }) => void
 }
@@ -37,6 +39,11 @@ export const AttachmentFile = Node.create<AttachmentFileOptions>({
 
   addAttributes() {
     return {
+      poster: {
+        default: '',
+        parseHTML: (el) => el.getAttribute('data-attachment-poster') ?? '',
+        rendered: false,
+      },
       id: {
         default: '',
         parseHTML: (el) => el.getAttribute('data-attachment-id') ?? '',
@@ -62,6 +69,7 @@ export const AttachmentFile = Node.create<AttachmentFileOptions>({
       mergeAttributes(HTMLAttributes, {
         'data-attachment-file': '',
         'data-attachment-id': String(node.attrs.id ?? ''),
+        'data-attachment-poster': String(node.attrs.poster ?? ''),
         'data-attachment-name': String(node.attrs.name ?? 'file'),
         'data-attachment-size': String(node.attrs.size ?? ''),
       }),
@@ -74,7 +82,10 @@ export const AttachmentFile = Node.create<AttachmentFileOptions>({
     const name = String(node.attrs?.name ?? 'file').replace(/[[\]\\]/g, '\\$&') || 'file'
     const size = String(node.attrs?.size ?? '').replace(/"/g, '\\"')
     if (!id) return ''
-    return size ? `[${name}](${attachmentUrl(id)} "${size}")` : `[${name}](${attachmentUrl(id)})`
+    const link = size
+      ? `[${name}](${attachmentUrl(id)} "${size}")`
+      : `[${name}](${attachmentUrl(id)})`
+    return posterMarkdown(node.attrs?.poster) + link
   },
 
   addNodeView() {
@@ -84,6 +95,14 @@ export const AttachmentFile = Node.create<AttachmentFileOptions>({
       const name = String(node.attrs.name ?? 'file')
       const size = String(node.attrs.size ?? '')
       const kind = attachmentKind(name)
+      if (
+        this.options.video?.loadVideo &&
+        kind === 'video' &&
+        /\.(mp4|webm)$/i.test(name) &&
+        /^[\w-]{1,64}$/.test(id)
+      ) {
+        return videoView(this.options.video, { id, name, poster: node.attrs.poster })
+      }
       const badgeText = attachmentBadge(name)
 
       const dom = document.createElement('div')

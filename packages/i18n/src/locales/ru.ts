@@ -73,6 +73,12 @@ const ru: LocaleResource = {
     emptyFolder: 'В папке пока пусто.',
   },
   note: {
+    videoPlay: 'Воспроизвести',
+    videoOnline: 'Смотреть онлайн · {{provider}}',
+    videoOpen: 'Открыть на сайте · {{provider}}',
+    videoFailed: 'Видео недоступно',
+    videoOffline: 'Онлайн-видео отключено в локальном режиме',
+    videoClose: 'Закрыть плеер',
     expand: 'Развернуть',
     collapse: 'Свернуть',
     imageTooLarge: 'Картинка слишком большая (больше 20 МБ).',

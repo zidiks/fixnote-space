@@ -11,6 +11,33 @@ function makeEditor(content = '# Note\n\nHello world') {
 }
 
 describe('attachment markdown parsing and insertion', () => {
+  it('round-trips an offline clip, two providers and an X player without creating bookmark cards', () => {
+    const md = [
+      '![](attachment:cover) [video.mp4](attachment:clip)',
+      '![](attachment:other) [Video](https://video.twimg.com/ext_tw_video/123/vid/avc1/900x600/test.mp4?tag=29 "fixnote-video")',
+      '[Video](https://www.youtube.com/watch?v=abcdefghijk&t=60 "fixnote-video")',
+      '[Video](https://vimeo.com/1234 "fixnote-video")',
+    ].join('\n\n')
+    const editor = makeEditor(md)
+    const nodes = editor.state.doc.content.content
+    expect(nodes.map((n) => n.type.name)).toEqual([
+      'attachmentFile',
+      'clipVideo',
+      'clipVideo',
+      'clipVideo',
+    ])
+    expect(nodes[0]?.attrs).toMatchObject({ poster: 'cover', id: 'clip' })
+    expect(nodes[1]?.attrs.poster).toBe('other')
+    expect(editor.getMarkdown().trim()).toBe(md)
+    editor.destroy()
+  })
+  it('does not turn a normal link or a local address into a player', () => {
+    const editor = makeEditor(
+      '[Video](https://vimeo.com/1234)\n\n[Video](https://127.0.0.1/x "fixnote-video")',
+    )
+    expect(editor.state.doc.content.content.every((n) => n.type.name === 'paragraph')).toBe(true)
+    editor.destroy()
+  })
   it('round-trips standalone file attachments as draggable attachmentFile blocks', () => {
     const md = '# Note\n\n[report.pdf](attachment:abc-123 "1.2 MB")\n\nAfter'
     const e = makeEditor(md)

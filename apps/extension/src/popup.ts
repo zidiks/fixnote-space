@@ -1,6 +1,7 @@
 import { APP_URL } from './config'
-import { capture, clipPage, type Mode, type PageCapture } from './extract'
+import { capture, clipPage, type Mode, missingContent, type PageCapture } from './extract'
 import { type Answer, msg } from './messages'
+import { resolveXVideos } from './x-video'
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
@@ -16,7 +17,19 @@ function notify(message: string, kind = '') {
   status.dataset.kind = kind
 }
 
-function compose(page: PageCapture) {
+function showReadError(page: PageCapture, reason: 'empty-post' | 'empty-page') {
+  const key =
+    page.readIssue === 'access'
+      ? 'errorReadAccess'
+      : page.readIssue === 'article'
+        ? 'errorXArticle'
+        : reason === 'empty-post'
+          ? 'errorXContent'
+          : 'errorNoContent'
+  notify(msg(key), 'error')
+}
+
+function compose(page: PageCapture, tab: chrome.tabs.Tab) {
   notify('')
   const url = new URL(page.url)
   element('source').textContent = url.host
@@ -32,16 +45,21 @@ function compose(page: PageCapture) {
   const picker = document.querySelector('fieldset') as HTMLFieldSetElement
   function render() {
     const link = clipPage(page, mode)
+    const empty = missingContent(link)
+    if (empty) showReadError(page, empty)
+    else notify('')
+    save.textContent = msg(empty ? 'tryAgain' : 'save')
     const body = link.article?.blocks.map((block) =>
       'runs' in block
         ? block.runs.map((r) => r.text).join('')
         : [`[${msg(block.type)}]`, block.alt].filter(Boolean).join(' '),
     )
     const byline = [link.article?.author, link.article?.date].filter(Boolean).join(' · ')
-    const preview =
-      link.selection ||
-      (body ? [byline, ...body] : [link.description, link.text]).filter(Boolean).join('\n\n') ||
-      page.url
+    const preview = empty
+      ? page.url
+      : link.selection ||
+        (body ? [byline, ...body] : [link.description, link.text]).filter(Boolean).join('\n\n') ||
+        page.url
     const excerpt = element('excerpt')
     excerpt.classList.toggle('quote', Boolean(link.selection))
     excerpt.classList.toggle('url', preview === page.url)
@@ -72,7 +90,20 @@ function compose(page: PageCapture) {
     save.textContent = msg('saving')
     notify('')
     try {
+      const empty = missingContent(clipPage(page, mode))
+      if (empty) {
+        const fresh = await capture(tab)
+        if (!fresh || fresh.url !== page.url || missingContent(clipPage(fresh))) {
+          showReadError(fresh ?? page, empty)
+          return
+        }
+        if (title.value === page.title) title.value = fresh.title
+        page = fresh
+        render()
+        save.textContent = msg('saving')
+      }
       const link = clipPage({ ...page, title: title.value }, mode)
+      await resolveXVideos(link, tab.id)
       const result = (await chrome.runtime.sendMessage({ type: 'save', link })) as Answer
       if (result.ok) {
         form.hidden = true
@@ -111,7 +142,7 @@ async function start() {
   }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   const page = await capture(tab)
-  if (page) compose(page)
+  if (page && tab) compose(page, tab)
   else notify(msg('errorPage'), 'error')
 }
 void start().catch(() => notify(msg('errorFailed'), 'error'))

@@ -132,6 +132,10 @@ function SharedContent({ note }: { note: SharedNote }) {
       extensions: noteSchema({
         readOnly: true,
         resolveImage: async (fileId) => files.get(fileId) ?? null,
+        loadVideo: async (id) => {
+          const file = note.files[id]
+          return file ? new Blob([sharedFileBytes(file).slice()], { type: file.mime }) : null
+        },
         app: {
           // Public share links gate scripted widgets while allowing pure static HTML/CSS/SVG visuals.
           requireConsent: () => true,

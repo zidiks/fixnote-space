@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.2.44",
+    "date": "2026-12-26",
+    "summary": {
+      "ru": "Видео из статей и постов можно смотреть прямо в заметках.",
+      "en": "Watch videos from articles and posts right in your notes.",
+      "es": "Reproduce vídeos de artículos y publicaciones en tus notas."
+    },
+    "notes": {
+      "ru": [
+        "Обновите Fixnote Web Clipper до версии 0.3.3 и выберите «Заметка». Расширение сохранит текст, изображения и доступные видео из X. Если в старой заметке остались только обложки, сохраните статью заново.",
+        "Вложения MP4 и WebM можно смотреть без интернета. Для видео по ссылке из X, YouTube или Vimeo плеер подключается к сайту только после нажатия кнопки воспроизведения."
+      ],
+      "en": [
+        "Update Fixnote Web Clipper to 0.3.3 and choose Note to save text, images and available videos from X. If a previous note only has video thumbnails, save the article again.",
+        "Play MP4 and WebM attachments offline. For videos linked from X, YouTube or Vimeo, the player connects to the site only when you press play."
+      ],
+      "es": [
+        "Actualiza Fixnote Web Clipper a la versión 0.3.3 y elige «Nota» para guardar el texto, las imágenes y los vídeos disponibles de X. Si en una nota anterior solo ves las miniaturas de los vídeos, vuelve a guardar el artículo.",
+        "Puedes ver los archivos adjuntos MP4 y WebM sin conexión. Si el vídeo es un enlace de X, YouTube o Vimeo, el reproductor solo se conecta al sitio cuando pulsas el botón de reproducción."
+      ]
+    }
+  },
+  {
     "version": "0.2.41",
     "date": "2026-12-26",
     "summary": {

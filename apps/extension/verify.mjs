@@ -4,6 +4,7 @@ import { cpSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import sodium from 'libsodium-wrappers'
 import { chromium } from 'playwright'
+import { pages } from './verify-pages.mjs'
 
 // A background tab has no temporary activeTab grant. Give only the offline test
 // copy access to the fixture hosts. Never change dist or the store archives.
@@ -12,6 +13,7 @@ cpSync(join(import.meta.dirname, 'dist'), dir, { recursive: true })
 const file = join(dir, 'manifest.json')
 const manifest = JSON.parse(readFileSync(file, 'utf8'))
 manifest.host_permissions.push(
+  ...new Set(pages.map((fixture) => `https://${fixture.path.split('/')[0]}/*`)),
   'https://x.com/*',
   'https://fixture.example/*',
   'https://www.youtube.com/*',
@@ -57,11 +59,49 @@ try {
     'mail.google.com': '<main>Private inbox</main>',
     'github.com': '<section id="readme"><article>README</article></section><footer>Footer</footer>',
   }
+  // X's article reader on /status/ uses semantic markup, without test ids or a <time>.
+  // Use the media order of a long article. Each player also paints a thumbnail and controls.
+  const mediaOrder = 'IIVIVVVVVVIVVVVVVIIVVVIVVVIVIIIIIVIVIIIVVIV'
+  const reader = `<div class="x-article-body">
+    <div style="display:contents"><p>First <em>paragraph</em></p></div>
+    ${[...mediaOrder]
+      .map(
+        (kind, i) => `<figure>${
+          kind === 'I'
+            ? `<a href="/writer/article/123/media/${i}"><img src="https://pbs.twimg.com/media/${i}.jpg"></a>`
+            : `<div><video src="https://video.twimg.com/amplify_video/${i}.mp4" poster="https://pbs.twimg.com/amplify_video_thumb/${i}.jpg"></video>
+        <div><img src="https://pbs.twimg.com/amplify_video_thumb/${i}?format=webp"><span>02:45</span></div></div>`
+        }</figure>
+        <p>Paragraph ${i}</p>`,
+      )
+      .join('')}
+    <div class="x-article-code"><div>javascript<button>Copy</button></div>
+      <div class="x-article-code-body"><pre><code>const value = 42</code></pre></div></div>
+    <h2>Section</h2><ol><li>Example</li></ol><p>Last paragraph</p>
+    <div contenteditable>Draft reply</div>
+  </div>`
   await ctx.route('https://**/*', (route) => {
     const url = new URL(route.request().url())
+    const example = pages.find((fixture) => url.href === `https://${fixture.path}`)
+    if (example)
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: example.html })
     if (url.pathname.endsWith('/request')) return route.fulfill({ json: request })
     if (url.pathname.endsWith('/poll'))
       return route.fulfill({ json: approved ? auth : { status: 'pending' } })
+    if (url.hostname === 'x.com' && url.pathname === '/writer/status/123')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<title>Writer on X</title><meta property="og:title" content="Long article">
+        <main><article><a href="/other/status/999"><time>Now</time></a>
+          <div class="x-article-body"><p>Unrelated reply</p></div></article>
+        <article><a href="/writer"><img src="https://pbs.twimg.com/profile_images/avatar.jpg"></a>
+          <a href="/writer">Writer</a><a href="/writer">@writer</a>
+          <a href="/writer/article/123/media/456"><img src="https://pbs.twimg.com/media/cover.jpg"></a>
+          <h1 class="font-article">Long article</h1><span>23 min read</span>
+          <div id="body">${url.search ? '' : reader}</div>
+          <a href="/writer/status/123">Today</a><a href="/writer/status/123">Views</a>
+        </article></main><aside>Trends</aside>`,
+      })
     if (url.hostname === 'x.com' && url.pathname === '/i/article/777')
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
@@ -133,7 +173,7 @@ try {
         const video = url.endsWith('.mp4')
         return new Response(
           video
-            ? new Uint8Array([0, 0, 0, 16, 102, 116, 121, 112])
+            ? new Uint8Array([0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0])
             : new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
           { headers: { 'Content-Type': video ? 'video/mp4' : 'image/png' } },
         )
@@ -382,6 +422,93 @@ try {
   await collapsed.locator('#link').click()
   assert.ok(await collapsed.locator('#trimmed').isHidden())
   await collapsed.close()
+
+  await page.goto('https://x.com/writer/status/123')
+  const modern = await popup()
+  const preview = await modern.locator('#excerpt').textContent()
+  assert.match(preview, /First paragraph.*Paragraph 42.*Last paragraph/s)
+  assert.doesNotMatch(preview, /Trends|Unrelated|Draft|02:45|javascript|Views|min read/)
+  assert.equal(await modern.locator('#title').inputValue(), 'Long article')
+  await modern.locator('#save').click()
+  await modern.locator('#open').waitFor()
+  const latest = async () => open(await bg.evaluate(() => globalThis.requests.at(-1)))
+  const posted = await latest()
+  assert.equal(posted.v, 2)
+  const blocks = posted.article.blocks
+  assert.equal(blocks[0].url, 'https://pbs.twimg.com/media/cover.jpg')
+  assert.equal(blocks.filter((b) => b.type === 'image' && b.file).length, 19)
+  assert.equal(blocks.filter((b) => b.type === 'video' && b.file).length, 25)
+  assert.equal(
+    blocks
+      .filter((b) => b.url)
+      .map((b) => b.type[0].toUpperCase())
+      .join(''),
+    `I${mediaOrder}`,
+  )
+  assert.deepEqual(
+    blocks.slice(-4).map((b) => b.type),
+    ['code', 'heading', 'list', 'paragraph'],
+  )
+  assert.ok(!posted.article.truncated)
+  await modern.close()
+
+  // Mounted MediaSource players expose a blob, while a public variant is on the
+  // component. Picks the right public clip, not an adjacent player or a signed URL.
+  await page.evaluate(() => {
+    const video = document.querySelector('.x-article-body video')
+    video.src = 'blob:https://x.com/clip'
+    video.poster = 'https://pbs.twimg.com/amplify_video_thumb/321/img/poster.jpg'
+    video.__reactProps$fixture = {
+      video_info: {
+        variants: [
+          { url: 'https://video.twimg.com/amplify_video/654/vid/other.mp4' },
+          { url: 'https://video.twimg.com/amplify_video/321/vid/secret.mp4?token=private' },
+          { url: 'https://video.twimg.com/amplify_video/321/vid/1280x720/right.mp4' },
+        ],
+      },
+    }
+  })
+  const blobPopup = await popup()
+  await blobPopup.locator('#save').click()
+  await blobPopup.locator('#open').waitFor()
+  const matched = (await latest()).article.blocks.find((b) => b.type === 'video')
+  assert.equal(matched.url, 'https://video.twimg.com/amplify_video/321/vid/1280x720/right.mp4')
+  assert.equal(matched.file.mime, 'video/mp4')
+  assert.equal(matched.thumbnail.mime, 'image/png')
+  await blobPopup.close()
+
+  await page.goto('https://x.com/writer/status/123?loading')
+  const loading = await popup()
+  const count = await bg.evaluate(() => globalThis.requests.length)
+  await loading.locator('#title').fill('Edited article')
+  await loading.locator('#save').click()
+  await loading.locator('#status[data-kind=error]').waitFor()
+  assert.equal(await bg.evaluate(() => globalThis.requests.length), count)
+  await loading.locator('#link').click()
+  assert.equal(await loading.locator('#excerpt').textContent(), page.url())
+  await loading.locator('#note').click()
+  await page.locator('#body').evaluate((node, html) => {
+    node.innerHTML = html
+  }, reader)
+  await loading.locator('#save').click()
+  await loading.locator('#open').waitFor()
+  assert.equal((await latest()).title, 'Edited article')
+  assert.deepEqual((await latest()).article.blocks.at(-1).runs, [{ text: 'Last paragraph' }])
+  await loading.close()
+  for (const fixture of pages) {
+    await page.goto(`https://${fixture.path}`)
+    const reader = await popup()
+    const text = await reader.locator('#excerpt').textContent()
+    if (fixture.empty) {
+      assert.equal(text, page.url())
+      assert.ok(await reader.locator('#status[data-kind=error]').isVisible())
+    } else {
+      assert.match(text, fixture.match, fixture.path)
+      assert.doesNotMatch(text, fixture.exclude, fixture.path)
+      assert.equal(text.match(/\[[^\]\n]+\]/g)?.length ?? 0, fixture.media ?? 0, fixture.path)
+    }
+    await reader.close()
+  }
   await bg.evaluate(() => {
     globalThis.offline = true
   })

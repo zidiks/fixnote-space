@@ -11,12 +11,15 @@ import { Callout } from './callout'
 import { NoteDetails, NoteDetailsContent, NoteDetailsSummary } from './details'
 import { LinkMention } from './link-mention'
 import { ImageAwareParagraph } from './paragraph'
+import { ClipVideo, type VideoOptions } from './video-block'
 
 export interface NoteSchemaOptions {
   shouldAutoLink?: (url: string) => boolean
   resolveImage?: (id: string) => Promise<{ url: string; mime: string } | null>
   releaseImage?: (id: string) => void
   allowExternalImages?: () => boolean
+  loadVideo?: VideoOptions['loadVideo']
+  allowOnlineVideo?: () => boolean
   openAttachment?: (file: { id: string; name: string; size?: string }) => void
   downloadAttachment?: (file: { id: string; name: string }) => void
   loadLinkPreview?: (url: string) => Promise<LinkPreview | null>
@@ -36,6 +39,14 @@ export function headlessNoteSchema(
   customCodeBlock?: AnyExtension,
   customAppBlock?: AnyExtension,
 ): AnyExtension[] {
+  const video: VideoOptions = {
+    loadVideo: opts.loadVideo,
+    resolveImage: opts.resolveImage,
+    releaseImage: opts.releaseImage,
+    openLink: opts.openLink,
+    allowOnline: opts.allowOnlineVideo,
+    downloadAttachment: opts.downloadAttachment,
+  }
   return [
     StarterKit.configure({
       ...(opts.live ? { undoRedo: false as const } : {}),
@@ -81,7 +92,9 @@ export function headlessNoteSchema(
       ...(opts.allowExternalImages ? { allowExternal: opts.allowExternalImages } : {}),
       ...(opts.openAttachment ? { onOpen: opts.openAttachment } : {}),
     }),
+    ClipVideo.configure(video),
     AttachmentFile.configure({
+      video,
       ...(opts.openAttachment ? { onOpen: opts.openAttachment } : {}),
       ...(opts.downloadAttachment ? { onDownload: opts.downloadAttachment } : {}),
     }),

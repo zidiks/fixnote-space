@@ -1,3 +1,4 @@
+import { publicVideo } from '../../../packages/core/src/links/video'
 import type { LinkPayload } from './api'
 import type { Article, ClipBlock, ClipRun } from './article'
 
@@ -10,6 +11,8 @@ export interface PageCapture {
   text: string
   selection: string
   article?: Article
+  /** Local popup only. No page diagnostics go to the server. */
+  readIssue?: 'access' | 'article'
 }
 
 export function webUrl(value?: string): value is string {
@@ -22,15 +25,40 @@ export function webUrl(value?: string): value is string {
   }
 }
 
+/** A photo-only post and an explicit quote are valid notes. A bare URL is a bookmark. */
+export function missingContent(link: LinkPayload) {
+  if (
+    link.clip !== 'note' ||
+    link.selection?.trim() ||
+    link.text?.trim() ||
+    link.article?.blocks.length
+  )
+    return null
+  const url = new URL(link.url)
+  if (/(^|\.)(x|twitter)\.com$/.test(url.hostname) && /\/(status|article)\/\d+/.test(url.pathname))
+    return 'empty-post'
+  if (link.description?.trim() && link.description.trim() !== link.title?.trim()) return null
+  return 'empty-page'
+}
+
 /** Some viewers and store pages expose an address but forbid scripting. */
 export async function capture(tab?: chrome.tabs.Tab): Promise<PageCapture | null> {
   if (!tab?.id || !webUrl(tab.url)) return null
   try {
-    const [res] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: readPage,
-    })
-    if (res?.result && webUrl(res.result.url)) return res.result
+    // X can render the page title and cover before mounting the reading surface.
+    let page: PageCapture | undefined
+    for (const delay of [0, 250, 600]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: readPage,
+      })
+      if (!res?.result || !webUrl(res.result.url)) break
+      if (page && res.result.url !== page.url) return null
+      page = res.result
+      if (missingContent(clipPage(page)) !== 'empty-post') break
+    }
+    if (page) return page
   } catch {
     // URL-only fallback below.
   }
@@ -41,6 +69,7 @@ export async function capture(tab?: chrome.tabs.Tab): Promise<PageCapture | null
     site: '',
     text: '',
     selection: '',
+    readIssue: 'access',
   }
 }
 
@@ -49,12 +78,26 @@ export function clipPage(page: PageCapture, clip: Mode = 'note'): LinkPayload {
   const base = { clip, url: page.url, title: page.title.trim().slice(0, 200) }
   if (clip === 'link') return base
   if (page.selection.trim()) return { ...base, selection: page.selection.trim().slice(0, 4000) }
+  const player = publicVideo(page.url)
+  let article = page.article
+  if (player) {
+    const body =
+      article?.blocks ??
+      (page.description ? [{ type: 'paragraph' as const, runs: [{ text: page.description }] }] : [])
+    article = {
+      ...article,
+      blocks: [
+        { type: 'video', url: player.href },
+        ...body.filter((b) => b.type !== 'video').slice(0, 2999),
+      ],
+    }
+  }
   return {
     ...base,
     site: page.site,
     description: page.description.slice(0, 600),
     text: page.text.slice(0, 60000),
-    ...(page.article ? { article: page.article } : {}),
+    ...(article ? { article } : {}),
   }
 }
 
@@ -87,6 +130,7 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
   if (!document.body || document.contentType === 'application/pdf' || /\.pdf$/i.test(path))
     return page
   const matches = (domain: string) => host === domain || host.endsWith(`.${domain}`)
+  const x = matches('x.com') || matches('twitter.com')
   if (
     [
       'mail.google.com',
@@ -105,17 +149,41 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
       'notion.so',
       'figma.com',
     ].some(matches) ||
-    document.querySelector('input[type="password"]:not([hidden])') ||
+    Array.from(
+      document.querySelectorAll<HTMLInputElement>('input[type="password"]:not([hidden])'),
+    ).some((field) => !x || field.checkVisibility?.({ visibilityProperty: true }) !== false) ||
     /\/(login|checkout|inbox|messages|direct|settings|account)(\/|$)/i.test(path)
   )
     return page
 
   const one = (selector: string) => document.querySelector<HTMLElement>(selector)
   const article: Article = { blocks: [] }
-  const x = matches('x.com') || matches('twitter.com')
+  // Only capture rendered reading surfaces. Keep editors and navigation out of
+  // both the candidate search and the final walk, including any fallback.
+  const skip =
+    'script,style,noscript,nav,footer,aside,form,input,textarea,select,svg,button,dialog,template,[contenteditable]:not([contenteditable="false"]),[aria-hidden="true"],[hidden],[inert],[role="navigation"],[role="dialog"],[role="banner"],[role="complementary"],[role="textbox"]:not([contenteditable="false"]),[role="toolbar"],#comments,.comments,.comment-list,.related-posts,.recommendations,.advertisement,[data-testid="tweet-text-show-more-link"],[data-testid="UserAvatar-Container"]'
+  function readable(el: HTMLElement) {
+    if (el.closest(skip)) return false
+    // display:contents has no box of its own. Its children can still be visible.
+    while (getComputedStyle(el).display === 'contents' && el.parentElement) el = el.parentElement
+    return el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
+  }
+  function visible(scope: ParentNode, selector: string) {
+    return Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter(readable)
+  }
+  // Take the outermost matching blocks in document order, once per subtree.
+  function parts(scope: HTMLElement, selector: string) {
+    const result: HTMLElement[] = []
+    for (const el of scope.querySelectorAll<HTMLElement>(selector)) {
+      if (result.at(-1)?.contains(el) || !readable(el)) continue
+      result.push(el)
+    }
+    return result
+  }
   let root: HTMLElement | null = null
   let readingParts: HTMLElement[] | undefined
   let xTitle: HTMLElement | null = null
+  let xBody: HTMLElement | null = null
   let specific = true
   if (matches('youtube.com') || matches('youtu.be')) {
     if (path !== '/watch' && !/^\/(shorts|live)\//.test(path) && host !== 'youtu.be') return page
@@ -124,55 +192,188 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
   } else if (x) {
     const id = path.match(/\/(?:status|article)\/(\d+)/)?.[1]
     if (!id) return page
-    // The first timestamp belongs to the post. A later one may belong to a quoted post.
-    const stamp = 'a[href*="/status/"]:has(time)'
-    const post =
-      bookmark?.item instanceof HTMLElement
-        ? bookmark.item
-        : Array.from(document.querySelectorAll('article')).find((a) =>
-            a.querySelector<HTMLAnchorElement>(stamp)?.pathname.endsWith(`/status/${id}`),
-          )
+    const clicked = bookmark?.item instanceof HTMLElement ? bookmark.item : null
+    const column =
+      clicked ??
+      visible(document, '[data-testid="primaryColumn"]')[0] ??
+      visible(document, 'main,[role="main"]')[0] ??
+      document.body
+    const quote = '[data-slot="embedded-tweet-frame"],[data-testid="simpleTweet"]'
     const viewSelector = '[data-testid="twitterArticleReadView"]'
     const bodySelector =
-      '[data-testid="twitterArticleRichTextView"],[data-testid="longformRichTextComponent"],[data-testid="twitter-article-content"],[itemprop="articleBody"],.public-DraftEditor-content'
-    // A standalone article may not be wrapped in a tweet. Never borrow another post's body.
-    const view = post
-      ? post.querySelector<HTMLElement>(viewSelector)
-      : (one(viewSelector) ?? one(bodySelector))
-    const owner = view?.closest('article')
-    if (!post && !path.includes('/article/') && owner?.querySelector(stamp)) return page
-    root = post ?? owner ?? view
-    if (!root) return page
-    const body = root.querySelector<HTMLElement>(bodySelector)
+      '.x-article-body,[data-testid="twitterArticleRichTextView"],[data-testid="longformRichTextComponent"],[data-testid="twitter-article-content"],[data-testid="articleBody"],[itemprop="articleBody"],.public-DraftEditor-content'
+    const titleSelector = '[data-testid="twitter-article-title"],h1.font-article'
+    const draft =
+      '.longform-unstyled,.public-DraftStyleDefault-block,[data-block="true"],[class*="longform-header-"]'
+    const postSelector = 'article,[data-testid="tweet"]'
+    const tweetText = '[data-testid="tweetText"],div[dir="auto"][lang]'
     const media =
-      '[data-testid="tweetPhoto"],[data-testid="videoPlayer"],video,audio,figure img,a[href*="/photo/"] img,img[src*="pbs.twimg.com/media/"],img[src*="pbs.twimg.com/card_img/"]'
-    if (body || view) {
-      xTitle =
-        root.querySelector('[data-testid="twitter-article-title"]') ?? root.querySelector('h1')
-      // The cover, body sections and embedded media may be siblings. Walk each once in order.
-      const content = `${body ? bodySelector : viewSelector},${media},${viewSelector} img,[data-testid="article-cover-image"] img`
-      readingParts =
-        root.matches(content) || root.matches(bodySelector)
-          ? [root]
-          : Array.from(root.querySelectorAll<HTMLElement>(content)).filter(
-              (el) =>
-                el.closest('article') === root?.closest('article') &&
-                !el.parentElement?.closest(content),
-            )
-    } else {
-      // Read only the text and cards of this post, never its toolbar, counters or neighbours.
-      const content = `[data-testid="tweetText"],[data-testid="card.wrapper"],a[href*="/i/article/"],${media}`
-      readingParts = Array.from(root.querySelectorAll<HTMLElement>(content)).filter(
-        (el) => el.closest('article') === root && !el.parentElement?.closest(content),
+      '[data-testid="tweetPhoto"],[data-testid="tweet-image"],[data-testid="videoPlayer"],video,audio,figure,a[href*="/photo/"] img,img[src*="pbs.twimg.com/media/"],img[src*="pbs.twimg.com/card_img/"],img[src*="_video_thumb/"],[style*="background-image"][style*="pbs.twimg.com/media/"]'
+
+    // Ignore links inside the story and embedded posts. New X no longer always
+    // wraps the permalink in a time element, even on a standalone status page.
+    function postId(post: HTMLElement) {
+      let articleId: string | undefined
+      for (const a of post.querySelectorAll<HTMLAnchorElement>(
+        'a[href*="/status/"],a[href*="/article/"]',
+      )) {
+        if (a.closest(postSelector) !== post || a.closest(`${quote},${bodySelector},${tweetText}`))
+          continue
+        if (!/(^|\.)(x|twitter)\.com$/.test(a.hostname)) continue
+        const statusId = a.pathname.match(/^\/(?:\w+\/)?status\/(\d+)\/?$/)?.[1]
+        if (statusId) return statusId
+        articleId ??= a.pathname.match(/^\/\w+\/article\/(\d+)\/media\/\d+\/?$/)?.[1]
+      }
+      return articleId
+    }
+    const posts = visible(column, postSelector).filter(
+      (post) => !post.parentElement?.closest(`${quote},${postSelector}`),
+    )
+    const post = clicked ?? posts.find((p) => postId(p) === id)
+    // An X Article can be next to the status header or inside a second article
+    // node. Resolve it before considering ordinary tweet text, including quotes.
+    function belongs(el: HTMLElement) {
+      if (el.closest(quote)) return false
+      const owner = el.closest<HTMLElement>(postSelector)
+      if (!owner || owner === post || post?.contains(owner)) return true
+      const ownerId = postId(owner)
+      return !ownerId || ownerId === id
+    }
+    const heading =
+      visible(column, `${titleSelector},h1,[role="heading"][aria-level="1"]`).find(
+        (el) =>
+          belongs(el) &&
+          (el.matches(titleSelector) ||
+            (el.innerText.trim().length > 4 && page.title.includes(el.innerText.trim()))),
+      ) ??
+      visible(column, '[dir="auto"],[role="heading"]').find(
+        (el) =>
+          page.title.length >= 12 &&
+          el.innerText.trim() === page.title &&
+          belongs(el) &&
+          !el.closest(tweetText),
       )
-      if (root.querySelector('[data-testid="tweet-text-show-more-link"],a[href*="/i/article/"]'))
+    const view = visible(column, viewSelector).find(belongs)
+    const scope = view ?? heading?.closest<HTMLElement>(postSelector) ?? post ?? column
+    const body =
+      visible(scope, bodySelector).find(belongs) ??
+      (view || heading || !post ? visible(column, bodySelector).find(belongs) : undefined)
+    const articleScope = body || view || heading
+    if (articleScope) {
+      page.readIssue = 'article'
+      const owner = articleScope.closest<HTMLElement>(postSelector)
+      root = owner ?? view ?? body ?? scope
+      xTitle = heading ?? root.querySelector('h1')
+      const coverSelector = `[data-testid="article-cover-image"] img,a[href*="/article/${id}/media/"] img,[data-testid="tweetPhoto"],img[src*="pbs.twimg.com/media/"]`
+      const cover = visible(owner ?? view ?? column, coverSelector).find(
+        (el) =>
+          belongs(el) &&
+          !body?.contains(el) &&
+          Boolean(
+            el.compareDocumentPosition(xTitle ?? body ?? articleScope) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+      )
+      if (body?.matches('.x-article-body')) {
+        xBody = body
+        readingParts = cover ? [cover, body] : [body]
+      } else {
+        let surface = view && (!body || view.contains(body)) ? view : (owner ?? body ?? scope)
+        if (
+          view &&
+          owner &&
+          !body &&
+          !view.querySelector(`${draft},p,pre`) &&
+          owner.querySelector(`${draft},p,pre`)
+        )
+          surface = owner
+        if (surface === column && heading && !body && !view && !owner) {
+          // A detached title is not permission to read the entire timeline.
+          let section = heading.parentElement
+          while (section && section !== column && !section.querySelector(`${draft},p,figure`))
+            section = section.parentElement
+          if (!section || section === column) return page
+          surface = section
+          root = section
+        }
+        const blocks = `${bodySelector},${draft},p,h1,h2,h3,ul,ol,blockquote,pre,[data-testid="markdown-code-block"],${media}`
+        readingParts =
+          surface === body
+            ? [body]
+            : parts(surface, blocks).filter(
+                (el) =>
+                  el !== xTitle &&
+                  !xTitle?.contains(el) &&
+                  belongs(el) &&
+                  !el.closest('[data-testid="User-Name"]'),
+              )
+        // Some readers expose only unlabelled lines after the title. Require
+        // several lines in this article, never fall back to the full page text.
+        if (
+          !body &&
+          xTitle &&
+          !readingParts.some((el) => el.matches(`${draft},p,pre,blockquote`))
+        ) {
+          const title = xTitle
+          const lines = parts(
+            surface,
+            `${media},div:not(:has(div,p,figure,ul,ol)),p,li,blockquote,pre,h2,h3`,
+          ).filter(
+            (el) =>
+              !el.contains(title) &&
+              !title.contains(el) &&
+              belongs(el) &&
+              !el.closest(
+                '[role="group"],[role="button"],[data-testid="User-Name"],[data-testid="UserAvatar-Container"]',
+              ) &&
+              (el.matches(media) ||
+                (Boolean(title.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+                  !!el.innerText.trim() &&
+                  !el.closest('a') &&
+                  !el.querySelector('button,time'))),
+          )
+          if (lines.filter((el) => el.innerText.trim().length >= 24).length >= 2)
+            readingParts = lines
+        }
+        if (cover && !readingParts.some((el) => el.contains(cover))) readingParts.unshift(cover)
+        // Do not save an article's header while X is still loading its body.
+        if (!readingParts.some((part) => part !== cover && !cover?.contains(part))) return page
+      }
+    } else {
+      if (!post) return page
+      root = post
+      const content = `${tweetText},[data-testid="card.wrapper"],a[href*="/i/article/"],${media},${quote}`
+      readingParts = parts(post, content).filter(
+        (el) =>
+          el.closest(postSelector) === post &&
+          !el.closest('[data-testid="User-Name"],[role="group"]'),
+      )
+      if (post.querySelector('[data-testid="tweet-text-show-more-link"],a[href*="/i/article/"]'))
         article.truncated = true
     }
   } else if (matches('reddit.com')) {
-    if (!path.includes('/comments/')) return page
-    root = one(
-      'shreddit-post [slot="text-body"], .thing.link .usertext-body, [data-testid="post-container"]',
-    )
+    const id = path.match(/\/comments\/(\w+)/)?.[1]
+    if (!id) return page
+    const post =
+      one(`shreddit-post[id="t3_${id}"],shreddit-post[permalink*="/comments/${id}/"]`) ??
+      visible(document, 'shreddit-post').find((item) => !item.id && !item.hasAttribute('permalink'))
+    if (post) {
+      root = post
+      readingParts = parts(
+        post,
+        '[slot="text-body"],[slot="post-media-container"],[slot="media"],[slot="post-media"]',
+      )
+    } else
+      root = one('.thing.link .usertext-body,[data-testid="post-container"] [data-click-id="text"]')
+  } else if (matches('t.me')) {
+    const key = path.match(/^\/(?:s\/)?(\w+\/\d+)\/?$/)?.[1]
+    if (!key) return page
+    root = one(`.tgme_widget_message[data-post="${key}"]`)
+    if (root)
+      readingParts = parts(
+        root,
+        '.tgme_widget_message_text,.tgme_widget_message_photo_wrap,video,audio',
+      )
   } else if (
     matches('instagram.com') ||
     matches('tiktok.com') ||
@@ -182,12 +383,70 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
     matches('facebook.com') ||
     matches('vk.com') ||
     matches('bsky.app') ||
-    matches('pinterest.com') ||
-    matches('t.me')
+    matches('pinterest.com')
   ) {
     if (!/\/(p|reels?|video|post|posts|pin|update|pulse|watch|wall-?\d+_\d+|\d+)(\/|$)/.test(path))
       return page
-    // Keep only the post metadata. Feeds and recommendations are unrelated.
+    // A detail page can include an entire feed. Require a matching permalink
+    // or an unambiguous single post, then read only its caption and media slots.
+    function socialPost(card: string, content: string) {
+      const items = visible(document, card).filter((el) => !el.parentElement?.closest(card))
+      const target =
+        items.find((el) =>
+          Array.from(el.querySelectorAll<HTMLAnchorElement>('a[href]')).some(
+            (a) =>
+              a.closest(card) === el &&
+              a.origin === location.origin &&
+              a.pathname.replace(/\/$/, '') === path.replace(/\/$/, ''),
+          ),
+        ) ?? (items.length === 1 ? items[0] : null)
+      if (!target) return
+      root = target
+      readingParts = parts(target, content).filter(
+        (el) =>
+          el.closest(card) === target &&
+          !el.closest(
+            'header,[role="group"],[data-testid="comment"],[data-testid="postThreadReply"],.comments-comments-list',
+          ),
+      )
+    }
+    if (matches('bsky.app'))
+      socialPost(
+        '[data-testid^="postThreadItem-by-"]',
+        '[data-testid="postText"],img[src*="/feed_"],video',
+      )
+    else if (matches('linkedin.com')) {
+      if (path.includes('/pulse/'))
+        root = one('.article-content,article [itemprop="articleBody"],.reader-article-content')
+      else
+        socialPost(
+          '.feed-shared-update-v2,[data-urn^="urn:li:activity:"],.main-feed-activity-card',
+          '.update-components-text,.feed-shared-update-v2__description,.attributed-text-segment-list__content,.update-components-image img,video',
+        )
+    } else if (matches('instagram.com'))
+      socialPost('article', 'h1,[data-testid="post-caption"],img[srcset]:not(a img),video')
+    else if (matches('threads.net') || matches('threads.com'))
+      socialPost(
+        '[data-pagelet^="threads_post_page_"],article',
+        '[dir="auto"][lang],span[dir="auto"]:not(a span),img[srcset]:not(a img),video',
+      )
+    else if (matches('facebook.com'))
+      socialPost(
+        '[role="article"]',
+        '[data-ad-preview="message"],[data-ad-comet-preview="message"],a[href*="/photo"] img,video',
+      )
+    else if (matches('tiktok.com'))
+      socialPost(
+        '[data-e2e="browse-video"],[data-e2e="video-detail"],main',
+        '[data-e2e="browse-video-desc"],[data-e2e="video-desc"],[data-e2e="browse-video-container"] video',
+      )
+    else if (matches('vk.com'))
+      socialPost('.post,[data-post-id]', '.wall_post_text,.page_post_sized_thumbs img,video')
+    else if (matches('pinterest.com'))
+      socialPost(
+        '[data-test-id="pin-closeup-container"]',
+        '[data-test-id="pin-description"],[data-test-id="pin-closeup-image"] img,video',
+      )
   } else if (matches('github.com') || matches('gitlab.com')) {
     root = one(
       '#readme article, .readme-holder, .js-comment-body, [data-testid="issue-body"], article.markdown-body',
@@ -210,16 +469,59 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
     root = one('[itemprop="description"], #productDescription, #feature-bullets')
   } else {
     specific = false
-    const articles = Array.from(document.querySelectorAll('article')).filter(
-      (a) =>
-        !a.parentElement?.closest('article,aside,nav,footer,#comments,.comments,.related-posts'),
+    const main = visible(document, 'main,[role="main"]')[0] ?? document.body
+    const articles = visible(main, 'article').filter((el) => !el.parentElement?.closest('article'))
+    const explicit = visible(
+      main,
+      '[itemprop="articleBody"], [itemprop="recipeInstructions"], .entry-content, .post-content, .theme-doc-markdown, .article-content, .wp-block-post-content',
     )
-    root = one(
-      '[itemprop="articleBody"], [itemprop="recipeInstructions"], .entry-content, .post-content, .theme-doc-markdown',
-    )
+    // Prefer a labelled reading surface. In an unlabelled layout, let paragraphs
+    // vote for nearby containers. Text that is mostly links is usually a list of cards.
+    function proseRoot(scope: HTMLElement) {
+      const weights = new Map<HTMLElement, number>()
+      const paragraphs = scope.querySelectorAll<HTMLElement>(
+        'p,pre,blockquote,div:not(:has(div,p,pre,blockquote,article,section))',
+      )
+      let visited = 0
+      for (const el of paragraphs) {
+        if (++visited > 5000) break
+        if (
+          el.closest('a,header,menu,[role="button"],[role="feed"]') ||
+          el.parentElement?.closest('pre,blockquote')
+        )
+          continue
+        const n = el.textContent?.trim().length ?? 0
+        if (n < 35 || !readable(el)) continue
+        let chars = n
+        for (const a of el.querySelectorAll('a')) chars -= a.textContent?.trim().length ?? 0
+        if (chars < n / 2) continue
+        let score = Math.min(chars, 550)
+        let parent = el.parentElement
+        for (let i = 0; parent && i < 6 && scope.contains(parent); i++) {
+          weights.set(parent, (weights.get(parent) ?? 0) + score)
+          if (parent === scope || parent.tagName === 'ARTICLE') break
+          score *= 0.72
+          parent = parent.parentElement
+        }
+      }
+      const [best, second] = [...weights].sort((a, b) => b[1] - a[1])
+      if (!best || best[1] < 180) return null
+      // Avoid merging independent feed entries when there is no dominant story.
+      if (
+        second &&
+        !best[0].contains(second[0]) &&
+        !second[0].contains(best[0]) &&
+        second[1] > best[1] * 0.65
+      )
+        return null
+      return best[0]
+    }
+    root = explicit.length === 1 ? (explicit[0] ?? null) : null
     if (!root && articles.length === 1) root = articles[0] ?? null
-    if (!root && articles.length > 1 && !meta('og:type').includes('article')) return page
-    root ??= one('main, [role="main"]') ?? document.body
+    if (!root) root = proseRoot(main)
+    if (!root && (articles.length > 1 || explicit.length > 1 || main.closest('[role="feed"]')))
+      return page
+    root ??= main
   }
 
   page.description = bookmark
@@ -229,12 +531,6 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
         .slice(0, 601)
   if (!root) return page
 
-  // Keep the walk in the visible reading surface. Never copy HTML, editors or form values.
-  const skip =
-    'script,style,noscript,nav,footer,aside,form,input,textarea,select,svg,button,dialog,template,[contenteditable]:not([contenteditable="false"]),[aria-hidden="true"],[hidden],[inert],[role="navigation"],[role="dialog"],[role="banner"],[role="complementary"],#comments,.comments,.related-posts,.advertisement,[data-testid="tweet-text-show-more-link"],[data-testid="UserAvatar-Container"]'
-  const readable = (el: HTMLElement) =>
-    !el.closest(skip) &&
-    el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
   if (!readable(root)) return page
   if (xTitle && readable(xTitle) && xTitle.innerText.trim())
     page.title = xTitle.innerText.trim().slice(0, 200)
@@ -243,6 +539,7 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
   // Some publishers put the cover and its caption just before the article body.
   // Read only the lead media, without expanding the walk to the entire header.
   if (!specific && container !== root) {
+    const body = root
     const cover = Array.from(
       container.querySelectorAll<HTMLElement>(
         'figure:has(img,video), img.wp-post-image, img[itemprop="image"], .post-thumbnail img',
@@ -252,14 +549,20 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
         el.closest('article') === container &&
         !el.contains(root) &&
         !el.closest('.byline, [itemprop="author"], [rel="author"]') &&
-        !!(el.compareDocumentPosition(root) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !!(el.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING) &&
         readable(el),
     )
     if (cover) readingParts = [cover, root]
   }
-  const byline = container.querySelector<HTMLElement>(
-    x ? '[data-testid="User-Name"]' : '[rel="author"],[itemprop="author"],.byline',
-  )
+  const authorPath = `/${path.split('/')[1]}`
+  const byline =
+    container.querySelector<HTMLElement>(
+      x ? '[data-testid="User-Name"]' : '[rel="author"],[itemprop="author"],.byline',
+    ) ??
+    (xBody &&
+      Array.from(container.querySelectorAll<HTMLAnchorElement>('a[href]')).find(
+        (a) => !xBody?.contains(a) && a.pathname === authorPath && a.innerText.trim(),
+      ))
   const stamp = container.querySelector<HTMLElement>(
     x ? 'time[datetime]' : 'time[datetime][pubdate],time[itemprop="datePublished"],header time',
   )
@@ -327,7 +630,13 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
   function media(type: 'image' | 'video' | 'audio', src: string, alt?: string, poster?: string) {
     flush()
     const previous = blocks.at(-1)
-    if (previous && 'url' in previous && previous.url === src && previous.type === type) {
+    if (
+      previous &&
+      'url' in previous &&
+      previous.url === src &&
+      previous.type === type &&
+      previous.poster === poster
+    ) {
       if (alt) previous.alt = alt.slice(0, 2048)
       return
     }
@@ -356,20 +665,44 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
     const style = getComputedStyle(node)
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return
 
+    if (x && node.matches('[data-slot="embedded-tweet-frame"],[data-testid="simpleTweet"]')) {
+      const previous = format
+      flush()
+      format = { type: 'quote' }
+      for (const child of parts(
+        node,
+        '[data-testid="User-Name"],[data-testid="tweetText"],div[dir="auto"][lang],img[src*="pbs.twimg.com/media/"],video',
+      )) {
+        walk(child, depth + 1, marks)
+        flush()
+      }
+      format = previous
+      return
+    }
+    if (x && node.matches('figure,[data-testid="videoPlayer"]')) {
+      // Some players mount only a thumbnail until scrolled into view. Avoid
+      // importing the controls or the second copy of a mounted player's poster.
+      const videos = visible(node, 'video')
+      const poster = link(node.querySelector<HTMLImageElement>('img[src*="_video_thumb/"]')?.src)
+      if (videos.length || poster?.startsWith('https://pbs.twimg.com/')) {
+        if (!videos.length) media('video', url, undefined, poster)
+        for (const child of [...videos, ...visible(node, 'figcaption')])
+          walk(child, depth + 1, marks)
+        return
+      }
+    }
+    if (xBody && node.matches('.x-article-code > :not(.x-article-code-body)')) return
+
     if (node instanceof HTMLIFrameElement) {
       // Link public player embeds without reading a frame or copying its query string.
       const youtube = node.src.match(
-        /^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([\w-]+)/,
+        /^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})(?:[?#/]|$)/,
       )
-      const vimeo = node.src.match(/^https:\/\/player\.vimeo\.com\/video\/(\d+)/)
+      const vimeo = node.src.match(/^https:\/\/player\.vimeo\.com\/video\/(\d+)(?:[?#/]|$)/)
       const href = youtube
         ? link(`https://www.youtube.com/watch?v=${youtube[1]}`)
         : vimeo && link(`https://vimeo.com/${vimeo[1]}`)
-      if (href) {
-        flush()
-        append(node.title || href, { href })
-        flush()
-      }
+      if (href && !new URL(node.src).searchParams.has('h')) media('video', href, node.title)
       return
     }
 
@@ -384,6 +717,13 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
         link(node.currentSrc) ??
         link(node.getAttribute('src'))
       if (!src || /\/(?:profile_images|profile_banners)\//.test(src)) return
+      if (
+        x &&
+        /^https:\/\/pbs\.twimg\.com\/(?:amplify_video|ext_tw_video|tweet_video)_thumb\//.test(src)
+      ) {
+        media('video', url, undefined, src)
+        return
+      }
       if (!node.dataset.src && !node.dataset.lazySrc) {
         if ((node.width && node.width <= 2) || (node.height && node.height <= 2)) return
       }
@@ -396,16 +736,26 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
         link(node.getAttribute('src')) ??
         Array.from(node.querySelectorAll('source'), (s) => link(s.src)).find(Boolean)
       const video = node instanceof HTMLVideoElement
-      const poster = video ? link(node.getAttribute('poster')) : undefined
+      const poster = video
+        ? (link(node.getAttribute('poster')) ??
+          (x
+            ? link(
+                node
+                  .closest('figure,[data-testid="videoPlayer"]')
+                  ?.querySelector<HTMLImageElement>('img[src*="_video_thumb/"]')?.src,
+              )
+            : undefined))
+        : undefined
       // Blob players have no portable URL. Preserve a poster and the original source.
-      const target = src ?? link(url)
+      const target = src ?? (video ? link(node.dataset.src) : undefined) ?? link(url)
       if (target) media(video ? 'video' : 'audio', target, node.title, poster)
       return
     }
-    if (x && node.style.backgroundImage) {
+    const telegramPhoto = matches('t.me') && node.matches('.tgme_widget_message_photo_wrap')
+    if ((x || telegramPhoto) && node.style.backgroundImage) {
       // X can paint a photo as a background with a transparent image over it.
       const src = link(style.backgroundImage.match(/^url\(["']?([^"']+)["']?\)$/)?.[1])
-      if (src && /^https:\/\/pbs\.twimg\.com\/(?:media|card_img)\//.test(src))
+      if (src && (telegramPhoto || /^https:\/\/pbs\.twimg\.com\/(?:media|card_img)\//.test(src)))
         media('image', src, node.getAttribute('aria-label') ?? undefined)
     }
 
@@ -477,9 +827,14 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
   }
 
   for (const part of readingParts ?? [root]) {
-    if (!readable(part)) continue
+    if (!readable(part)) {
+      if (part === xBody) return page
+      continue
+    }
+    const before = blocks.length
     walk(part, 0, {})
     flush()
+    if (part === xBody && blocks.length === before) return page
   }
   const text = blocks
     .map((b) =>
@@ -494,7 +849,10 @@ export function readPage(bookmark?: { url: string; item: Element | null }): Page
     .join('\n\n')
   if (specific || root !== document.body || (text.length >= 180 && root.querySelector('p,pre'))) {
     page.text = text.slice(0, 60001)
-    if (blocks.length) page.article = article
+    if (blocks.length) {
+      page.article = article
+      delete page.readIssue
+    }
     if (bookmark && !xTitle)
       page.title = text.replace(/\s+/g, ' ').slice(0, 120) || article.author || page.title
   }

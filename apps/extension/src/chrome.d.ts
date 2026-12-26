@@ -58,6 +58,7 @@ declare namespace chrome {
     }
     function executeScript<A extends unknown[], T>(p: {
       target: { tabId: number }
+      world?: 'MAIN' | 'ISOLATED'
       func: (...args: A) => T
       args?: A
     }): Promise<Result<Awaited<T>>[]>

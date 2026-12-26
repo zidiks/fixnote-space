@@ -1,6 +1,7 @@
 import { appFenceMarker } from '../apps'
 import { attachmentUrl } from '../attachments'
 import type { ClipArticle, ClipBlock, ClipRun } from '../capture/article'
+import { publicVideo } from './video'
 
 /** Text from the page never supplies Markdown structure, active widgets or attachment ids. */
 export function clipText(value: string) {
@@ -42,16 +43,21 @@ function inline(run: ClipRun) {
 
 function media(block: Extract<ClipBlock, { url: string }>) {
   const alt = clipText(block.alt)
+  const thumbnail = block.thumbnail?.localId
+  const poster = thumbnail ? `![](${attachmentUrl(thumbnail)}) ` : ''
   if (block.file?.localId) {
     const target = attachmentUrl(block.file.localId)
     if (block.type === 'video') {
       // The editor treats a standalone file link as a playable attachment card.
       const name = block.file.mime === 'video/webm' ? 'video.webm' : 'video.mp4'
-      return `[${name}](${target})${alt ? `\n\n${alt}` : ''}`
+      return `${poster}[${name}](${target})${alt ? `\n\n${alt}` : ''}`
     }
     return `![${alt}](${target})`
   }
-  const thumbnail = block.thumbnail?.localId
+  if (block.type === 'video' && block.url.startsWith('https://')) {
+    const url = publicVideo(block.url)?.href ?? block.url
+    return `${poster}[Video](${destination(url)} "fixnote-video")${alt ? `\n\n${alt}` : ''}`
+  }
   const preview = thumbnail ? `![](${attachmentUrl(thumbnail)})\n\n` : ''
   const label = alt && block.alt !== block.url ? alt : clipText(new URL(block.url).hostname)
   return `${preview}[${label}](${destination(block.url)})`

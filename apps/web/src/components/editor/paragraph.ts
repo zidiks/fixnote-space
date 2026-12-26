@@ -1,6 +1,7 @@
 import { attachmentIdFromUrl } from '@fixnote/core'
 import type { JSONContent, MarkdownToken } from '@tiptap/core'
 import Paragraph from '@tiptap/extension-paragraph'
+import { videoLink } from './video-block'
 
 const ANGLE_URL = /^<(https?:\/\/[^\s<>]+)>$/
 /** Stands in for "://" in plain (unlinked) text while rendering; see renderMarkdown. */
@@ -50,17 +51,36 @@ export const ImageAwareParagraph = Paragraph.extend({
     // A standalone file attachment link `[report.pdf](attachment:<id> "1.2 MB")` becomes a
     // draggable block card (`attachmentFile`) while inline attachment links in prose stay links.
     const meaningful = tokens.filter((t) => t.type !== 'text' || (t.text ?? t.raw ?? '').trim())
-    if (meaningful.length === 1 && meaningful[0]?.type === 'link') {
-      const linkToken = meaningful[0] as MarkdownToken & {
+    const first = meaningful[0]
+    const poster =
+      meaningful.length === 2 &&
+      first?.type === 'image' &&
+      !first.text &&
+      typeof first.href === 'string'
+        ? attachmentIdFromUrl(first.href)
+        : null
+    if ((meaningful.length === 1 || poster) && meaningful.at(-1)?.type === 'link') {
+      const linkToken = meaningful.at(-1) as MarkdownToken & {
         href?: string
         title?: string | null
         text?: string
       }
       const id = typeof linkToken.href === 'string' ? attachmentIdFromUrl(linkToken.href) : null
-      if (id) {
+      if (
+        linkToken.title === 'fixnote-video' &&
+        linkToken.text === 'Video' &&
+        videoLink(linkToken.href)
+      ) {
+        return helpers.createNode('clipVideo', {
+          href: videoLink(linkToken.href),
+          poster: poster ?? '',
+        })
+      }
+      if (id && (!poster || /^video\.(mp4|webm)$/.test(linkToken.text ?? ''))) {
         const rawName = (linkToken.text ?? 'file').replace(/\\([[\]\\])/g, '$1')
         return helpers.createNode('attachmentFile', {
           id,
+          poster: poster ?? '',
           name: rawName || 'file',
           size: typeof linkToken.title === 'string' ? linkToken.title : '',
         })

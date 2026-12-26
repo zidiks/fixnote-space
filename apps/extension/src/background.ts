@@ -3,6 +3,7 @@ import { SITES_URL } from './config'
 import { capture, clipPage, webUrl } from './extract'
 import { type Answer, isAllowedSender, isExtensionMessage, type Message, msg } from './messages'
 import { DEFAULT_SITES, parseSites } from './sites'
+import { resolveXVideos } from './x-video'
 
 /**
  * The extension's service worker. Saving: the toolbar button, the shortcut (Alt+Shift+S) and the
@@ -51,6 +52,8 @@ async function badge(text: string, color: string, title?: string) {
 /** Why saving failed, in the browser's language. */
 function failure(err: unknown): string {
   if (err instanceof ApiError) {
+    if (err.code === 'empty-post') return msg('errorXContent')
+    if (err.code === 'empty-page') return msg('errorNoContent')
     if (err.code === 'needs-pro') return msg('errorPro')
     if (err.code === 'not-paired' || err.code === 'key-mismatch') return msg('errorNotPaired')
     if (err.code === 'too-many') return msg('errorTooMany')
@@ -90,7 +93,9 @@ async function savePage(tab?: chrome.tabs.Tab, mode?: 'page' | 'selection', sele
     return
   }
   if (mode === 'page') page.selection = ''
-  await send(clipPage(page))
+  const link = clipPage(page)
+  await resolveXVideos(link, tab?.id)
+  await send(link)
 }
 
 async function activeTab() {
@@ -154,7 +159,7 @@ chrome.contextMenus?.onClicked.addListener((info, tab) => {
   else if (info.menuItemId === 'page') void savePage(tab, 'page')
 })
 
-async function answer(message: Message): Promise<Answer> {
+async function answer(message: Message, tabId?: number): Promise<Answer> {
   switch (message.type) {
     case 'save':
       return send(message.link, false)
@@ -163,7 +168,9 @@ async function answer(message: Message): Promise<Answer> {
       if (!social || (social as Record<string, unknown>)[message.source] !== true)
         return { ok: false }
       void refreshSites()
-      return send({ ...message.post, clip: 'note', source: message.source }, false)
+      const link = { ...message.post, clip: 'note' as const, source: message.source }
+      await resolveXVideos(link, tabId)
+      return send(link, false)
     }
     case 'get-sites': {
       const { [SITES]: sites } = await chrome.storage.local.get(SITES)
@@ -204,7 +211,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: false, error: 'forbidden' })
     return false
   }
-  void answer(message).then(sendResponse, () =>
+  void answer(message, sender.tab?.id).then(sendResponse, () =>
     sendResponse({ ok: false, error: msg('errorFailed') }),
   )
   return true

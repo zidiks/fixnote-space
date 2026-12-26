@@ -1,6 +1,7 @@
 import sodium from 'libsodium-wrappers'
 import { type Article, isArticle } from './article'
 import { FUNCTIONS_URL } from './config'
+import { missingContent } from './extract'
 import { collectMedia } from './media'
 
 /**
@@ -167,7 +168,11 @@ export async function saveLink(p: Pairing, link: LinkPayload): Promise<{ partial
     await post('save', { sealed, parts: media.parts }, p.token)
     return { partial: media.partial || !!article.truncated }
   }
-  const sealed = await seal(p.publicKey, linkPayload(link, receivedAt))
+  // The plain-text fallback must not silently turn an unreadable post into a blank note.
+  const { article: _article, ...plain } = link
+  const missing = missingContent(plain)
+  if (missing) throw new ApiError(0, missing)
+  const sealed = await seal(p.publicKey, linkPayload(plain, receivedAt))
   await post('save', { sealed }, p.token)
   return { partial: !!rich }
 }

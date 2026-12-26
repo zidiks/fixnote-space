@@ -23,10 +23,10 @@ corepack pnpm dlx web-ext lint --source-dir apps/extension/releases/firefox
 
 | Файл в releases | Назначение |
 | --- | --- |
-| `fixnote-chromium-0.3.0.zip` | Chrome Web Store, Edge Add-ons и Opera Add-ons. Manifest V3, Chrome 123+, модульный service worker. |
-| `fixnote-firefox-0.3.0.zip` | Firefox Add-ons. Фоновая страница, API browser, Firefox 140+ на компьютере и 142+ на Android. |
-| `fixnote-source-0.3.0.zip` | Отдельный архив исходников для ревью Mozilla. В корне есть BUILD.txt. |
-| `fixnote-safari-0.3.0.zip` | Ресурсы Safari Web Extension для упаковщика Apple. Для установки через магазин ещё понадобятся приложение-контейнер и проверка Apple. |
+| `fixnote-chromium-0.3.3.zip` | Chrome Web Store, Edge Add-ons и Opera Add-ons. Manifest V3, Chrome 123+, модульный service worker. |
+| `fixnote-firefox-0.3.3.zip` | Firefox Add-ons. Фоновая страница, API browser, Firefox 140+ на компьютере и 142+ на Android. |
+| `fixnote-source-0.3.3.zip` | Отдельный архив исходников для ревью Mozilla. В корне есть BUILD.txt. |
+| `fixnote-safari-0.3.3.zip` | Ресурсы Safari Web Extension для упаковщика Apple. Для установки через магазин ещё понадобятся приложение-контейнер и проверка Apple. |
 
 В архиве расширения `manifest.json` лежит в корне. Загружайте только нужный ZIP. Каталог `test-profile-extension` служит исключительно для локальных тестов, у него есть дополнительные доступы к тестовым сайтам. PNG из теста иллюстрируют интерфейс и сами по себе не соответствуют размерам скриншотов всех магазинов.
 
@@ -67,7 +67,7 @@ node apps/extension/store/render.mjs
 
 ### Первая отправка без пересборки
 
-1. Вставьте в адресную строку Проводника `D:\fixnote-space\apps\extension\releases`. Для установки вручную нужна папка `chromium`, для магазина файл `fixnote-chromium-0.3.0.zip`, для оформления папка `store-kit`. Если уже загружали эту версию, сначала проверьте номер пакета в кабинете.
+1. Вставьте в адресную строку Проводника `D:\fixnote-space\apps\extension\releases`. Для установки вручную нужна папка `chromium`, для магазина файл `fixnote-chromium-0.3.3.zip`, для оформления папка `store-kit`. Если уже загружали эту версию, сначала проверьте номер пакета в кабинете.
 2. Откройте новый профиль Chrome, зайдите на [app.fixnote.space](https://app.fixnote.space/) под демо-аккаунтом по инструкции в конце файла. Проверьте синхронизацию, содержимое аккаунта и корзину.
 3. Введите `chrome://extensions` в адресную строку. Включите «Режим разработчика» → «Загрузить распакованное расширение» → выберите папку `chromium`. Откройте настройки расширения, подключите через веб-версию и подтвердите совпадающий код из четырёх символов. [Как загрузить расширение локально](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world).
 4. Откройте [статью](https://fixnote.space/blog/how-to-take-notes-you-can-find/). Выделите предложение, откройте Fixnote через значок пазла и сохраните заметку. Затем откройте клиппер ещё раз и сохраните ссылку. Проверьте оба объекта в приложении. Если в приложении только ссылка, проверьте, что клиент обновлён и распознаёт поле `clip`. Сообщение «Отправлено» подтверждает только приём в очередь.

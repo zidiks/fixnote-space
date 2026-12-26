@@ -1,5 +1,6 @@
 import { type Attachments, MAX_ATTACHMENT_BYTES } from '../attachments'
 import { type AccountKeys, DecryptionError, openSealedBytes } from '../crypto'
+import { videoHeader } from '../links/video'
 import type { InboxRemote } from './index'
 
 /** Corresponds to apps/extension/src/article.ts. Only this device can assign attachment ids. */
@@ -121,7 +122,7 @@ export function parseArticle(v: unknown): ClipArticle | null {
         url,
         alt: label(block.alt, 2048),
         file: file(block.file, type),
-        thumbnail: type !== 'image' && !block.file ? file(block.thumbnail, 'image') : undefined,
+        thumbnail: type !== 'image' ? file(block.thumbnail, 'image') : undefined,
       })
       continue
     }
@@ -190,6 +191,7 @@ async function downloadFile(
       throw error
     }
   }
+  if (file.mime.startsWith('video/') && !videoHeader(bytes, file.mime)) return null
   return bytes
 }
 

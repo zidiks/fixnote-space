@@ -32,6 +32,18 @@
   "errorFailed": {
     "message": "Could not save to Fixnote. Check the connection and try again."
   },
+  "errorReadAccess": {
+    "message": "Could not read the tab. Check site access and reload the page, or choose Link."
+  },
+  "errorXArticle": {
+    "message": "Found the article but could not read its content. Try focus mode on X or choose Link."
+  },
+  "errorNoContent": {
+    "message": "No text or media found. Select text on the page and reopen the extension, or choose Link."
+  },
+  "errorXContent": {
+    "message": "Could not read this X post. Open the full post and try again. Choose Link to save just the address."
+  },
   "errorPage": {
     "message": "This page cannot be saved (browser pages and files)."
   },

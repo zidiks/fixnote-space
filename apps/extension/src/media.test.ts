@@ -8,9 +8,10 @@ import { createMemoryDriver } from '../../../packages/core/src/testing/memory-dr
 import { saveLink } from './api'
 import { type Article, isArticle } from './article'
 import { FUNCTIONS_URL } from './config'
-import { clipPage } from './extract'
+import { clipPage, missingContent } from './extract'
 import { collectMedia } from './media'
 import { isExtensionMessage } from './messages'
+import { matchXVideos } from './x-video'
 
 const url = 'https://example.org/article'
 const image = { type: 'image', url: 'https://cdn.example.org/p.png', alt: 'Photo' } as const
@@ -27,6 +28,124 @@ const article: Article = {
 
 describe('article media', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('only uses public X variants of the selected poster, preferring 720p', () => {
+    const poster = 'https://pbs.twimg.com/amplify_video_thumb/321/img/poster.jpg'
+    const video = { type: 'video' as const, url: 'https://x.com/author/status/123', poster }
+    const other = { ...video, poster: poster.replace('321', '999') }
+    const mp4 = 'https://video.twimg.com/amplify_video/321/vid/avc1/1280x720/clip.mp4?tag=29'
+    matchXVideos({ url: video.url, article: { blocks: [video, other] } }, [
+      mp4.replace('321', '123'),
+      mp4.replace('321', '999').replace('tag=29', 'token=secret'),
+      mp4.replace('video.twimg.com', 'video.twimg.com.invalid'),
+      mp4.replace('1280x720', '640x360'),
+      mp4,
+    ])
+    expect(video.url).toBe(mp4)
+    expect(other.url).toBe('https://x.com/author/status/123')
+  })
+
+  it('enforces the same X media hosts on a toolbar save, and rejects fake MP4s', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response('<html>not a movie</html>', { headers: { 'content-type': 'video/mp4' } }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const upload = vi.fn(async () => crypto.randomUUID())
+    const result = await collectMedia(
+      {
+        blocks: [
+          image,
+          { type: 'video', url: 'https://video.twimg.com/ext_tw_video/123/vid/clip.mp4' },
+          {
+            type: 'video',
+            url: 'https://video.twimg.com/ext_tw_video/123/vid/clip.mp4?token=private',
+          },
+        ],
+      },
+      'https://x.com/writer/status/123',
+      false,
+      upload,
+    )
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(upload).not.toHaveBeenCalled()
+    expect(JSON.stringify(result)).not.toContain('private')
+  })
+
+  it('keeps hosted players dormant at import and bookmarks free of video blocks', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    for (const url of ['https://youtu.be/abcd1234XYZ?t=40', 'https://vimeo.com/12345']) {
+      const page = {
+        url,
+        title: 'Clip',
+        description: 'Film',
+        site: 'Video',
+        text: '',
+        selection: '',
+      }
+      const clip = clipPage(page)
+      expect(clip.article?.blocks[0]?.type).toBe('video')
+      expect(clipPage(page, 'link').article).toBeUndefined()
+      expect(clipPage({ ...page, selection: 'Quote' }).article).toBeUndefined()
+      if (!clip.article) throw new Error('No clip')
+      expect((await collectMedia(clip.article, url, false, vi.fn())).partial).toBe(false)
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects empty X notes before sealing, including saves outside the popup', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const pairing = { token: 'test', label: 'Test', publicKey: '', pro: true }
+    const post = {
+      clip: 'note' as const,
+      url: 'https://x.com/author/status/123',
+      title: 'Article',
+      description: 'Metadata',
+    }
+    await expect(saveLink(pairing, post)).rejects.toMatchObject({ code: 'empty-post' })
+    await expect(
+      saveLink(pairing, { ...post, source: 'x', url: 'https://twitter.com/i/article/123' }),
+    ).rejects.toMatchObject({ code: 'empty-post' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(missingContent({ ...post, selection: 'Quote' })).toBeNull()
+    expect(missingContent({ ...post, clip: 'link' })).toBeNull()
+    expect(missingContent({ ...post, article: { blocks: [image] } })).toBeNull()
+    expect(missingContent({ ...post, url: 'https://example.com/status/123' })).toBeNull()
+    expect(missingContent({ ...post, url, description: '' })).toBe('empty-page')
+    expect(missingContent({ ...post, url, description: post.title })).toBe('empty-page')
+  })
+
+  it('loads article images before videos and keeps a poster and the source when a video cannot fit', async () => {
+    const video = {
+      type: 'video' as const,
+      url: 'https://video.twimg.com/amplify_video/movie.mp4',
+      poster: 'https://pbs.twimg.com/amplify_video_thumb/frame.jpg',
+    }
+    const photo = { ...image, url: 'https://pbs.twimg.com/media/photo.jpg' }
+    const fetch = vi.fn(async (value: string) =>
+      value === video.url
+        ? new Response('video', {
+            headers: { 'content-type': 'video/mp4', 'content-length': String(25 * 1024 * 1024) },
+          })
+        : new Response('image', { headers: { 'content-type': 'image/jpeg' } }),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const result = await collectMedia(
+      { blocks: [video, photo] },
+      'https://x.com/author/status/123',
+      false,
+      async () => crypto.randomUUID(),
+    )
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([video.poster, photo.url, video.url])
+    expect(result.partial).toBe(false)
+    expect(result.article.blocks).toMatchObject([
+      { type: 'video', url: video.url, thumbnail: { mime: 'image/jpeg' } },
+      { type: 'image', url: photo.url, file: { mime: 'image/jpeg' } },
+    ])
+    expect(result.parts).toHaveLength(2)
+  })
 
   it('only accepts structured media for the note path, without page-supplied upload references', () => {
     const page = {

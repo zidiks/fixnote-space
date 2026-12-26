@@ -1,3 +1,4 @@
+import { publicVideo, videoHeader } from '../../../packages/core/src/links/video'
 import type { Article, MediaBlock } from './article'
 import { FUNCTIONS_URL, SITE_URL } from './config'
 
@@ -35,9 +36,12 @@ type Upload = (bytes: Uint8Array) => Promise<string | null>
 function mediaUrl(value: string, page: string, social: boolean) {
   const url = new URL(value)
   const host = url.hostname
+  const source = new URL(page)
+  const onX = /(^|\.)(x|twitter)\.com$/.test(source.hostname)
   const x = host === 'pbs.twimg.com' || host === 'video.twimg.com'
   if (
-    (social && !x) ||
+    ((social || onX) && !x) ||
+    (host === 'video.twimg.com' && publicVideo(value)?.kind !== 'mp4') ||
     url.protocol !== 'https:' ||
     url.username ||
     url.password ||
@@ -51,12 +55,12 @@ function mediaUrl(value: string, page: string, social: boolean) {
   )
     return null
   url.hash = ''
-  const source = new URL(page)
   source.hash = ''
-  return url.href === source.href ? null : url
+  return url.href === source.href && publicVideo(url.href)?.kind !== 'mp4' ? null : url
 }
 
-async function download(url: URL, type: Kind, limit: number) {
+async function download(url: URL, type: Kind, limit: number, budget: { left: number }) {
+  if (budget.left <= 0) return null
   const res = await fetch(url.href, {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
@@ -82,7 +86,8 @@ async function download(url: URL, type: Kind, limit: number) {
     const { done, value } = await reader.read()
     if (done) break
     size += value.byteLength
-    if (size > limit) {
+    budget.left -= value.byteLength
+    if (size > limit || budget.left < 0) {
       await reader.cancel()
       return null
     }
@@ -95,10 +100,11 @@ async function download(url: URL, type: Kind, limit: number) {
     bytes.set(chunk, offset)
     offset += chunk.byteLength
   }
+  if (type === 'video' && !videoHeader(bytes, mime)) return null
   return { bytes, mime }
 }
 
-async function bestDownload(url: URL, type: Kind, limit: number) {
+async function bestDownload(url: URL, type: Kind, limit: number, budget: { left: number }) {
   if (
     type === 'image' &&
     url.hostname === 'pbs.twimg.com' &&
@@ -108,10 +114,10 @@ async function bestDownload(url: URL, type: Kind, limit: number) {
   ) {
     const original = new URL(url)
     original.searchParams.set('name', 'orig')
-    const full = await download(original, type, limit).catch(() => null)
+    const full = await download(original, type, limit, budget).catch(() => null)
     if (full) return full
   }
-  return download(url, type, limit).catch(() => null)
+  return download(url, type, limit, budget).catch(() => null)
 }
 
 /** Files stay in the worker. Only sealed chunks and their opaque IDs go through the inbox. */
@@ -124,13 +130,14 @@ export async function collectMedia(
   const parts: string[] = []
   const cache = new Map<string, Promise<ClipFile | null>>()
   const until = Date.now() + 90000
+  const budget = { left: totalLimit * 2 }
   let remaining = totalLimit
   let slots = maxParts
   let partial = false
 
   async function save(url: URL, type: Kind): Promise<ClipFile | null> {
     if (Date.now() > until || !remaining || !slots) return null
-    const file = await bestDownload(url, type, Math.min(remaining, fileLimit))
+    const file = await bestDownload(url, type, Math.min(remaining, fileLimit), budget)
     if (!file) return null
     const { bytes, mime } = file
     const count = Math.ceil(bytes.length / partBytes)
@@ -165,20 +172,41 @@ export async function collectMedia(
     return task
   }
 
-  // Reserve space after each bounded download. Keep order even with concurrent requests.
+  // Save illustrations before large videos can exhaust the page budget. Keep each
+  // result in its original position even when downloads finish out of order.
   const blocks = article.blocks.slice()
-  let next = 0
-  async function worker() {
-    while (next < blocks.length) {
-      const i = next++
-      const block = blocks[i]
-      if (!block || 'runs' in block) continue
-      const file = await get(block.url, block.type)
-      const thumbnail = !file && block.poster && (await get(block.poster, 'image'))
-      if (!file) partial = true
-      blocks[i] = { ...block, ...(file && { file }), ...(thumbnail && { thumbnail }) }
+  const posters = new Map<number, ClipFile>()
+  async function batch(images: boolean) {
+    let next = 0
+    async function worker() {
+      while (next < blocks.length) {
+        const i = next++
+        const block = blocks[i]
+        if (!block || 'runs' in block) continue
+        if (images && block.type !== 'image') {
+          const poster = block.poster && (await get(block.poster, 'image'))
+          if (poster) posters.set(i, poster)
+          continue
+        }
+        if (!images && block.type === 'image') continue
+        const video = block.type === 'video' ? publicVideo(block.url) : undefined
+        // A player page is never a downloadable file. Limit arbitrary site videos to
+        // the page's origin and keep private or temporary CDN URLs out of Markdown.
+        const direct = new URL(block.url)
+        const localVideo = direct.origin === new URL(page).origin && !direct.search && !direct.hash
+        const downloadable =
+          block.type !== 'video' || video?.kind === 'mp4' || (!video && localVideo)
+        const file = downloadable && (await get(block.url, block.type))
+        const thumbnail = posters.get(i)
+        if (!file && !video) partial = true
+        const url = block.type === 'video' ? (video?.href ?? page) : block.url
+        const { poster: _poster, ...rest } = block
+        blocks[i] = { ...rest, url, ...(file && { file }), ...(thumbnail && { thumbnail }) }
+      }
     }
+    await Promise.all([worker(), worker(), worker()])
   }
-  await Promise.all([worker(), worker(), worker()])
+  await batch(true)
+  await batch(false)
   return { article: { ...article, blocks }, parts, partial }
 }

@@ -71,6 +71,12 @@ const en = {
     emptyFolder: 'This folder is empty.',
   },
   note: {
+    videoPlay: 'Play video',
+    videoOnline: 'Watch online · {{provider}}',
+    videoOpen: 'Open on site · {{provider}}',
+    videoFailed: 'Video unavailable',
+    videoOffline: 'Online video is disabled in local mode',
+    videoClose: 'Close player',
     expand: 'Expand',
     collapse: 'Collapse',
     imageTooLarge: 'Image is too large (over 20 MB).',
