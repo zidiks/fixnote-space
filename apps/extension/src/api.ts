@@ -1,5 +1,7 @@
 import sodium from 'libsodium-wrappers'
+import { type Article, isArticle } from './article'
 import { FUNCTIONS_URL } from './config'
+import { collectMedia } from './media'
 
 /**
  * The extension's side of functions/capture-extension. Pages are sealed here, in the browser, to
@@ -22,6 +24,7 @@ export interface LinkPayload {
   site?: string
   text?: string
   selection?: string
+  article?: Article
   /** Saved with a social network's own Save button: `x`, `reddit`… */
   source?: string
 }
@@ -41,6 +44,7 @@ async function post(path: string, body: object, token?: string): Promise<Record<
     headers: { 'Content-Type': 'application/json', ...(token ? { 'x-fixnote-token': token } : {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
+    redirect: 'error',
   })
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok)
@@ -107,7 +111,63 @@ export async function seal(publicKey: string, message: string): Promise<string> 
   return sodium.to_base64(sodium.crypto_box_seal(sodium.from_string(message), key), v)
 }
 
-export async function saveLink(p: Pairing, link: LinkPayload): Promise<void> {
-  const sealed = await seal(p.publicKey, linkPayload(link, Date.now()))
+// Leave space for the encrypted file references within the 1.5M base64url character envelope.
+function fitArticle(article: Article): Article | null {
+  const fits = (value: Article) => new TextEncoder().encode(JSON.stringify(value)).length <= 1000000
+  if (fits(article)) return article
+  // Thousands of long tracking URLs or individually styled words can dwarf the actual text.
+  const simpler = {
+    ...article,
+    truncated: true,
+    blocks: article.blocks.map((block) =>
+      'runs' in block
+        ? { ...block, runs: [{ text: block.runs.map((run) => run.text).join('') }] }
+        : block,
+    ),
+  }
+  return fits(simpler) ? simpler : null
+}
+
+export async function saveLink(p: Pairing, link: LinkPayload): Promise<{ partial: boolean }> {
+  const receivedAt = Date.now()
+  const rich = link.clip === 'note' && !link.selection && link.article
+  const article = rich && link.url.length <= 4096 && isArticle(rich) && fitArticle(rich)
+  if (article) {
+    const key = await decodePublicKey(p.publicKey)
+    const media = await collectMedia(article, link.url, !!link.source, async (bytes) => {
+      const sealed = sodium.to_base64(
+        sodium.crypto_box_seal(bytes, key),
+        sodium.base64_variants.URLSAFE_NO_PADDING,
+      )
+      try {
+        const { id } = await post('part', { sealed }, p.token)
+        return typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+          ? id
+          : null
+      } catch (error) {
+        if (error instanceof ApiError && [401, 402].includes(error.status)) throw error
+        // A full media queue must not cost the user the article. The final save still
+        // checks the pairing and plan and reports any submission failure.
+        return null
+      }
+    })
+    const body = JSON.stringify({
+      v: 2,
+      kind: 'link',
+      clip: 'note',
+      receivedAt,
+      url: link.url,
+      title: link.title,
+      site: link.site,
+      description: link.description,
+      source: link.source,
+      article: media.article,
+    })
+    const sealed = await seal(p.publicKey, body)
+    await post('save', { sealed, parts: media.parts }, p.token)
+    return { partial: media.partial || !!article.truncated }
+  }
+  const sealed = await seal(p.publicKey, linkPayload(link, receivedAt))
   await post('save', { sealed }, p.token)
+  return { partial: !!rich }
 }

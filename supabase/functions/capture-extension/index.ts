@@ -79,11 +79,30 @@ const store: ExtensionStore = {
     // When the check itself fails, the table's own check still stops a Free account.
     return error ? true : data === true
   },
-  async addItem(userId, sealed) {
+  async addPart(userId, sealed) {
+    const { data, error } = await db.rpc('stage_extension_part', {
+      p_user: userId,
+      p_sealed: sealed,
+    })
+    if (error) throw error
+    return data
+  },
+  async addItem(userId, sealed, parts) {
+    if (parts.length) {
+      const { error } = await db.rpc('save_extension_clip', {
+        p_user: userId,
+        p_sealed: sealed,
+        p_parts: parts,
+      })
+      if (error?.code === '22023') return false
+      if (error) throw error
+      return true
+    }
     const { error } = await db
       .from('inbox_items')
       .insert({ user_id: userId, channel: 'extension', sealed })
     if (error) throw error
+    return true
   },
 }
 

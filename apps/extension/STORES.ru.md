@@ -1,6 +1,6 @@
 # Как выпустить Fixnote Web Clipper
 
-Первым обновите веб-версию и десктопный клиент Fixnote. При импорте они должны понимать поле `clip`. Старый клиент прочитает сообщение формата v1 как обычную ссылку и может повторно загрузить текст страницы. Если у человека одновременно работают разные версии, обновить нужно все устройства, которые разбирают входящие.
+До публикации расширения примените миграцию `20261226140000_extension_inbox_parts.sql` и обновите функцию `capture-extension`. Затем обновите веб-версию и десктопный клиент Fixnote. Для импорта статей и вложений нужен клиент с поддержкой v2. Клиенты с поддержкой только v1 и проверкой версии оставляют такие заметки во входящих до обновления. Ссылки и цитаты по-прежнему используют v1.
 
 ## Сборка
 
@@ -96,7 +96,7 @@ node apps/extension/store/render.mjs
 | scripting | Read selected text or extract the main article from the active tab when the user invokes the clipper. This powers the preview and direct save commands. |
 | contextMenus | Let users save a page, selected passage, link or image URL from the browser's context menu. |
 | storage | Keep the pairing token, public key, plan status, temporary connection request and site rules locally. Sync optional site switches via browser storage. |
-| Host permissions | The Fixnote Supabase endpoint pairs the browser, refreshes the public key, accepts encrypted clips and revokes access. fixnote.space provides JSON button selectors and labels. On X/Twitter, Reddit, YouTube and Instagram, bundled content scripts recognize Save or Bookmark clicks for sites the user enables. Each integration is off by default. |
+| Host permissions | The Fixnote Supabase endpoint pairs the browser, refreshes the public key, accepts encrypted clips and attachments and revokes access. fixnote.space provides JSON button selectors and labels. The clipper requests files from pbs.twimg.com and video.twimg.com to save media in notes. On X/Twitter, Reddit, YouTube and Instagram, bundled content scripts recognize Save or Bookmark clicks for sites the user enables. Each integration is off by default. |
 | Remote code | No. All executable code is bundled with the extension. The downloaded JSON contains site matching data only. |
 | Privacy policy URL | `https://fixnote.space/privacy/#web-clipper` |
 

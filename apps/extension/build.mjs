@@ -131,8 +131,13 @@ for (const platform of pack ? ['chromium', 'firefox', 'safari'] : ['chromium']) 
   cpSync(join(inter, 'LICENSE'), join(out, 'fonts/LICENSE.txt'))
   const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'))
   manifest.version = version
-  // Pin host_permissions to the exact site and Supabase project origins for this build.
-  manifest.host_permissions = [`${new URL(site).origin}/*`, `${new URL(supabase).origin}/*`]
+  // Pin the backend and site for this build. Retain the two X media hosts.
+  manifest.host_permissions = [
+    `${new URL(site).origin}/*`,
+    `${new URL(supabase).origin}/*`,
+    'https://pbs.twimg.com/*',
+    'https://video.twimg.com/*',
+  ]
   if (platform === 'chromium') manifest.minimum_chrome_version = '123'
   else {
     manifest.background = { scripts: ['background.js'], type: 'module', persistent: false }

@@ -1,4 +1,6 @@
+import type { ClipArticle } from '../capture/article'
 import type { SqlDriver } from '../platform'
+import { articleMarkdown, clipText } from './article'
 import { standaloneUrl } from './preview'
 
 /**
@@ -32,6 +34,8 @@ export interface LinkInput {
   text?: string | undefined
   /** What the person had selected on the page. */
   selection?: string | undefined
+  /** A validated Web Clipper document, including the files available on this device. */
+  article?: ClipArticle
 }
 
 /** Longest page text kept in a note. */
@@ -122,8 +126,12 @@ export function clipMarkdown(link: LinkInput): string {
   const url = cleanUrl(link.url).replace(/[()<>\s]/g, (c) =>
     encodeURIComponent(c).replace('(', '%28').replace(')', '%29'),
   )
-  const parts = [`# ${escapeInline(title)}`, `[${escapeInline(host)}](${url})`]
+  const parts = [
+    `# ${link.article ? clipText(title) : escapeInline(title)}`,
+    `[${escapeInline(host)}](${url})`,
+  ]
   if (link.selection?.trim()) parts.push(quoteMarkdown(link.selection))
+  else if (link.article) parts.push(articleMarkdown(link.article, title))
   else {
     const description = oneLine(link.description, 600)
     if (description && description !== title) parts.push(escapeInline(description))

@@ -4,6 +4,7 @@ import { type ExtensionRequest, type ExtensionStore, handle, sha256Hex } from '.
 function setup() {
   const requests = new Map<string, ExtensionRequest>()
   const links = new Map<string, string>()
+  const parts = new Map<string, { user: string; sealed: string }>()
   const items: { user: string; sealed: string }[] = []
   const store: ExtensionStore = {
     createRequest: async ({ secretHash, label }) => {
@@ -18,9 +19,21 @@ function setup() {
     userFor: async (hash) => links.get(hash) ?? null,
     publicKey: async () => 'PUBLIC',
     isPro: async (user) => user !== 'free-user',
-    addItem: async (user, sealed) => void items.push({ user, sealed }),
+    addPart: async (user, sealed) => {
+      if (user === 'full-user') return null
+      const id = crypto.randomUUID()
+      parts.set(id, { user, sealed })
+      return id
+    },
+    addItem: async (user, sealed, ids) => {
+      if (ids.some((id) => parts.get(id)?.user !== user)) return false
+      for (const id of ids) parts.delete(id)
+      items.push({ user, sealed })
+      return true
+    },
   }
   let n = 0
+  const ip = crypto.randomUUID()
   const deps = {
     store,
     newToken: () => `token-${++n}-abcdefghijklmnopqrstuvwxyz`,
@@ -35,7 +48,11 @@ function setup() {
     handle(
       new Request(`http://fn/capture-extension/${action}`, {
         method: 'POST',
-        headers: { ...(token ? { 'x-fixnote-token': token } : {}), ...extraHeaders },
+        headers: {
+          'x-forwarded-for': ip,
+          ...(token ? { 'x-fixnote-token': token } : {}),
+          ...extraHeaders,
+        },
         body: JSON.stringify(body),
       }),
       deps,
@@ -51,7 +68,7 @@ function setup() {
     answer(id, user)
     return (await (await call('poll', { id, secret })).json()).token as string
   }
-  return { call, answer, connect, requests, links, items }
+  return { call, answer, connect, requests, links, items, parts }
 }
 
 Deno.test('a request waits for the app, then gives its secret holder a token', async () => {
@@ -105,6 +122,64 @@ Deno.test('saves sealed items for a connected, Pro browser only', async () => {
 
   const free = await connect('free-user')
   assertEquals((await call('save', { sealed: 'abc' }, free)).status, 402)
+})
+
+Deno.test('only a paired Pro browser can stage bounded sealed parts', async () => {
+  const { call, connect, parts } = setup()
+  const body = { sealed: 'abc_DEF-123' }
+  assertEquals((await call('part', body)).status, 401)
+  assertEquals((await call('part', body, await connect('free-user'))).status, 402)
+  assertEquals((await call('part', body, await connect('full-user'))).status, 429)
+  const token = await connect('uploader')
+  for (const sealed of ['', 'not base64!', 'a'.repeat(1_500_001)]) {
+    assertEquals((await call('part', { sealed }, token)).status, 400)
+  }
+  assertEquals(parts.size, 0)
+  const { id } = await (await call('part', body, token)).json()
+  assertEquals(parts.get(id), { user: 'uploader', sealed: body.sealed })
+  await call('unpair', {}, token)
+  assertEquals((await call('part', body, token)).status, 401)
+})
+
+Deno.test('a save atomically claims only its own distinct, unused parts', async () => {
+  const { call, connect, parts, items } = setup()
+  const alice = await connect('alice')
+  const bob = await connect('bob')
+  const stage = async (token: string) =>
+    (await (await call('part', { sealed: 'abc' }, token)).json()).id
+  const a = await stage(alice)
+  const b = await stage(bob)
+  const save = (ids: unknown) => call('save', { sealed: 'clip', parts: ids }, alice)
+  for (const ids of [
+    null,
+    a,
+    [1],
+    ['not-id'],
+    [a, a.toUpperCase()],
+    [a, b],
+    [a, crypto.randomUUID()],
+  ]) {
+    assertEquals((await save(ids)).status, 400)
+  }
+  assertEquals(items.length, 0)
+  assertEquals(parts.size, 2)
+  const ids = [a]
+  while (ids.length < 97) ids.push(await stage(alice))
+  assertEquals((await save(ids)).status, 400)
+  assertEquals((await save(ids.slice(0, 96))).status, 200)
+  assertEquals((await save([a])).status, 400)
+  assertEquals(items, [{ user: 'alice', sealed: 'clip' }])
+  assertEquals(parts.size, 2)
+})
+
+Deno.test('a burst of uploads cannot use up the final save or another account’s quota', async () => {
+  const { call, connect } = setup()
+  const token = await connect('busy-user')
+  const body = { sealed: 'chunk' }
+  for (let i = 0; i < 192; i++) assertEquals((await call('part', body, token)).status, 200)
+  assertEquals((await call('part', body, token)).status, 429)
+  assertEquals((await call('save', { sealed: 'note', parts: [] }, token)).status, 200)
+  assertEquals((await call('part', body, await connect('other-user'))).status, 200)
 })
 
 Deno.test('unpairing stops the token', async () => {

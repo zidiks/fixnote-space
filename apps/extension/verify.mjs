@@ -62,11 +62,51 @@ try {
     if (url.pathname.endsWith('/request')) return route.fulfill({ json: request })
     if (url.pathname.endsWith('/poll'))
       return route.fulfill({ json: approved ? auth : { status: 'pending' } })
+    if (url.hostname === 'x.com' && url.pathname === '/i/article/777')
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<article data-testid="tweet">
+          <a href="/abc/status/777"><time datetime="2026-02-01">Yesterday</time></a>
+          <div data-testid="User-Name">Writer @abc</div>
+          <div data-testid="twitterArticleReadView">
+            <img src="https://pbs.twimg.com/media/cover?format=png&amp;name=small" alt="Cover">
+            <h1 data-testid="twitter-article-title">My article</h1>
+            <div data-testid="twitterArticleRichTextView">
+              <div class="longform-header-two">Section</div>
+              <p>Hello <strong>world</strong> <a href="/abc">author</a></p>
+              <img src="https://pbs.twimg.com/media/photo" alt="Photo">
+              <video src="blob:https://x.com/clip" poster="https://pbs.twimg.com/media/still"></video>
+              <p>End</p>
+            </div>
+          </div>
+        </article><article>Not related</article>`,
+      })
+    if (url.hostname === 'x.com' && url.pathname === '/abc/status/100')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<article><a href="/abc/status/100"><time>Now</time></a>
+          <div data-testid="tweetText">Visible beginning<a data-testid="tweet-text-show-more-link">Show more</a></div>
+        </article><article><div data-testid="tweetText">Unrelated reply</div></article>`,
+      })
+    if (url.hostname === 'fixture.example' && url.pathname === '/story')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<title>Story</title><article>
+          <header><span class="byline"><img itemprop="image" src="/avatar.png">Writer</span></header>
+          <figure><img src="/cover.png" alt="Cover"><figcaption>Photo credit</figcaption></figure>
+          <div itemprop="articleBody">
+          <p>Intro</p><img data-src="/figure.png" alt="Chart">
+          <blockquote><p>Quote</p></blockquote>
+          <video src="/movie.mp4"></video><p>Finally</p>
+          <div class="comments"><img src="/private.png">Comments</div>
+          <form><textarea>Secret</textarea></form>
+          </div></article>`,
+      })
     if (url.hostname === 'x.com')
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
         body: `<title>Зачем городу нужны деревья</title>
-      <article data-testid="tweet"><a href="/abc/status/1"><time>1</time></a><div data-testid="tweetText">Other post</div><button data-testid="bookmark">Bookmark</button></article>
+      <article data-testid="tweet"><a href="/abc/status/1"><time>1</time></a><div data-testid="tweetText">Other post</div><div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/post" alt="Post photo"></div><button data-testid="bookmark">Bookmark</button></article>
       <article><a href="/abc/status/42"><time>2</time></a><div data-testid="tweetText"><p>Тень деревьев снижает температуру тротуара в жаркий день.</p><p>Чем шире крона, тем больше прохладных мест для отдыха.</p><form>Private</form><div hidden>Secret</div></div></article>`,
       })
     if (fixtures[url.hostname])
@@ -79,9 +119,29 @@ try {
   // Only test data leaves the extension, captured in this worker's memory.
   await bg.evaluate(() => {
     globalThis.requests = []
+    globalThis.parts = {}
+    globalThis.downloads = []
     globalThis.fetch = async (url, init) => {
       if (globalThis.offline) throw new TypeError('Offline test')
-      if (url.endsWith('/save')) globalThis.requests.push(JSON.parse(init.body))
+      if (url.endsWith('/part')) {
+        const id = crypto.randomUUID()
+        globalThis.parts[id] = JSON.parse(init.body).sealed
+        return Response.json({ id })
+      }
+      if (init?.credentials === 'omit') {
+        globalThis.downloads.push(url)
+        const video = url.endsWith('.mp4')
+        return new Response(
+          video
+            ? new Uint8Array([0, 0, 0, 16, 102, 116, 121, 112])
+            : new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+          { headers: { 'Content-Type': video ? 'video/mp4' : 'image/png' } },
+        )
+      }
+      if (url.endsWith('/save')) {
+        globalThis.requests.push(JSON.parse(init.body))
+        globalThis.onSave?.()
+      }
       return Response.json({ ok: true })
     }
   })
@@ -243,10 +303,85 @@ try {
   await page.reload()
   await page.locator('button').click()
   await options.waitForFunction(async () => (await chrome.action.getBadgeText({})) === '✓')
-  const social = open(await bg.evaluate(() => globalThis.requests[2]))
+  // The badge is shared with the last toolbar save. Wait for this specific encrypted request.
+  const social = open(
+    await bg.evaluate(async () => {
+      if (!globalThis.requests[2])
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Missing X bookmark')), 7500)
+          globalThis.onSave = () => {
+            clearTimeout(timer)
+            delete globalThis.onSave
+            resolve()
+          }
+        })
+      return globalThis.requests[2]
+    }),
+  )
   assert.equal(social.url, 'https://x.com/abc/status/1')
   assert.equal(social.source, 'x')
-  assert.equal(social.text, 'Other post')
+  assert.equal(social.article.blocks[0].runs[0].text, 'Other post')
+  assert.equal(social.article.blocks[1].file.mime, 'image/png')
+  assert.equal(social.article.blocks.length, 2)
+
+  await page.goto('https://x.com/i/article/777')
+  const longform = await popup()
+  await longform.locator('#link').click()
+  assert.equal(await longform.locator('#excerpt').textContent(), page.url())
+  await longform.locator('#note').click()
+  assert.equal(await longform.locator('#title').inputValue(), 'My article')
+  assert.match(await longform.locator('#excerpt').textContent(), /Hello world/)
+  assert.deepEqual(await bg.evaluate(() => globalThis.downloads), [
+    'https://pbs.twimg.com/media/post',
+  ])
+  await longform.locator('#save').click()
+  await longform.locator('#open').waitFor()
+  const rich = await bg.evaluate(() => globalThis.requests[3])
+  const clip = open(rich)
+  assert.equal(clip.v, 2)
+  assert.equal(clip.article.author, 'Writer @abc')
+  assert.equal(clip.article.date, '2026-02-01')
+  assert.deepEqual(
+    clip.article.blocks.map((b) => b.type),
+    ['image', 'heading', 'paragraph', 'image', 'video', 'paragraph'],
+  )
+  assert.ok(clip.article.blocks[2].runs.some((r) => r.bold && r.text === 'world'))
+  assert.ok(clip.article.blocks[2].runs.some((r) => r.href === 'https://x.com/abc'))
+  assert.equal(clip.article.blocks[4].thumbnail.mime, 'image/png')
+  assert.equal(clip.article.blocks[4].url, page.url())
+  assert.equal(rich.parts.length, 3)
+  assert.ok(
+    (await bg.evaluate(() => globalThis.downloads)).some((url) => url.endsWith('name=orig')),
+  )
+  assert.doesNotMatch(JSON.stringify(rich), /Writer|twimg|article/)
+  await longform.close()
+
+  await page.goto('https://fixture.example/story')
+  const story = await popup()
+  await story.locator('#save').click()
+  await story.locator('#open').waitFor()
+  const saved = open(await bg.evaluate(() => globalThis.requests[4]))
+  assert.deepEqual(
+    saved.article.blocks.map((b) => b.type),
+    ['image', 'paragraph', 'paragraph', 'image', 'quote', 'video', 'paragraph'],
+  )
+  assert.equal(saved.article.blocks[0].url, 'https://fixture.example/cover.png')
+  assert.equal(saved.article.blocks[1].runs[0].text, 'Photo credit')
+  assert.equal(saved.article.blocks[5].file.mime, 'video/mp4')
+  assert.equal(saved.article.blocks[3].url, 'https://fixture.example/figure.png')
+  assert.doesNotMatch(JSON.stringify(saved), /Secret|Comments|private.png|avatar.png/)
+  assert.ok(
+    !(await bg.evaluate(() => globalThis.downloads)).some((url) => url.includes('private.png')),
+  )
+  await story.close()
+
+  await page.goto('https://x.com/abc/status/100')
+  const collapsed = await popup()
+  assert.equal(await collapsed.locator('#excerpt').textContent(), 'Visible beginning')
+  assert.ok(await collapsed.locator('#trimmed').isVisible())
+  await collapsed.locator('#link').click()
+  assert.ok(await collapsed.locator('#trimmed').isHidden())
+  await collapsed.close()
   await bg.evaluate(() => {
     globalThis.offline = true
   })

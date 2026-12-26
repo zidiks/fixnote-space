@@ -134,8 +134,20 @@
   "editTitle": {
     "message": "Editar título"
   },
+  "image": {
+    "message": "Imagen"
+  },
+  "video": {
+    "message": "Vídeo"
+  },
+  "audio": {
+    "message": "Audio"
+  },
+  "partial": {
+    "message": "Enviado a Fixnote. Parte del contenido solo está disponible en el enlace original."
+  },
   "trimmed": {
-    "message": "Texto recortado al límite de la nota"
+    "message": "Solo se guardará parte del texto. Si la publicación está contraída, ábrela completa."
   },
   "loading": {
     "message": "Leyendo la página…"

@@ -1,4 +1,9 @@
-import { type AccountKeys, decryptAttachment, encryptAttachment } from '../crypto'
+import {
+  type AccountKeys,
+  decryptAttachment,
+  encryptAttachment,
+  verifiedClipFileId,
+} from '../crypto'
 import type { BlobStore, SqlDriver } from '../platform'
 
 /** How Markdown refers to a local attachment: ![](attachment:<id>). */
@@ -82,8 +87,32 @@ export class Attachments {
   ) {}
 
   async add(data: Blob, mime: string): Promise<AttachmentInfo> {
-    if (data.size > MAX_ATTACHMENT_BYTES) throw new Error('Attachment is too large')
     const id = (this.opts.newId ?? (() => crypto.randomUUID()))()
+    return this.store(id, data, mime)
+  }
+
+  /** Verify every assembled file before resolving even a previously cached id. */
+  async addCaptured(
+    keys: AccountKeys,
+    bytes: Uint8Array<ArrayBuffer>,
+    mime: string,
+    sha256: string,
+  ): Promise<AttachmentInfo | null> {
+    const id = await verifiedClipFileId(keys, mime, bytes, sha256)
+    if (!id) return null
+    const existing = await this.info(id)
+    if (existing) {
+      if (existing.mime !== mime || existing.size !== bytes.length) return null
+      if (!(await this.blobs.get(blobKey(id)))) {
+        await this.blobs.put(blobKey(id), new Blob([bytes], { type: mime }))
+      }
+      return existing
+    }
+    return this.store(id, new Blob([bytes], { type: mime }), mime)
+  }
+
+  private async store(id: string, data: Blob, mime: string): Promise<AttachmentInfo> {
+    if (data.size > MAX_ATTACHMENT_BYTES) throw new Error('Attachment is too large')
     await this.blobs.put(blobKey(id), data)
     await this.db.execute(
       'INSERT INTO attachments (id, mime, size, created_at, uploaded) VALUES (?, ?, ?, ?, 0)',

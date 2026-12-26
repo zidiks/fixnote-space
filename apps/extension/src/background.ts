@@ -69,9 +69,9 @@ async function send(link: LinkPayload, interactive = true): Promise<Answer> {
     return { ok: false, error: msg('errorNotPaired'), pairing: null }
   }
   try {
-    await saveLink(p, link)
-    await badge('✓', '#16a34a', msg('actionTitle'))
-    return { ok: true }
+    const { partial } = await saveLink(p, link)
+    await badge('✓', partial ? '#b45309' : '#16a34a', msg(partial ? 'partial' : 'actionTitle'))
+    return { ok: true, partial }
   } catch (err) {
     const disconnected = err instanceof ApiError && err.code === 'not-paired'
     if (disconnected && (await pairing())?.token === p.token)

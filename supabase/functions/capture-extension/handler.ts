@@ -13,7 +13,8 @@
  * - `POST /poll {id, secret}`: `pending`, `denied`, or once approved in the app this browser's token
  *   (only its SHA-256 is stored, capture_links channel 'extension') with the public key.
  * - `POST /key` (`x-fixnote-token`): the public key again, and whether the account is Pro.
- * - `POST /save {sealed}` (`x-fixnote-token`): queue one sealed page.
+ * - `POST /part {sealed}` (`x-fixnote-token`): stage one sealed file chunk, returning its id.
+ * - `POST /save {sealed, parts?}` (`x-fixnote-token`): queue a sealed page and claim its chunks.
  * - `POST /unpair` (`x-fixnote-token`): forget this browser.
  *
  * Disconnecting in the app deletes the link row, and the token stops working at once.
@@ -43,7 +44,10 @@ export interface ExtensionStore {
   userFor(tokenHash: string): Promise<string | null>
   publicKey(userId: string): Promise<string | null>
   isPro(userId: string): Promise<boolean>
-  addItem(userId: string, sealed: string): Promise<void>
+  /** null if this user's pending inbox is full. */
+  addPart(userId: string, sealed: string): Promise<string | null>
+  /** false for missing, expired or already claimed chunks, or an oversized set. */
+  addItem(userId: string, sealed: string, parts: string[]): Promise<boolean>
 }
 
 export interface ExtensionDeps {
@@ -56,6 +60,8 @@ export interface ExtensionDeps {
 
 /** One page with its text, sealed and base64url: well under the inbox row limit. */
 const MAX_SEALED = 1_500_000
+const MAX_PARTS = 96
+const PARTS_PER_MINUTE = MAX_PARTS * 2
 const SAVES_PER_MINUTE = 30
 const REQUESTS_PER_MINUTE = 10
 
@@ -95,6 +101,17 @@ function randomCode(): string {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+function partIds(value: unknown): string[] | null {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > MAX_PARTS) return null
+  const ids = new Set<string>()
+  for (const id of value) {
+    if (typeof id !== 'string' || !UUID.test(id)) return null
+    ids.add(id.toLowerCase())
+  }
+  return ids.size === value.length ? [...ids] : null
+}
+
 const recent = new Map<string, number[]>()
 function allowed(key: string, limit: number, now: number): boolean {
   const list = (recent.get(key) ?? []).filter((t) => now - t < 60_000)
@@ -123,9 +140,11 @@ export async function handle(req: Request, deps: ExtensionDeps): Promise<Respons
   if (req.method !== 'POST') return fail(405, 'method')
   const action = new URL(req.url).pathname.split('/').filter(Boolean).at(-1)
   const now = (deps.now ?? Date.now)()
+  if (Number(req.headers.get('content-length')) > MAX_SEALED + 8192) return fail(413, 'bad-item')
   let body: Record<string, unknown> = {}
   try {
-    body = (await req.json()) as Record<string, unknown>
+    const data = await req.json()
+    if (data && typeof data === 'object') body = data
   } catch {
     // Some actions have no body.
   }
@@ -208,13 +227,21 @@ export async function handle(req: Request, deps: ExtensionDeps): Promise<Respons
     if (!publicKey) return fail(409, 'no-keys')
     return json(200, { publicKey, pro: await deps.store.isPro(user) })
   }
-  if (action === 'save') {
+  if (action === 'save' || action === 'part') {
     const sealed = typeof body.sealed === 'string' ? body.sealed : ''
     if (!sealed || sealed.length > MAX_SEALED || !/^[A-Za-z0-9_-]+$/.test(sealed))
       return fail(400, 'bad-item')
+    if (action === 'part') {
+      if (!allowed(`part:${user}`, PARTS_PER_MINUTE, now)) return fail(429, 'too-many')
+      if (!(await deps.store.isPro(user))) return fail(402, 'needs-pro')
+      const id = await deps.store.addPart(user, sealed)
+      return id ? json(200, { id }) : fail(429, 'inbox-full')
+    }
+    const parts = partIds(body.parts)
+    if (!parts) return fail(400, 'bad-parts')
     if (!allowed(`save:${user}`, SAVES_PER_MINUTE, now)) return fail(429, 'too-many')
     if (!(await deps.store.isPro(user))) return fail(402, 'needs-pro')
-    await deps.store.addItem(user, sealed)
+    if (!(await deps.store.addItem(user, sealed, parts))) return fail(400, 'bad-parts')
     return json(200, { ok: true })
   }
   return fail(404, 'unknown')

@@ -134,8 +134,20 @@
   "editTitle": {
     "message": "Edit title"
   },
+  "image": {
+    "message": "Image"
+  },
+  "video": {
+    "message": "Video"
+  },
+  "audio": {
+    "message": "Audio"
+  },
+  "partial": {
+    "message": "Sent to Fixnote. Some content is only available at the source link."
+  },
   "trimmed": {
-    "message": "Shortened to fit the note"
+    "message": "Only part of the text will be saved. If the post is collapsed, open the full version."
   },
   "loading": {
     "message": "Reading page…"

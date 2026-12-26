@@ -24,7 +24,12 @@
   },
   "options_page": "options.html",
   "permissions": ["activeTab", "scripting", "contextMenus", "storage"],
-  "host_permissions": ["https://fixnote.space/*", "https://nsteehqbmljuczxgkvae.supabase.co/*"],
+  "host_permissions": [
+    "https://fixnote.space/*",
+    "https://nsteehqbmljuczxgkvae.supabase.co/*",
+    "https://pbs.twimg.com/*",
+    "https://video.twimg.com/*"
+  ],
   "commands": {
     "save-page": {
       "suggested_key": {

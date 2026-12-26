@@ -1,3 +1,6 @@
+import type { Article } from './article'
+import { readPage } from './extract'
+
 /**
  * Saving a post when the person presses a social network's own Save / Bookmark (only on the sites
  * they switched on in the extension). How to recognise the button and find the post differs per
@@ -143,13 +146,14 @@ export interface SavedPost {
   url: string
   title: string
   text: string
+  article?: Article
 }
 
 /** A menu in a feed may not identify its post. Never substitute the feed itself. */
 export function postAddress(source: string, url: URL): boolean {
   switch (source) {
     case 'x':
-      return /\/status\/\d+/.test(url.pathname)
+      return /\/(?:status|article)\/\d+/.test(url.pathname)
     case 'reddit':
       return url.pathname.includes('/comments/')
     case 'instagram':
@@ -166,7 +170,8 @@ export function postAddress(source: string, url: URL): boolean {
 
 /** The post around the button: its link and text, or the page when the post cannot be found. */
 export function postOf(rule: SiteRule, button: Element, page: Document): SavedPost {
-  const item = safeClosest(button, rule.item)
+  const item =
+    safeClosest(button, rule.item) ?? (rule.id === 'x' ? button.closest('article') : null)
   const scope: Element | Document = item ?? page
   const anchor = item ? safeQuery(item, rule.link) : null
   const href = anchor?.getAttribute('href')
@@ -177,6 +182,10 @@ export function postOf(rule: SiteRule, button: Element, page: Document): SavedPo
     } catch {
       // keep the page
     }
+  }
+  if (rule.id === 'x' && postAddress(rule.id, new URL(url))) {
+    const { title, text, article } = readPage({ url, item })
+    return { url, title, text: text.slice(0, 60000), ...(article && { article }) }
   }
   const text = (
     item || rule.id === 'youtube' ? (safeQuery(scope, rule.text)?.textContent ?? '') : ''

@@ -1,4 +1,5 @@
 import type { LinkPayload, Pairing } from './api'
+import { isArticle } from './article'
 import { webUrl } from './extract'
 import { DEFAULT_SITES, ruleFor, type SavedPost } from './sites'
 
@@ -12,6 +13,7 @@ export type Message =
 
 export interface Answer {
   ok: boolean
+  partial?: boolean
   pairing?: Pick<Pairing, 'label' | 'pro'> | null
   sites?: unknown
   error?: string
@@ -31,7 +33,9 @@ export function isExtensionMessage(value: unknown): value is Message {
       !webUrl(item.url)
     )
       return false
-    if (!Object.values(item).every((v) => typeof v === 'string')) return false
+    for (const [k, v] of Object.entries(item)) {
+      if (k === 'article' ? !isArticle(v) : typeof v !== 'string') return false
+    }
     return t === 'save' || typeof data.source === 'string'
   }
   return t === 'unpair' || t === 'status' || t === 'get-sites'

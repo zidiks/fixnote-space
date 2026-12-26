@@ -32,8 +32,16 @@ function compose(page: PageCapture) {
   const picker = document.querySelector('fieldset') as HTMLFieldSetElement
   function render() {
     const link = clipPage(page, mode)
+    const body = link.article?.blocks.map((block) =>
+      'runs' in block
+        ? block.runs.map((r) => r.text).join('')
+        : [`[${msg(block.type)}]`, block.alt].filter(Boolean).join(' '),
+    )
+    const byline = [link.article?.author, link.article?.date].filter(Boolean).join(' · ')
     const preview =
-      link.selection || [link.description, link.text].filter(Boolean).join('\n\n') || page.url
+      link.selection ||
+      (body ? [byline, ...body] : [link.description, link.text]).filter(Boolean).join('\n\n') ||
+      page.url
     const excerpt = element('excerpt')
     excerpt.classList.toggle('quote', Boolean(link.selection))
     excerpt.classList.toggle('url', preview === page.url)
@@ -41,7 +49,9 @@ function compose(page: PageCapture) {
     excerpt.scrollTop = 0
     const truncated = link.selection
       ? page.selection.length > 4000
-      : page.text.length > 60000 || page.description.length > 600
+      : link.article
+        ? link.article.truncated
+        : page.text.length > 60000 || page.description.length > 600
     element('trimmed').hidden = mode === 'link' || !truncated
   }
   for (const input of document.querySelectorAll<HTMLInputElement>('input[name=mode]')) {
@@ -66,7 +76,7 @@ function compose(page: PageCapture) {
       const result = (await chrome.runtime.sendMessage({ type: 'save', link })) as Answer
       if (result.ok) {
         form.hidden = true
-        notify(msg('queued'), 'done')
+        notify(msg(result.partial ? 'partial' : 'queued'), 'done')
         element('open').hidden = false
       } else {
         notify(result.error || msg('errorFailed'), 'error')

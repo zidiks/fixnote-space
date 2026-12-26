@@ -1,10 +1,11 @@
 import type { Attachments } from '../attachments'
 import { attachmentUrl } from '../attachments'
 import { type AccountKeys, DecryptionError, openSealedBox } from '../crypto'
-import { clipMarkdown } from '../links/note'
+import { clipMarkdown, findClippedNote } from '../links/note'
 import { standaloneUrl } from '../links/preview'
 import type { NotesRepo } from '../notes/repo'
 import type { SqlDriver } from '../platform'
+import { type ClipArticle, clipUrl, importArticleMedia, parseArticle } from './article'
 
 /**
  * What a capture channel (the Telegram and Discord bots, the browser extension) seals for the
@@ -14,6 +15,7 @@ import type { SqlDriver } from '../platform'
 export type CapturePayload =
   | { v: 1; kind: 'text'; text: string; receivedAt: number }
   | ({ v: 1; kind: 'link'; receivedAt: number } & CapturedLink)
+  | ({ v: 2; kind: 'link'; receivedAt: number; clip: 'note'; article: ClipArticle } & CapturedLink)
   | {
       v: 1
       kind: 'voice'
@@ -37,6 +39,8 @@ export interface CapturedLink {
   /** The page's readable text, as the browser showed it. */
   text?: string
   selection?: string
+  /** Structured Web Clipper content. V1 messages never supply this field. */
+  article?: ClipArticle
   /** Where it was saved from when that was a social network's own Save / Bookmark: `x`, `reddit`… */
   source?: string
 }
@@ -56,19 +60,43 @@ export function parseCapturePayloadDetailed(json: string): ParseCaptureResult {
   } catch {
     return { kind: 'invalid' }
   }
-  if (typeof p.v === 'number' && p.v > 1) return { kind: 'future_version' }
-  const payload = parseCapturePayload(json)
+  if (!p || typeof p !== 'object') return { kind: 'invalid' }
+  if (typeof p.v === 'number' && p.v > 2) return { kind: 'future_version' }
+  const payload = parsePayload(p)
   return payload ? { kind: 'ok', payload } : { kind: 'invalid' }
 }
 
 export function parseCapturePayload(json: string): CapturePayload | null {
-  let p: Record<string, unknown>
-  try {
-    p = JSON.parse(json) as Record<string, unknown>
-  } catch {
-    return null
+  const result = parseCapturePayloadDetailed(json)
+  return result.kind === 'ok' ? result.payload : null
+}
+
+function parsePayload(p: Record<string, unknown>): CapturePayload | null {
+  if (typeof p.receivedAt !== 'number' || !Number.isFinite(p.receivedAt)) return null
+  if (p.v === 2) {
+    if (p.kind !== 'link' || p.clip !== 'note') return null
+    const url = clipUrl(p.url)
+    const article = parseArticle(p.article)
+    if (!url || !article) return null
+    return {
+      v: 2,
+      kind: 'link',
+      clip: 'note',
+      receivedAt: p.receivedAt,
+      url,
+      title: str(p.title, 300)?.v,
+      site: str(p.site, 100)?.v,
+      description: str(p.description, 1000)?.v,
+      source: str(p.source, 40)?.v,
+      article,
+      // The folder picker still consumes a small plain-text sample, without binary references.
+      text: article.blocks
+        .map((b) => ('runs' in b ? b.runs.map((r) => r.text).join('') : b.alt))
+        .join('\n')
+        .slice(0, 1500),
+    }
   }
-  if (p.v !== 1 || typeof p.receivedAt !== 'number') return null
+  if (p.v !== 1) return null
   const caption = typeof p.caption === 'string' && p.caption.trim() ? { caption: p.caption } : {}
   if (p.kind === 'text' && typeof p.text === 'string') {
     return { v: 1, kind: 'text', text: p.text, receivedAt: p.receivedAt }
@@ -131,6 +159,8 @@ export interface InboxItem {
 /** Sealed items on the server, waiting for a device. */
 export interface InboxRemote {
   list(): Promise<InboxItem[]>
+  /** A missing part gets a source link. Network failures must throw so the item is retried. */
+  part?(itemId: string, id: string): Promise<string | null>
   remove(id: string): Promise<void>
 }
 
@@ -198,6 +228,8 @@ export async function importInbox(opts: {
       const bare = payload.kind === 'text' ? standaloneUrl(payload.text) : null
       let link: CapturedLink | null = bare ? { url: bare } : null
       if (payload.kind === 'link') {
+        if (payload.v === 2)
+          await importArticleMedia(payload.article, item.id, keys, remote, attachments)
         const { v: _v, kind: _k, receivedAt: _r, ...rest } = payload
         link = rest
       }
@@ -208,6 +240,7 @@ export async function importInbox(opts: {
         content = ''
       } else if (payload.kind === 'link' && payload.clip === 'note') {
         content = clipMarkdown(payload)
+        if (payload.v === 2 && (await findClippedNote(db, content))) content = ''
       } else if (payload.kind === 'link') {
         content = [payload.title ? `# ${payload.title}` : '', payload.url, payload.selection ?? '']
           .filter(Boolean)

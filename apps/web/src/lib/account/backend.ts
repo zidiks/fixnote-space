@@ -304,6 +304,22 @@ export function supabaseBackend(
         if (error) throw toError(error)
         return data ?? []
       },
+      async part(itemId, id) {
+        const { data, error } = await client
+          .from('inbox_parts')
+          .select('sealed')
+          .eq('item_id', itemId)
+          .eq('id', id)
+          .maybeSingle()
+        if (error) throw toError(error)
+        if (data) return data.sealed
+        // Another device may already have consumed the entire clip, including its parts.
+        // Don't create an incomplete second note in that case.
+        const item = await client.from('inbox_items').select('id').eq('id', itemId).maybeSingle()
+        if (item.error) throw toError(item.error)
+        if (!item.data) throw new Error('Clip already imported')
+        return null
+      },
       async remove(id) {
         const { error } = await client.from('inbox_items').delete().eq('id', id)
         if (error) throw toError(error)

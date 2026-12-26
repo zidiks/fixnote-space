@@ -293,6 +293,20 @@ export function openProtectedFragment(
 
 const ATTACHMENT_VERSION = 1
 
+/** Repeated clips on any device of this account should name the same file. Never use a
+ * page-supplied id (or expose the public file's digest as a storage path). */
+export async function verifiedClipFileId(
+  keys: AccountKeys,
+  mime: string,
+  bytes: Uint8Array<ArrayBuffer>,
+  expectedDigest: string,
+): Promise<string | null> {
+  const digest = sodium.to_hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+  if (digest !== expectedDigest) return null
+  const input = sodium.from_string(`clip-file:v1:${mime}:${digest}`)
+  return `clip_${sodium.to_hex(sodium.crypto_generichash(16, input, keys.shareKey))}`
+}
+
 /**
  * An attachment as stored on the server: one opaque blob. A fresh data key per file, wrapped with
  * the account key; the type travels inside the ciphertext. Layout:
@@ -457,14 +471,19 @@ export function sealToPublicKey(publicKey: string, message: string): string {
   return b64(sodium.crypto_box_seal(sodium.from_string(message), unb64(publicKey)))
 }
 
-/**
- * Opens a message sealed to this account's public key (crypto_box_seal), e.g. by the Telegram bot.
- */
+/** Opens a binary capture sealed to this account's public key. */
+export function openSealedBytes(keys: AccountKeys, sealedB64: string): Uint8Array {
+  try {
+    return sodium.crypto_box_seal_open(unb64(sealedB64), keys.box.publicKey, keys.box.privateKey)
+  } catch {
+    throw new DecryptionError('sealed message')
+  }
+}
+
+/** Opens a UTF-8 message sealed to this account, e.g. by the Telegram bot. */
 export function openSealedBox(keys: AccountKeys, sealedB64: string): string {
   try {
-    return sodium.to_string(
-      sodium.crypto_box_seal_open(unb64(sealedB64), keys.box.publicKey, keys.box.privateKey),
-    )
+    return sodium.to_string(openSealedBytes(keys, sealedB64))
   } catch {
     throw new DecryptionError('sealed message')
   }
