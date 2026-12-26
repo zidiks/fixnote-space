@@ -8,6 +8,7 @@ import {
   track,
   useAnalytics,
   useAnalyticsEnabled,
+  wasAnalyticsPromptShown,
 } from '../lib/analytics'
 import { useLlm } from '../lib/assistant/llm'
 import { useGift } from '../lib/gifts'
@@ -21,11 +22,10 @@ export function AppAnalytics() {
   const enabled = useAnalyticsEnabled()
   const offered = useAnalytics((s) => s.available && s.choice === 'unknown')
   const gifting = useGift((s) => !!s.active)
-  const settled = useUi(
-    (s) => s.layout !== null && !s.settings && !s.spotlightOpen && !s.drawerOpen,
-  )
-  const [shown, setShown] = useState(false)
-  const [seenGift, setSeenGift] = useState(gifting)
+  const hasLayout = useUi((s) => s.layout !== null)
+  const settled = useUi((s) => !s.settings && !s.spotlightOpen && !s.drawerOpen)
+  const [delay] = useState(() => (useUi.getState().layout === null ? 15000 : 1500))
+  const [ready, setReady] = useState(false)
   const screen = useUi((s) => s.route.kind)
   const section = useUi((s) => s.settings)
   const previous = useRef<string | null>(null)
@@ -93,17 +93,23 @@ export function AppAnalytics() {
     }
   }, [enabled])
 
-  // Never compete with onboarding or prompt a gift visitor twice in the same visit.
+  // Give newcomers time after onboarding. A restored workspace can ask on startup.
+  // Briefly opening search or settings shouldn't restart the delay.
   useEffect(() => {
-    if (gifting) setSeenGift(true)
-    if (!offered || !settled || gifting || seenGift) return
-    const timer = setTimeout(() => setShown(true), 15000)
+    if (!offered || !hasLayout || gifting || ready || wasAnalyticsPromptShown()) return
+    const offer = () => {
+      if (
+        document.hidden ||
+        useAccount.getState().phase === 'loading' ||
+        document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')
+      ) {
+        timer = setTimeout(offer, 500)
+        return
+      }
+      setReady(true)
+    }
+    let timer = setTimeout(offer, delay)
     return () => clearTimeout(timer)
-  }, [offered, settled, gifting, seenGift])
-  if (!shown || !offered || !settled || seenGift || gifting) return null
-  return (
-    <aside className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-20 max-h-[90%] w-[min(22rem,calc(100%-2rem))] -translate-x-1/2 overflow-y-auto rounded-xl shadow-float">
-      <AnalyticsChoice />
-    </aside>
-  )
+  }, [offered, hasLayout, gifting, ready, delay])
+  return ready && offered && settled && !gifting ? <AnalyticsChoice /> : null
 }

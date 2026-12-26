@@ -37,6 +37,32 @@ describe('optional app metrics', () => {
       removeItem: (k: string) => store.delete(k),
     }
   }
+  it.each([
+    ['fixnote.usage.v1', 'allow', 'unknown'],
+    ['fixnote.usage.v1', 'decline', 'decline'],
+    [key, 'allow', 'allow'],
+    [key, 'decline', 'decline'],
+  ])('restores %s = %s independently of prompt history', (storageKey, saved, choice) => {
+    store.set(storageKey, saved)
+    analytics.configureAnalytics('desktop', true)
+    expect(analytics.useAnalytics.getState()).toMatchObject({ choice, enabled: choice === 'allow' })
+  })
+
+  it('remembers showing the prompt without granting or refusing analytics', () => {
+    analytics.configureAnalytics('desktop', true)
+    expect(analytics.wasAnalyticsPromptShown()).toBe(false)
+    analytics.markAnalyticsPromptShown()
+    analytics.configureAnalytics('desktop', true)
+    expect(analytics.wasAnalyticsPromptShown()).toBe(true)
+    expect(analytics.useAnalytics.getState()).toMatchObject({ choice: 'unknown', enabled: false })
+    expect(store.has(key)).toBe(false)
+    analytics.track('note_opened')
+    vi.advanceTimersByTime(1000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(analytics.chooseAnalytics('allow')).toBe(true)
+    expect(analytics.useAnalytics.getState().enabled).toBe(true)
+  })
+
   it('does not buffer earlier actions, denied visits or gift tags for a future grant', () => {
     analytics.track('gift_viewed')
     analytics.configureAnalytics('web', true)

@@ -15,6 +15,7 @@ import {
 import { env } from './env'
 
 const choiceKey = 'fixnote.usage.v2'
+const promptKey = `${choiceKey}.shown`
 const journeyKey = 'fixnote.journey.v2'
 const idleMs = 30 * 60 * 1000
 const version = releases[0]?.version ?? '0.0.0'
@@ -34,6 +35,21 @@ export const useAnalytics = create<State>()(() => ({
   enabled: false,
 }))
 export const useAnalyticsEnabled = () => useAnalytics((s) => s.enabled)
+
+// Seeing the question never changes consent. Settings remains available without an answer.
+export function wasAnalyticsPromptShown() {
+  try {
+    return localStorage.getItem(promptKey) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function markAnalyticsPromptShown() {
+  try {
+    localStorage.setItem(promptKey, '1')
+  } catch {}
+}
 
 function readChoice(): Choice {
   try {

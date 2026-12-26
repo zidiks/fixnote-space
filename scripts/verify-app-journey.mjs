@@ -19,9 +19,9 @@ const server = await createServer({
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
-async function exercise(origin, declineFirst) {
+async function profile(origin, locale = 'en-US') {
   const context = await browser.newContext({
-    locale: 'en-US',
+    locale,
     serviceWorkers: 'block',
     reducedMotion: 'reduce',
   })
@@ -72,7 +72,6 @@ async function exercise(origin, declineFirst) {
   const page = await context.newPage()
   page.on('pageerror', (err) => errors.push(err.message))
   const events = () => batches.flatMap((b) => b.events)
-  const arrivals = () => events().filter((e) => e.name === 'landing_arrived')
   const wait = async (label, check) => {
     const until = Date.now() + 15000
     while (!(await check())) {
@@ -81,6 +80,59 @@ async function exercise(origin, declineFirst) {
       await page.waitForTimeout(100)
     }
   }
+  const ready = () =>
+    wait('app preferences', () =>
+      page.evaluate(
+        async () => (await import('/src/lib/analytics.ts')).useAnalytics.getState().available,
+      ),
+    )
+  return { context, page, batches, clicks, errors, events, wait, ready }
+}
+
+async function returningUser(origin) {
+  const { context, page, batches, errors, ready } = await profile(origin, 'ru-RU')
+  await page.addInitScript(() => {
+    localStorage.setItem('fixnote.ui', JSON.stringify({ state: { layout: 'notes' }, version: 0 }))
+  })
+  await page.clock.install()
+  await page.goto(`${origin}/?dev-backend`)
+  await ready()
+  const release = page.getByRole('dialog', { name: 'Что нового в Fixnote' })
+  const card = page.getByRole('region', { name: 'Статистика использования' })
+  await release.or(card).first().waitFor({ timeout: 8000 })
+  if (await release.isVisible()) await page.keyboard.press('Escape')
+  await card.getByRole('heading', { name: 'Помочь улучшить Fixnote?' }).waitFor({ timeout: 8000 })
+  const checkChoice = async () => {
+    const buttons = card.getByRole('button')
+    await buttons.first().waitFor()
+    assert.deepEqual(await buttons.allTextContents(), ['Нет, спасибо', 'Разрешить'])
+    assert.doesNotMatch(await card.textContent(), /PostHog/i)
+    assert.equal(
+      await card.locator('p').textContent(),
+      'Делитесь статистикой, чтобы мы быстрее находили ошибки и делали Fixnote удобнее. Без текста заметок. Что передаётся',
+    )
+  }
+  await checkChoice()
+
+  // Seeing the prompt once leaves the choice open in Settings without opting in.
+  await page.reload()
+  await ready()
+  await page.clock.runFor(20_000)
+  assert.equal(await release.count(), 0)
+  assert.equal(await card.count(), 0)
+  await page.evaluate(async () =>
+    (await import('/src/app/store.ts')).useUi.getState().openSettings('data'),
+  )
+  await checkChoice()
+  assert.equal(await page.evaluate(() => localStorage.getItem('fixnote.usage.v2')), null)
+  assert.equal(batches.length, 0)
+  assert.deepEqual(errors, [])
+  await context.close()
+}
+
+async function exercise(origin, declineFirst) {
+  const { context, page, batches, clicks, errors, events, wait, ready } = await profile(origin)
+  const arrivals = () => events().filter((e) => e.name === 'landing_arrived')
   const stored = (key) => page.evaluate((k) => localStorage.getItem(k), key)
   const data = async () => {
     await page.evaluate(async () => {
@@ -109,11 +161,7 @@ async function exercise(origin, declineFirst) {
   await page.evaluate(measure, '/')
   await page.getByRole('link', { name: 'Open Fixnote' }).click()
   await page.waitForURL((u) => u.origin === origin)
-  await wait('app preferences', () =>
-    page.evaluate(
-      async () => (await import('/src/lib/analytics.ts')).useAnalytics.getState().available,
-    ),
-  )
+  await ready()
   await data()
   await wait('landing click', () => clicks.length > 0)
   assert.equal(clicks.length, 1)
@@ -181,7 +229,8 @@ try {
   const origin = new URL(server.resolvedUrls.local[0]).origin
   await exercise(origin, false)
   await exercise(origin, true)
-  console.log('Landing to app, opt-in, reload, withdrawal, re-grant and first refusal passed.')
+  await returningUser(origin)
+  console.log('Landing to app, opt-in, reload, withdrawal, refusal and returning user passed.')
 } finally {
   await browser.close()
   await server.close()
