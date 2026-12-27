@@ -105,13 +105,19 @@ export async function planSearch(
   recent: readonly RecentMessage[] = [],
   timeoutMs = 5000,
 ): Promise<SearchPlan> {
-  const timeout = AbortSignal.timeout(timeoutMs)
-  const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout
+  // Avoid `AbortSignal.any` (Safari 17.4+) and `AbortSignal.timeout` (Safari 16+) for macOS 11+ WKWebView.
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
+  const onAbort = () => controller.abort(req.signal?.reason)
+  if (req.signal) {
+    if (req.signal.aborted) controller.abort(req.signal.reason)
+    else req.signal.addEventListener('abort', onAbort, { once: true })
+  }
   try {
     let reply = ''
     for await (const d of streamChat({
       ...req,
-      signal,
+      signal: controller.signal,
       messages: buildExpansionMessages(question, recent),
       temperature: 0,
       maxTokens: 400,
@@ -121,6 +127,9 @@ export async function planSearch(
     return parseSearchPlan(reply, question)
   } catch {
     return { query: question, keywords: [], search: true }
+  } finally {
+    clearTimeout(timer)
+    req.signal?.removeEventListener('abort', onAbort)
   }
 }
 

@@ -173,6 +173,10 @@ describe('query expansion', async () => {
         init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
       )
     expect(await expandQuery({ url: 'x', model: 'm', fetch: hanging }, 'q', 50)).toEqual([])
+    const ctrl = new AbortController()
+    const aborted = planSearch({ url: 'x', model: 'm', fetch: hanging, signal: ctrl.signal }, 'q')
+    ctrl.abort()
+    expect(await aborted).toEqual({ query: 'q', keywords: [], search: true })
   })
 
   it('rewrites a follow-up as a standalone question with the conversation in mind', async () => {

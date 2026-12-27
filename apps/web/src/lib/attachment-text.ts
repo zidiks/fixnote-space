@@ -1,4 +1,3 @@
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { type AttachmentKind, sniffAttachmentKind } from './attachment-kind'
 
 /** Cap extracted text per attachment so FTS stays fast even on huge workbooks or logs. */
@@ -16,7 +15,13 @@ let pdfJsPromise: Promise<typeof import('pdfjs-dist')> | null = null
 
 export async function loadPdfJs() {
   if (!pdfJsPromise) {
-    pdfJsPromise = import('pdfjs-dist').then((pdfjs) => {
+    // Legacy build includes polyfills for Safari/WKWebView < 18.4 (macOS 11–15.3 lacks global
+    // `Iterator`, and Safari 18.x lacks `Map.prototype.getOrInsertComputed` / `Math.sumPrecise`).
+    // Worker URL is loaded lazily alongside pdf.mjs so the entry/App chunks never pull `vendor-pdf`.
+    pdfJsPromise = Promise.all([
+      import('pdfjs-dist/legacy/build/pdf.mjs'),
+      import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
+    ]).then(([pdfjs, { default: pdfWorkerUrl }]) => {
       pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
       return pdfjs
     })

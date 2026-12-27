@@ -3,6 +3,7 @@ import type { LocaleResource } from './en'
 const es: LocaleResource = {
   app: {
     name: 'Fixnote',
+    startFailed: 'No se pudo iniciar Fixnote.',
   },
   common: {
     noFolder: 'Sin carpeta',
