@@ -54,6 +54,7 @@ export const RU_PAGES: ReadonlySet<string> = new Set([
   '/release-notes/',
   '/windows/',
   '/blog/',
+  '/skills/',
   '/tools/skill-linter/',
   '/authors/vladimir/',
   ...Object.values(GUIDE_PATHS),

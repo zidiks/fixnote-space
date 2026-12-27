@@ -120,6 +120,7 @@ const { issues, labels, valid, review, line, error, copied, copyError } = c
     <h2>{c.faqTitle}</h2>
     {c.qa.map(([question,answer])=><details><summary>{question}</summary><p>{answer}</p></details>)}
     <a class="link more-guide" href={guide}>{c.guide} →</a>
+    <a class="link more-guide" href={localePath(lang, '/skills/')}>{lang === 'ru' ? 'Скачать готовые скиллы' : lang === 'es' ? 'Descargar skills gratis' : 'Download free skills'} →</a>
    </section>
   </div>
  </article>

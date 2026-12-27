@@ -35,6 +35,10 @@ const columns = [
       { label: d.nav.overview, href: home },
       { label: d.nav.features, href: linkPath(lang, '/features/') },
       { label: 'MCP', href: linkPath(lang, '/features/mcp/') },
+      {
+        label: lang === 'ru' ? 'Скиллы для ИИ' : lang === 'es' ? 'Skills para IA' : 'Agent Skills',
+        href: linkPath(lang, '/skills/'),
+      },
       { label: d.nav.security, href: linkPath(lang, '/security/') },
       { label: d.nav.spec, href: linkPath(lang, '/spec/') },
       { label: d.nav.faq, href: linkPath(lang, '/faq/') },
