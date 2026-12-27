@@ -3,6 +3,13 @@ import type { LinkPayload } from './api'
 import type { Article, ClipBlock, ClipRun } from './article'
 
 export type Mode = NonNullable<LinkPayload['clip']>
+/** Keep headings, formatting and links. Drop media URLs before any media request or encryption. */
+export function textClip(link: LinkPayload): LinkPayload {
+  if (!link.article) return link
+  const blocks = link.article.blocks.filter((block) => 'runs' in block)
+  return { ...link, article: blocks.length ? { ...link.article, blocks } : undefined }
+}
+
 export interface PageCapture {
   url: string
   title: string

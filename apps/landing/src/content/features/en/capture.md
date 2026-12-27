@@ -16,10 +16,10 @@ steps:
     text: 'Forward a Telegram message or voice memo, send a snippet from Discord, or click the browser extension to save a page or highlight. Pasting a URL inside Fixnote turns it into a clean bookmark card.'
   - title: Let search and Tidy up handle the rest
     text: 'Incoming notes are encrypted for your account, indexed for full-text and semantic search, and grouped automatically when you run Tidy up.'
-privacy: 'On-device capture (paste, drag-and-drop files, voice dictation and saved links) stays strictly on your machine. Telegram, Discord and cloud web-clipper sync pass through our server only long enough to deliver the encrypted note to your account.'
+privacy: 'Web Clipper encrypts each clip in the browser. The server holds it until your connected app imports it. On Free, the app that most recently approved a browser receives the clips.'
 faq:
   - q: 'Which capture channels are included in Free vs Pro?'
-    a: 'Pasting links, drag-and-drop images and PDFs, voice dictation and Markdown import are free on your device. Cloud capture channels (Telegram bot, Discord bot and synced browser clipping) require Fixnote Pro.'
+    a: 'A free account lets you save links, quotes and article text with Web Clipper on one device. Pro adds images, audio, video, automatic saves from social networks, sync between devices and capture from Telegram and Discord. Local paste, drag and drop, dictation and Markdown import remain free.'
   - q: 'Can I forward voice messages and photos from Telegram?'
     a: 'Yes. Forwarded text, photos and voice memos land in your notes, and Fixnote transcribes voice messages and reads text inside images once they sync to your device.'
   - q: 'How do saved links work inside notes?'

@@ -744,7 +744,7 @@ const en = {
   },
   extension: {
     title: 'Browser extension',
-    body: 'Save the page you are reading in one click; it goes into the right folder by itself.',
+    body: 'Save links, quotes and article text for free. Pro adds media, automatic saves from social networks and sync between devices.',
     install: 'Install',
     howTo: 'Press Connect in the extension; Fixnote will ask you here to confirm.',
     askTitle: 'Connect the Fixnote extension?',
@@ -753,7 +753,7 @@ const en = {
     canSave: 'Add pages, links and selected text to your notes',
     cannotRead: 'Read, change or delete your notes',
     notPro:
-      'Saving from the browser is part of Fixnote Pro. Until then the extension will say it cannot save.',
+      'On Free, this app will receive all pending and future browser clips. Approving a browser in another app moves delivery there.',
     warning:
       'Any web page can open this window. Connect only if you just pressed Connect in the extension yourself.',
     connect: 'Connect',

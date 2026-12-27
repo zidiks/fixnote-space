@@ -55,13 +55,16 @@ function failure(err: unknown): string {
     if (err.code === 'empty-post') return msg('errorXContent')
     if (err.code === 'empty-page') return msg('errorNoContent')
     if (err.code === 'needs-pro') return msg('errorPro')
+    if (err.code === 'media-only') return msg('mediaOnly')
+    if (err.code === 'reconnect') return msg('reconnect')
+    if (err.code === 'inbox-full') return msg('inboxFull')
     if (err.code === 'not-paired' || err.code === 'key-mismatch') return msg('errorNotPaired')
     if (err.code === 'too-many') return msg('errorTooMany')
   }
   return msg('errorFailed')
 }
 
-async function send(link: LinkPayload, interactive = true): Promise<Answer> {
+async function send(link: LinkPayload, interactive = true, tabId?: number): Promise<Answer> {
   if (!webUrl(link.url)) {
     await badge('!', '#dc2626', msg('errorPage'))
     return { ok: false, error: msg('errorPage') }
@@ -72,11 +75,17 @@ async function send(link: LinkPayload, interactive = true): Promise<Answer> {
     return { ok: false, error: msg('errorNotPaired'), pairing: null }
   }
   try {
-    const { partial } = await saveLink(p, link)
+    // The plan can change while a browser stays paired. Check before fetching media.
+    const current = await refreshKey(p)
+    if ((await pairing())?.token !== p.token) return { ok: false, error: msg('errorNotPaired') }
+    if (current.pro !== p.pro) await chrome.storage.local.set({ [PAIRING]: current })
+    if (current.pro && tabId) await resolveXVideos(link, tabId)
+    const { partial } = await saveLink(current, link)
     await badge('✓', partial ? '#b45309' : '#16a34a', msg(partial ? 'partial' : 'actionTitle'))
-    return { ok: true, partial }
+    return { ok: true, partial, textOnly: !current.pro }
   } catch (err) {
-    const disconnected = err instanceof ApiError && err.code === 'not-paired'
+    const disconnected =
+      err instanceof ApiError && ['not-paired', 'key-mismatch'].includes(err.code)
     if (disconnected && (await pairing())?.token === p.token)
       await chrome.storage.local.remove(PAIRING)
     const error = failure(err)
@@ -94,8 +103,7 @@ async function savePage(tab?: chrome.tabs.Tab, mode?: 'page' | 'selection', sele
   }
   if (mode === 'page') page.selection = ''
   const link = clipPage(page)
-  await resolveXVideos(link, tab?.id)
-  await send(link)
+  await send(link, true, tab?.id)
 }
 
 async function activeTab() {
@@ -162,19 +170,22 @@ chrome.contextMenus?.onClicked.addListener((info, tab) => {
 async function answer(message: Message, tabId?: number): Promise<Answer> {
   switch (message.type) {
     case 'save':
-      return send(message.link, false)
+      return send(message.link, false, message.tabId)
     case 'social-save': {
       const { social } = await chrome.storage.sync.get('social')
       if (!social || (social as Record<string, unknown>)[message.source] !== true)
         return { ok: false }
       void refreshSites()
       const link = { ...message.post, clip: 'note' as const, source: message.source }
-      await resolveXVideos(link, tabId)
-      return send(link, false)
+      return send(link, false, tabId)
     }
     case 'get-sites': {
       const { [SITES]: sites } = await chrome.storage.local.get(SITES)
-      return { ok: true, sites: parseSites(sites) ?? DEFAULT_SITES }
+      return {
+        ok: true,
+        sites: parseSites(sites) ?? DEFAULT_SITES,
+        socialAllowed: (await pairing())?.pro === true,
+      }
     }
     case 'unpair': {
       const p = await pairing()

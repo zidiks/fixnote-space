@@ -56,8 +56,17 @@ const store: ExtensionStore = {
   },
   async isPro(userId) {
     const { data, error } = await db.rpc('is_pro', { p_user: userId })
-    // When the check itself fails, the table's own check still stops a Free account.
-    return error ? true : data === true
+    if (error) throw error
+    return data === true
+  },
+  async addFreeClip(userId, sealed) {
+    const { error } = await db
+      .from('inbox_items')
+      .insert({ user_id: userId, channel: 'extension', sealed, free_clip: true })
+    if (error?.code === 'FC001') return 'reconnect'
+    if (error?.code === 'FC002') return 'full'
+    if (error) throw error
+    return 'ok'
   },
   async addPart(userId, sealed) {
     const { data, error } = await db.rpc('stage_extension_part', {

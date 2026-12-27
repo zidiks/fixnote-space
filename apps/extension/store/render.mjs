@@ -120,6 +120,7 @@ async function shots(lang, copy, messages) {
       Object.assign(window.chrome, {
         i18n: { getUILanguage: () => lang, getMessage: (key) => messages[key]?.message },
         storage: {
+          onChanged: { addListener: () => {} },
           local: { get: async () => ({ pairing }) },
           sync: { get: async () => ({ social: {} }) },
         },
@@ -212,7 +213,9 @@ async function policy(lang) {
   const page = await browser.newPage({ javaScriptEnabled: false })
   await page.route('**/*', (route) => route.abort())
   await page.setContent(readFileSync(path, 'utf8'))
-  assert.equal(await page.locator('article #web-clipper p').count(), 6)
+  const clipper = await page.locator('article #web-clipper p').allTextContents()
+  assert.equal(clipper.length, 7)
+  assert.ok(clipper.some((p) => p.includes('Free') && p.includes('Pro')))
   const blocks = await page.locator('article :is(h1,h2,p)').allTextContents()
   const text = blocks
     .slice(blocks.indexOf(await page.locator('article h1').textContent()))

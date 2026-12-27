@@ -42,6 +42,7 @@ function texts() {
 function connected(p: Pick<Pairing, 'label' | 'pro'>) {
   $('connected-label').textContent = p.label || browserLabel()
   $('not-pro').hidden = p.pro
+  $('social-card').hidden = !p.pro
   show('connected')
 }
 

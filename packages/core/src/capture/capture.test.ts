@@ -59,6 +59,36 @@ describe('importInbox', () => {
     attachments = new Attachments(db, blobs())
   })
 
+  it('checks Free browser payloads after decryption, before any attachment import', async () => {
+    const pk = publicKeyB64(keys())
+    const note = { v: 1, receivedAt: 1, kind: 'link', clip: 'note', url: 'https://example.org' }
+    const bad = [
+      { ...note, source: 'reddit', text: 'automatic bookmark' },
+      { ...note, v: 2, article: { blocks: [{ type: 'image', url: 'https://example.org/a.png' }] } },
+      { v: 1, kind: 'photo', receivedAt: 1, image: btoa('JPEG'), mime: 'image/jpeg' },
+    ]
+    const removed: string[] = []
+    const result = await importInbox({
+      db,
+      repo,
+      attachments,
+      keys: keys(),
+      remote: {
+        list: async () =>
+          bad.map((body, i) => ({
+            id: String(i),
+            channel: 'extension',
+            freeClip: true,
+            sealed: sealToPublicKey(pk, JSON.stringify(body)),
+          })),
+        remove: async (id) => void removed.push(id),
+      },
+    })
+    expect(result).toEqual({ imported: 0, failed: 3 })
+    expect(removed).toEqual(['0', '1', '2'])
+    expect(await db.query('SELECT id FROM notes')).toHaveLength(0)
+  })
+
   it('turns text, photos and voice into notes and empties the server inbox', async () => {
     const pk = publicKeyB64(keys())
     const seal = (o: object) => sealToPublicKey(pk, JSON.stringify({ v: 1, receivedAt: 1, ...o }))

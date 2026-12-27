@@ -3,7 +3,7 @@
     "message": "Fixnote Web Clipper"
   },
   "extDescription": {
-    "message": "Save articles, quotes and links to Fixnote Pro. Preview your clip and encrypt it in the browser."
+    "message": "Save article text, quotes and links to Fixnote for free. Preview each clip and encrypt it in your browser."
   },
   "actionTitle": {
     "message": "Clip to Fixnote"
@@ -21,7 +21,7 @@
     "message": "Save selection to Fixnote"
   },
   "errorPro": {
-    "message": "Saving from the browser is part of Fixnote Pro. Open Fixnote → Settings → Plan."
+    "message": "Media and automatic saves from social networks require Pro."
   },
   "errorNotPaired": {
     "message": "This browser is no longer connected to Fixnote. Connect it again in the extension's options."
@@ -57,7 +57,7 @@
     "message": "Save pages to Fixnote"
   },
   "startBody": {
-    "message": "Connect your Fixnote Pro account to save articles, quotes and links."
+    "message": "Connect a free Fixnote account to save links, quotes and article text on one device."
   },
   "feature1": {
     "message": "Preview your clip or save directly with the keyboard shortcut."
@@ -187,5 +187,23 @@
   },
   "modeNote": {
     "message": "Note"
+  },
+  "freePlan": {
+    "message": "Free saves text and links to the app where you last confirmed a connection. With Pro, you can also save media, sync devices and turn on automatic saves from social networks."
+  },
+  "textOnly": {
+    "message": "Free saves the text. Images, audio and video require Pro."
+  },
+  "mediaOnly": {
+    "message": "This page only has media. Choose Link to bookmark it for free."
+  },
+  "queuedFree": {
+    "message": "Sent. Open the Fixnote app where you last connected a browser."
+  },
+  "reconnect": {
+    "message": "Disconnect in extension settings, then reconnect in the app where you want to receive clips."
+  },
+  "inboxFull": {
+    "message": "Open the connected Fixnote app to import pending clips, then try again."
   }
 }

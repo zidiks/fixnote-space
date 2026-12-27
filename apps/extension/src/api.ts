@@ -1,7 +1,7 @@
 import sodium from 'libsodium-wrappers'
 import { type Article, isArticle } from './article'
 import { FUNCTIONS_URL } from './config'
-import { missingContent } from './extract'
+import { missingContent, textClip } from './extract'
 import { collectMedia } from './media'
 
 /**
@@ -129,29 +129,36 @@ function fitArticle(article: Article): Article | null {
   return fits(simpler) ? simpler : null
 }
 
-export async function saveLink(p: Pairing, link: LinkPayload): Promise<{ partial: boolean }> {
+export async function saveLink(p: Pairing, input: LinkPayload): Promise<{ partial: boolean }> {
+  if (!p.pro && input.source) throw new ApiError(402, 'needs-pro')
+  const link = p.pro ? input : textClip(input)
+  if (!p.pro && input.article && !link.article && !link.text?.trim() && !link.selection?.trim())
+    throw new ApiError(402, 'media-only')
+  const mode = p.pro ? undefined : 'manual-text'
   const receivedAt = Date.now()
   const rich = link.clip === 'note' && !link.selection && link.article
   const article = rich && link.url.length <= 4096 && isArticle(rich) && fitArticle(rich)
   if (article) {
     const key = await decodePublicKey(p.publicKey)
-    const media = await collectMedia(article, link.url, !!link.source, async (bytes) => {
-      const sealed = sodium.to_base64(
-        sodium.crypto_box_seal(bytes, key),
-        sodium.base64_variants.URLSAFE_NO_PADDING,
-      )
-      try {
-        const { id } = await post('part', { sealed }, p.token)
-        return typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
-          ? id
-          : null
-      } catch (error) {
-        if (error instanceof ApiError && [401, 402].includes(error.status)) throw error
-        // A full media queue must not cost the user the article. The final save still
-        // checks the pairing and plan and reports any submission failure.
-        return null
-      }
-    })
+    const media = !p.pro
+      ? { article, parts: [], partial: false }
+      : await collectMedia(article, link.url, !!link.source, async (bytes) => {
+          const sealed = sodium.to_base64(
+            sodium.crypto_box_seal(bytes, key),
+            sodium.base64_variants.URLSAFE_NO_PADDING,
+          )
+          try {
+            const { id } = await post('part', { sealed }, p.token)
+            return typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+              ? id
+              : null
+          } catch (error) {
+            if (error instanceof ApiError && [401, 402].includes(error.status)) throw error
+            // A full media queue must not cost the user the article. The final save still
+            // checks the pairing and plan and reports any submission failure.
+            return null
+          }
+        })
     const body = JSON.stringify({
       v: 2,
       kind: 'link',
@@ -165,7 +172,7 @@ export async function saveLink(p: Pairing, link: LinkPayload): Promise<{ partial
       article: media.article,
     })
     const sealed = await seal(p.publicKey, body)
-    await post('save', { sealed, parts: media.parts }, p.token)
+    await post('save', { sealed, parts: media.parts, mode }, p.token)
     return { partial: media.partial || !!article.truncated }
   }
   // The plain-text fallback must not silently turn an unreadable post into a blank note.
@@ -173,6 +180,6 @@ export async function saveLink(p: Pairing, link: LinkPayload): Promise<{ partial
   const missing = missingContent(plain)
   if (missing) throw new ApiError(0, missing)
   const sealed = await seal(p.publicKey, linkPayload(plain, receivedAt))
-  await post('save', { sealed }, p.token)
+  await post('save', { sealed, mode }, p.token)
   return { partial: !!rich }
 }

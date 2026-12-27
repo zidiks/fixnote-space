@@ -298,7 +298,7 @@ export function supabaseBackend(
       async list() {
         const { data, error } = await client
           .from('inbox_items')
-          .select('id, channel, sealed')
+          .select('id, channel, sealed, freeClip:free_clip')
           .order('created_at')
           .limit(50)
         if (error) throw toError(error)

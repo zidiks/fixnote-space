@@ -16,10 +16,10 @@ steps:
     text: 'Reenvía un mensaje o audio en Telegram, guarda un recorte desde Discord o haz clic en la extensión para guardar una página. Pegar una URL en Fixnote la convierte en una tarjeta de marcador.'
   - title: Deja que la búsqueda y Ordenar hagan el resto
     text: 'Cada nota entrante se cifra para tu cuenta, entra en la búsqueda por palabras y significado y se organiza en un paso cuando usas Ordenar.'
-privacy: 'La captura local (pegar, arrastrar archivos, dictado y enlaces) se queda en tu dispositivo. Telegram, Discord y la sincronización de la extensión pasan por nuestro servidor solo el tiempo necesario para entregar la nota cifrada a tu cuenta.'
+privacy: 'Web Clipper cifra cada recorte en el navegador. El servidor lo guarda hasta que la app lo importa. Con Free, los recortes llegan a la app donde autorizaste la última conexión.'
 faq:
   - q: '¿Qué canales de captura son gratis y cuáles son Pro?'
-    a: 'Pegar enlaces, arrastrar imágenes y PDFs, el dictado por voz y la importación Markdown son gratuitos en tu equipo. Los canales en la nube (bot de Telegram, Discord y sincronización del clipper) requieren Fixnote Pro.'
+    a: 'Con una cuenta gratuita puedes guardar enlaces, citas y el texto de los artículos en un dispositivo. Pro añade imágenes, audio, vídeo, guardado automático desde redes sociales, sincronización entre dispositivos y captura desde Telegram y Discord. Pegar, arrastrar archivos, dictar e importar Markdown sigue siendo gratis.'
   - q: '¿Puedo reenviar notas de voz y fotos desde Telegram?'
     a: 'Sí. El texto, las fotos y los audios reenviados llegan como notas; al sincronizarse en tu equipo, Fixnote transcribe la voz y lee el texto de las imágenes.'
   - q: '¿Cómo funcionan los enlaces guardados?'

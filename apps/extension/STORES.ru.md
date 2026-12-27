@@ -1,6 +1,6 @@
 # Как выпустить Fixnote Web Clipper
 
-До публикации расширения примените миграцию `20261226140000_extension_inbox_parts.sql` и обновите функцию `capture-extension`. Затем обновите веб-версию и десктопный клиент Fixnote. Для импорта статей и вложений нужен клиент с поддержкой v2. Клиенты с поддержкой только v1 и проверкой версии оставляют такие заметки во входящих до обновления. Ссылки и цитаты по-прежнему используют v1.
+До публикации расширения примените миграции `20261226140000_extension_inbox_parts.sql` и `20261227112257_free_web_clipper.sql` и обновите функцию `capture-extension`. Затем обновите веб-версию и десктопный клиент Fixnote. Для импорта статей и вложений нужен клиент с поддержкой v2. Клиенты с поддержкой только v1 и проверкой версии оставляют такие заметки во входящих до обновления. Ссылки и цитаты по-прежнему используют v1.
 
 ## Сборка
 
@@ -23,10 +23,10 @@ corepack pnpm dlx web-ext lint --source-dir apps/extension/releases/firefox
 
 | Файл в releases | Назначение |
 | --- | --- |
-| `fixnote-chromium-0.3.3.zip` | Chrome Web Store, Edge Add-ons и Opera Add-ons. Manifest V3, Chrome 123+, модульный service worker. |
-| `fixnote-firefox-0.3.3.zip` | Firefox Add-ons. Фоновая страница, API browser, Firefox 140+ на компьютере и 142+ на Android. |
-| `fixnote-source-0.3.3.zip` | Отдельный архив исходников для ревью Mozilla. В корне есть BUILD.txt. |
-| `fixnote-safari-0.3.3.zip` | Ресурсы Safari Web Extension для упаковщика Apple. Для установки через магазин ещё понадобятся приложение-контейнер и проверка Apple. |
+| `fixnote-chromium-0.4.0.zip` | Chrome Web Store, Edge Add-ons и Opera Add-ons. Manifest V3, Chrome 123+, модульный service worker. |
+| `fixnote-firefox-0.4.0.zip` | Firefox Add-ons. Фоновая страница, API browser, Firefox 140+ на компьютере и 142+ на Android. |
+| `fixnote-source-0.4.0.zip` | Отдельный архив исходников для ревью Mozilla. В корне есть BUILD.txt. |
+| `fixnote-safari-0.4.0.zip` | Ресурсы Safari Web Extension для упаковщика Apple. Для установки через магазин ещё понадобятся приложение-контейнер и проверка Apple. |
 
 В архиве расширения `manifest.json` лежит в корне. Загружайте только нужный ZIP. Каталог `test-profile-extension` служит исключительно для локальных тестов, у него есть дополнительные доступы к тестовым сайтам. PNG из теста иллюстрируют интерфейс и сами по себе не соответствуют размерам скриншотов всех магазинов.
 
@@ -44,6 +44,7 @@ node apps/extension/store/render.mjs
 ## До отправки на ревью
 
 - Проверьте, что в продакшене применены миграции capture, extension_requests и extension_inbox_parts, а функция `capture-extension` поддерживает `/part` и `/save`. Проверьте подключение через `https://app.fixnote.space/?extension=…` и `fixnote://extension?id=…`.
+- На Free проверьте два сеанса одного аккаунта. Ручная цитата, статья без медиа и ссылка должны приходить только в последний подтвердивший сеанс. После выхода подключите заново.
 - Проверьте подключение на чистом профиле по [инструкции](README.md), затем реальную доставку на тестовый аккаунт Pro. Включите синхронизацию, сохраните цитату и ссылку на одну страницу. Должны появиться два разных объекта. Повторите цитату, проверьте отсутствие дубля. Отключите браузер в приложении и убедитесь, что следующее сохранение требует подключения.
 - Проверьте отказ, несовпадение и истечение кода, отсутствие сети, Free, ограничения частоты, длинный текст, SPA, PDF, выделение, меню и клавиатуру. На сайтах с автосохранением проверьте выключенный и включённый переключатель, отмену закладки, два соседних поста и ленту. На телефонах проверьте узкое окно и возврат из приложения.
 - Пройдите [сценарий модератора](store/review-instructions.txt) с тестовой учётной записью, описанной ниже.
@@ -67,7 +68,7 @@ node apps/extension/store/render.mjs
 
 ### Первая отправка без пересборки
 
-1. Вставьте в адресную строку Проводника `D:\fixnote-space\apps\extension\releases`. Для установки вручную нужна папка `chromium`, для магазина файл `fixnote-chromium-0.3.3.zip`, для оформления папка `store-kit`. Если уже загружали эту версию, сначала проверьте номер пакета в кабинете.
+1. Вставьте в адресную строку Проводника `D:\fixnote-space\apps\extension\releases`. Для установки вручную нужна папка `chromium`, для магазина файл `fixnote-chromium-0.4.0.zip`, для оформления папка `store-kit`. Если уже загружали эту версию, сначала проверьте номер пакета в кабинете.
 2. Откройте новый профиль Chrome, зайдите на [app.fixnote.space](https://app.fixnote.space/) под демо-аккаунтом по инструкции в конце файла. Проверьте синхронизацию, содержимое аккаунта и корзину.
 3. Введите `chrome://extensions` в адресную строку. Включите «Режим разработчика» → «Загрузить распакованное расширение» → выберите папку `chromium`. Откройте настройки расширения, подключите через веб-версию и подтвердите совпадающий код из четырёх символов. [Как загрузить расширение локально](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world).
 4. Откройте [статью](https://fixnote.space/blog/how-to-take-notes-you-can-find/). Выделите предложение, откройте Fixnote через значок пазла и сохраните заметку. Затем откройте клиппер ещё раз и сохраните ссылку. Проверьте оба объекта в приложении. Если в приложении только ссылка, проверьте, что клиент обновлён и распознаёт поле `clip`. Сообщение «Отправлено» подтверждает только приём в очередь.
@@ -92,7 +93,7 @@ node apps/extension/store/render.mjs
 
 | Поле | Текст для вставки |
 | --- | --- |
-| Single purpose | Save web content chosen by the user to their Fixnote Pro account as a note or bookmark. |
+| Single purpose | Save web content chosen by the user to their Fixnote account as a note or bookmark. |
 | activeTab | Access the current tab's URL and title when the user invokes the clipper so the saved item includes its source. |
 | scripting | Read selected text or extract the main article from the active tab when the user invokes the clipper. This powers the preview and direct save commands. |
 | contextMenus | Let users save a page, selected passage, link or image URL from the browser's context menu. |
@@ -103,7 +104,7 @@ node apps/extension/store/render.mjs
 
 В разделе **Data usage** сверьте категории с их определениями в текущей форме. Учитывайте текст и адреса страниц, возможные личные сообщения в выделении, нажатия «Сохранить» на включённых сайтах, токен подключения и данные, которые получает сервер. Шифрование не отменяет обработку. Перед подтверждением заявлений проверьте соответствие анкеты политике, в том числе для ИИ и предпросмотра ссылок.
 
-В [Test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions) вставьте [сценарий](store/review-instructions.txt). В [Distribution](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) для открытой публикации выберите **Public** и доступные для Fixnote страны. Укажите обязательную платную подписку Pro там, где форма спрашивает о платных функциях. Нажмите **Submit for review**. Для ручного запуска снимите флажок автоматической публикации при подтверждении. После одобрения вернитесь в карточку, опубликуйте расширение и проверьте установку по ссылке из магазина. [Инструкция Google](https://developer.chrome.com/docs/webstore/publish).
+В [Test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions) вставьте [сценарий](store/review-instructions.txt). В [Distribution](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution) для открытой публикации выберите **Public** и доступные для Fixnote страны. В форме укажите дополнительные платные возможности Pro. Для ручного сохранения текста, цитат и ссылок достаточно бесплатного аккаунта. Нажмите **Submit for review**. Для ручного запуска снимите флажок автоматической публикации при подтверждении. После одобрения вернитесь в карточку, опубликуйте расширение и проверьте установку по ссылке из магазина. [Инструкция Google](https://developer.chrome.com/docs/webstore/publish).
 
 ## Microsoft Edge Add-ons
 

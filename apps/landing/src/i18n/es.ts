@@ -1088,7 +1088,7 @@ export const es: Dict = {
       },
       {
         title: 'Escribe',
-        text: 'La primera nota no necesita registro. La cuenta solo hace falta para sincronizar y para Pro.',
+        text: 'La primera nota no necesita registro. Inicia sesión para usar Web Clipper o Pro.',
       },
       {
         title: 'Encuentra',
@@ -1131,7 +1131,7 @@ export const es: Dict = {
     items: [
       {
         q: '¿Necesito una cuenta?',
-        a: 'No. Fixnote funciona en tu dispositivo sin registrarte y sin internet. La cuenta solo hace falta para Pro: sincronizar entre dispositivos, Fixnote AI, notas compartidas y enlaces.',
+        a: 'No. Fixnote funciona en tu dispositivo sin registrarte y sin internet. Inicia sesión para usar Web Clipper gratis. Pro incluye sincronización entre dispositivos, Fixnote AI, notas compartidas y enlaces.',
       },
       {
         q: '¿Quién puede leer mis notas?',
@@ -1413,7 +1413,7 @@ export const es: Dict = {
           'Al abrir Fixnote Web Clipper, la extensión lee la pestaña activa en tu dispositivo para mostrarte una vista previa. Al guardar una nota, envía el título, la URL y el texto seleccionado. Si no seleccionas nada, puede incluir el texto, la descripción, el formato, los enlaces, el autor, la fecha, el nombre del sitio, la hora de guardado y archivos multimedia. Al elegir Enlace, envía la dirección y el título si está disponible. El atajo de teclado y el menú contextual guardan directamente. La opción específica para imágenes guarda su URL. Las páginas privadas y sus direcciones pueden contener información sensible.',
           'Al guardar una nota con archivos multimedia, la extensión puede solicitar imágenes, audio y vídeo a los sitios que los alojan. Estos sitios ven las solicitudes y tu dirección IP. La extensión omite las cookies y la cabecera Referer en estas solicitudes. Cifra los archivos en tu navegador antes de enviarlos a Fixnote. Si un archivo no está disponible, la nota puede conservar el enlace.',
           'En X (incluido Twitter), Reddit, YouTube e Instagram se carga un script que puede detectar cuándo pulsas el botón de guardar del sitio. Esta opción está desactivada por defecto. Si la activas para un sitio, cada pulsación reconocida envía la dirección de la publicación, el identificador del sitio y el título y el texto disponibles. Tu navegador puede sincronizar estas preferencias. La extensión consulta en fixnote.space las reglas para reconocer los botones. No recopila tu historial de navegación. En X también pueden incluirse el autor, la fecha, el formato, los enlaces y los archivos multimedia de la publicación.',
-          'Al conectar la extensión, Fixnote recibe el nombre del navegador y del sistema operativo. La solicitud dura diez minutos. El navegador guarda un secreto temporal y, tras la autorización, un token de conexión, tu clave pública y el estado del plan. Fixnote vincula a tu cuenta el nombre del navegador y un hash del token. El token permite enviar contenido, pero no leer tus notas. El servidor usa la dirección IP para limitar las solicitudes de conexión.',
+          'Al conectar la extensión, Fixnote recibe el nombre del navegador y del sistema operativo. Fixnote guarda el identificador de la última sesión que autorizó un navegador. En Free, solo esa sesión recibe los enlaces, las citas y el texto de los artículos pendientes. Pro añade archivos multimedia, guardado automático desde redes sociales y sincronización entre dispositivos. La solicitud dura diez minutos. El navegador guarda un secreto temporal y, tras la autorización, un token de conexión, tu clave pública y el estado del plan. Fixnote vincula a tu cuenta el nombre del navegador y un hash del token. El token permite enviar contenido, pero no leer tus notas. El servidor usa la dirección IP para limitar las solicitudes de conexión.',
           'La extensión cifra cada envío en el navegador con tu clave pública. Supabase conserva el contenido cifrado, el identificador de cuenta, el canal y la hora de recepción hasta que la app lo recoge y lo elimina de la cola. Tras descifrarlo, Fixnote puede pedir al modelo de IA configurado que elija una carpeta. Para ello, el modelo recibe el título, el dominio, hasta 600 caracteres de contexto, los nombres de las carpetas y ejemplos de enlaces que hayas movido. Si el modelo está en la nube, estos datos llegan al proveedor. Consulta los apartados sobre el asistente y otros servicios para conocer los detalles de la IA y las vistas previas.',
           'Puedes desconectar la extensión en sus ajustes o revocar el acceso en Ajustes → Integraciones de Fixnote. Esto impide nuevos envíos. El contenido ya enviado puede llegar después. Elimina las notas importadas en Fixnote y desinstala la extensión para borrar sus datos locales. Más abajo explicamos cómo eliminar tu cuenta.',
           'El uso y la transferencia de información recibida a través de las API de Chrome cumplen la política de datos de usuario de Chrome Web Store, incluidos sus requisitos de uso limitado (Limited Use). Usamos los datos de la extensión para ofrecer las funciones descritas aquí. No los vendemos ni los usamos con fines publicitarios.',
@@ -1486,7 +1486,7 @@ export const es: Dict = {
         title: 'Uso de Fixnote',
         text: [
           'Fixnote es una aplicación para notas personales y de equipo. Mantienes la propiedad total de todo lo que escribes, adjuntas o guardas en Fixnote.',
-          'Puedes usar el plan Free sin cuenta. Para funciones Pro como sincronización cifrada, notas compartidas, Fixnote AI, canales de captura y MCP remoto necesitas una cuenta y una suscripción activa o periodo prepagado.',
+          'Puedes tomar notas locales gratis sin cuenta. Web Clipper requiere una cuenta gratuita para guardar enlaces, citas y el texto de artículos. Para funciones Pro como sincronización cifrada, notas compartidas, Fixnote AI, captura desde Telegram y Discord y MCP remoto necesitas una cuenta y una suscripción activa o periodo prepagado.',
         ],
       },
       {

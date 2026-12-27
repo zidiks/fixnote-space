@@ -745,7 +745,7 @@ const es: LocaleResource = {
   },
   extension: {
     title: 'Extensión del navegador',
-    body: 'Guarda la página que estás leyendo con un clic; va sola a la carpeta adecuada.',
+    body: 'Guarda enlaces, citas y textos de artículos gratis. Pro añade archivos multimedia, guardado automático desde redes sociales y sincronización entre dispositivos.',
     install: 'Instalar',
     howTo: 'Pulsa Conectar en la extensión; Fixnote te pedirá confirmarlo aquí.',
     askTitle: '¿Conectar la extensión de Fixnote?',
@@ -754,7 +754,7 @@ const es: LocaleResource = {
     canSave: 'Añadir a tus notas páginas, enlaces y texto seleccionado',
     cannotRead: 'Leer, cambiar o borrar tus notas',
     notPro:
-      'Guardar desde el navegador es parte de Fixnote Pro. Hasta entonces la extensión dirá que no puede guardar.',
+      'Con Free, esta app recibirá los recortes pendientes y los nuevos. Si apruebas una conexión en otra app, llegarán allí.',
     warning:
       'Cualquier página web puede abrir esta ventana. Conecta solo si acabas de pulsar Conectar en la extensión.',
     connect: 'Conectar',

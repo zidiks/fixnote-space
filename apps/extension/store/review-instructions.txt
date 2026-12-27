@@ -4,7 +4,7 @@ Demo account email — [DEMO_EMAIL]
 Fixed sign-in code — [REVIEW_CODE]
 Demo account recovery phrase — [DEMO_RECOVERY_PHRASE]
 
-Use a fresh browser profile and public sample content only. This shared demo has Pro. Other reviewers may see saved items. No purchase or access to the mailbox is needed.
+Use a fresh browser profile and public sample content only. This shared demo has Pro. A free account can manually save links, quotes and article text in the app that approved the latest browser connection. Pro adds media, social auto-save and sync across devices. Other reviewers may see saved items. No purchase or access to the mailbox is needed.
 
 1. Open https://app.fixnote.space/ in the same profile. Choose email sign-in, enter the demo email and request a code. Enter the fixed sign-in code above instead of waiting for mail. When prompted, unlock the demo account with the recovery phrase above. Leave sync enabled and the app open.
 2. Open the extension settings. Select “Connect to Fixnote”, then “Open Fixnote in the browser”. Check that the four characters match in both windows before approving. If the request expires, retry from settings. This pairing code is separate from the sign-in code.

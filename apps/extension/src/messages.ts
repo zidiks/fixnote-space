@@ -5,7 +5,7 @@ import { DEFAULT_SITES, ruleFor, type SavedPost } from './sites'
 
 /** What the content scripts and the options page ask the service worker. */
 export type Message =
-  | { type: 'save'; link: LinkPayload }
+  | { type: 'save'; link: LinkPayload; tabId?: number }
   | { type: 'social-save'; source: string; post: SavedPost }
   | { type: 'get-sites' }
   | { type: 'unpair' }
@@ -14,6 +14,8 @@ export type Message =
 export interface Answer {
   ok: boolean
   partial?: boolean
+  textOnly?: boolean
+  socialAllowed?: boolean
   pairing?: Pick<Pairing, 'label' | 'pro'> | null
   sites?: unknown
   error?: string
@@ -24,6 +26,7 @@ export function isExtensionMessage(value: unknown): value is Message {
   const t = (value as { type?: unknown }).type
   if (t === 'save' || t === 'social-save') {
     const data = value as Record<string, unknown>
+    if (t === 'save' && data.tabId !== undefined && !Number.isSafeInteger(data.tabId)) return false
     const item = data[t === 'save' ? 'link' : 'post']
     if (
       !item ||

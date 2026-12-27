@@ -3,7 +3,7 @@
     "message": "Fixnote Web Clipper"
   },
   "extDescription": {
-    "message": "Guarda artículos, citas y enlaces en Fixnote Pro. Revisa el contenido antes de enviarlo. Cifrado en el navegador."
+    "message": "Guarda textos, citas y enlaces gratis en Fixnote. Revisa el contenido antes de enviarlo. Se cifra en tu navegador."
   },
   "actionTitle": {
     "message": "Guardar en Fixnote"
@@ -21,7 +21,7 @@
     "message": "Guardar selección en Fixnote"
   },
   "errorPro": {
-    "message": "Guardar desde el navegador es parte de Fixnote Pro. Abre Fixnote → Ajustes → Plan."
+    "message": "Los archivos multimedia y el guardado automático desde redes sociales requieren Pro."
   },
   "errorNotPaired": {
     "message": "Este navegador ya no está conectado a Fixnote. Vuelve a conectarlo en las opciones de la extensión."
@@ -57,7 +57,7 @@
     "message": "Guarda páginas en Fixnote"
   },
   "startBody": {
-    "message": "Conecta tu cuenta de Fixnote Pro para guardar artículos, citas y enlaces."
+    "message": "Conecta una cuenta gratuita de Fixnote para guardar enlaces, citas y artículos de texto en un dispositivo."
   },
   "feature1": {
     "message": "Revisa la nota o guárdala directamente con el teclado."
@@ -187,5 +187,23 @@
   },
   "modeNote": {
     "message": "Nota"
+  },
+  "freePlan": {
+    "message": "Con Free, el texto y los enlaces llegan a la app donde confirmaste la última conexión. Pro añade archivos multimedia, sincronización entre dispositivos y guardado automático desde redes sociales."
+  },
+  "textOnly": {
+    "message": "Free guarda el texto. Las imágenes, el audio y el vídeo requieren Pro."
+  },
+  "mediaOnly": {
+    "message": "Esta página solo contiene archivos multimedia. Elige Enlace para guardarla gratis."
+  },
+  "queuedFree": {
+    "message": "Enviado. Abre Fixnote donde aprobaste la conexión."
+  },
+  "reconnect": {
+    "message": "Desconecta el navegador en los ajustes de la extensión y vuelve a conectarlo en la app de destino."
+  },
+  "inboxFull": {
+    "message": "Abre la app conectada para importar las notas pendientes y vuelve a intentarlo."
   }
 }

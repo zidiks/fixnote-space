@@ -154,6 +154,8 @@ export interface InboxItem {
   id: string
   channel: string
   sealed: string
+  /** Set by the server, outside the encrypted payload. */
+  freeClip?: boolean
 }
 
 /** Sealed items on the server, waiting for a device. */
@@ -222,6 +224,20 @@ export async function importInbox(opts: {
       continue
     }
     const payload = parsed.payload
+    // The server can restrict uploads and routing, but cannot inspect a sealed clip.
+    // Reject forged automatic saves and media before importing any attachments.
+    if (
+      item.freeClip &&
+      (item.channel !== 'extension' ||
+        payload.kind !== 'link' ||
+        !payload.clip ||
+        payload.source ||
+        payload.article?.blocks.some((b) => !('runs' in b)))
+    ) {
+      await remote.remove(item.id)
+      failed++
+      continue
+    }
 
     try {
       // A message that is only a URL is a link to keep, like one saved from the browser.

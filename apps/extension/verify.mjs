@@ -163,6 +163,7 @@ try {
     globalThis.downloads = []
     globalThis.fetch = async (url, init) => {
       if (globalThis.offline) throw new TypeError('Offline test')
+      if (url.endsWith('/key')) return Response.json({ pro: !globalThis.freePlan })
       if (url.endsWith('/part')) {
         const id = crypto.randomUUID()
         globalThis.parts[id] = JSON.parse(init.body).sealed
@@ -509,6 +510,32 @@ try {
     }
     await reader.close()
   }
+  // Downgrade the connected account. Preview and delivery must agree, even with
+  // previously enabled social switches and a media-heavy article in the tab.
+  const downloadsBefore = await bg.evaluate(() => {
+    globalThis.freePlan = true
+    return globalThis.downloads.length
+  })
+  await page.goto('https://x.com/writer/status/123')
+  const free = await popup()
+  await free.locator('#free-text').waitFor()
+  assert.doesNotMatch(await free.locator('#excerpt').textContent(), /\[(Image|Video)\]/)
+  await options.locator('#not-pro').waitFor()
+  assert.equal(await options.locator('#social-card').isVisible(), false)
+  await free.locator('#save').click()
+  await free.locator('#open').waitFor()
+  const requestFree = await bg.evaluate(() => globalThis.requests.at(-1))
+  assert.equal(requestFree.mode, 'manual-text')
+  assert.deepEqual(requestFree.parts, [])
+  assert.equal(await bg.evaluate(() => globalThis.downloads.length), downloadsBefore)
+  const textBlocks = open(requestFree).article.blocks
+  assert.ok(textBlocks.length > 10 && textBlocks.every((b) => b.runs))
+  await free.close()
+  const before = await bg.evaluate(() => globalThis.requests.length)
+  await page.goto('https://x.com/abc/status/42')
+  await page.locator('button').click()
+  await page.waitForTimeout(300)
+  assert.equal(await bg.evaluate(() => globalThis.requests.length), before)
   await bg.evaluate(() => {
     globalThis.offline = true
   })

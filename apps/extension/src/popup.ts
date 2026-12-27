@@ -1,7 +1,6 @@
 import { APP_URL } from './config'
-import { capture, clipPage, type Mode, missingContent, type PageCapture } from './extract'
+import { capture, clipPage, type Mode, missingContent, type PageCapture, textClip } from './extract'
 import { type Answer, msg } from './messages'
-import { resolveXVideos } from './x-video'
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
@@ -29,26 +28,33 @@ function showReadError(page: PageCapture, reason: 'empty-post' | 'empty-page') {
   notify(msg(key), 'error')
 }
 
-function compose(page: PageCapture, tab: chrome.tabs.Tab) {
+function compose(page: PageCapture, tab: chrome.tabs.Tab, pro: boolean) {
   notify('')
   const url = new URL(page.url)
   element('source').textContent = url.host
   element('source').title = page.url
   title.value = page.title || url.host
+  let blocked = false
   function resize() {
     title.rows = 1
     title.rows = Math.min(3, Math.ceil(title.scrollHeight / 25))
-    save.disabled = !title.value.trim()
+    save.disabled = blocked || !title.value.trim()
   }
   title.oninput = resize
   let mode: Mode = 'note'
   const picker = document.querySelector('fieldset') as HTMLFieldSetElement
   function render() {
-    const link = clipPage(page, mode)
+    const raw = clipPage(page, mode)
+    const link = pro ? raw : textClip(raw)
+    const mediaOnly = !pro && raw.article && !link.article && !link.text?.trim()
+    element('free-text').hidden = pro || !raw.article?.blocks.some((b) => !('runs' in b))
     const empty = missingContent(link)
-    if (empty) showReadError(page, empty)
+    if (mediaOnly) notify(msg('mediaOnly'), 'error')
+    else if (empty) showReadError(page, empty)
     else notify('')
-    save.textContent = msg(empty ? 'tryAgain' : 'save')
+    blocked = Boolean(mediaOnly)
+    save.disabled = blocked || !title.value.trim()
+    save.textContent = msg(empty && !mediaOnly ? 'tryAgain' : 'save')
     const body = link.article?.blocks.map((block) =>
       'runs' in block
         ? block.runs.map((r) => r.text).join('')
@@ -103,11 +109,14 @@ function compose(page: PageCapture, tab: chrome.tabs.Tab) {
         save.textContent = msg('saving')
       }
       const link = clipPage({ ...page, title: title.value }, mode)
-      await resolveXVideos(link, tab.id)
-      const result = (await chrome.runtime.sendMessage({ type: 'save', link })) as Answer
+      const result = (await chrome.runtime.sendMessage({
+        type: 'save',
+        link,
+        tabId: tab.id,
+      })) as Answer
       if (result.ok) {
         form.hidden = true
-        notify(msg(result.partial ? 'partial' : 'queued'), 'done')
+        notify(msg(result.partial ? 'partial' : result.textOnly ? 'queuedFree' : 'queued'), 'done')
         element('open').hidden = false
       } else {
         notify(result.error || msg('errorFailed'), 'error')
@@ -134,7 +143,7 @@ async function start() {
   element('options').setAttribute('aria-label', msg('settings'))
   element('options').onclick = connect.onclick = options
   element('open').onclick = () => chrome.tabs.create({ url: APP_URL })
-  const { pairing } = await chrome.storage.local.get('pairing')
+  const { pairing } = (await chrome.runtime.sendMessage({ type: 'status' })) as Answer
   if (!pairing) {
     notify(msg('startBody'))
     connect.hidden = false
@@ -142,7 +151,7 @@ async function start() {
   }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   const page = await capture(tab)
-  if (page && tab) compose(page, tab)
+  if (page && tab) compose(page, tab, pairing.pro === true)
   else notify(msg('errorPage'), 'error')
 }
 void start().catch(() => notify(msg('errorFailed'), 'error'))

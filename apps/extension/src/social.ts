@@ -19,14 +19,19 @@ async function load() {
   config = parseSites(sitesRes?.sites) ?? DEFAULT_SITES
   const rule = ruleFor(config, location.hostname)
   enabled = Boolean(
-    rule && social && typeof social === 'object' && (social as Record<string, boolean>)[rule.id],
+    sitesRes?.socialAllowed &&
+      rule &&
+      social &&
+      typeof social === 'object' &&
+      (social as Record<string, boolean>)[rule.id],
   )
 }
 
 void load()
 // Settings changed in the options page take effect without reloading the tab.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'sync' && 'social' in changes) void load()
+  if ((area === 'sync' && 'social' in changes) || (area === 'local' && 'pairing' in changes))
+    void load()
 })
 
 let last = 0

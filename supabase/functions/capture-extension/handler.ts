@@ -33,6 +33,8 @@ export interface ExtensionStore {
   userFor(tokenHash: string): Promise<string | null>
   publicKey(userId: string): Promise<string | null>
   isPro(userId: string): Promise<boolean>
+  /** Manual text only. No staged files or automatic social saves. */
+  addFreeClip(userId: string, sealed: string): Promise<'ok' | 'reconnect' | 'full'>
   /** null if this user's pending inbox is full. */
   addPart(userId: string, sealed: string): Promise<string | null>
   /** false for missing, expired or already claimed chunks, or an oversized set. */
@@ -203,7 +205,15 @@ export async function handle(req: Request, deps: ExtensionDeps): Promise<Respons
     const parts = partIds(body.parts)
     if (!parts) return fail(400, 'bad-parts')
     if (!allowed(`save:${user}`, SAVES_PER_MINUTE, now)) return fail(429, 'too-many')
-    if (!(await deps.store.isPro(user))) return fail(402, 'needs-pro')
+    if (!(await deps.store.isPro(user))) {
+      // Old clients never identify manual text captures. Never reinterpret an
+      // automatic save or a Pro upload in flight as a Free clip.
+      if (body.mode !== 'manual-text' || parts.length) return fail(402, 'needs-pro')
+      const saved = await deps.store.addFreeClip(user, sealed)
+      if (saved === 'reconnect') return fail(409, 'reconnect')
+      if (saved === 'full') return fail(429, 'inbox-full')
+      return json(200, { ok: true })
+    }
     if (!(await deps.store.addItem(user, sealed, parts))) return fail(400, 'bad-parts')
     return json(200, { ok: true })
   }

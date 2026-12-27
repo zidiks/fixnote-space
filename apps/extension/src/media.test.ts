@@ -29,6 +29,71 @@ const article: Article = {
 describe('article media', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it('Free sends only manual text, preserving formatting and skipping all media requests', async () => {
+    await cryptoReady()
+    const keys = deriveKeys(crypto.getRandomValues(new Uint8Array(16)))
+    const pairing = { token: 'test', label: 'Test', publicKey: publicKeyB64(keys), pro: false }
+    const queue: string[] = []
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      expect(input).toBe(`${FUNCTIONS_URL}/save`)
+      const body = JSON.parse(String(init.body))
+      expect(body.mode).toBe('manual-text')
+      expect(body.parts ?? []).toEqual([])
+      queue.push(body.sealed)
+      return Response.json({ ok: true })
+    })
+    await saveLink(pairing, { clip: 'note', url, article })
+    await saveLink(pairing, { clip: 'note', url, selection: 'Quote' })
+    await saveLink(pairing, { clip: 'link', url })
+    await expect(
+      saveLink(pairing, { clip: 'note', url, source: 'x', article }),
+    ).rejects.toMatchObject({ code: 'needs-pro' })
+    await expect(
+      saveLink(pairing, { clip: 'note', url, article: { blocks: [image] } }),
+    ).rejects.toMatchObject({ code: 'media-only' })
+    expect(queue).toHaveLength(3)
+    const db = await createMemoryDriver()
+    try {
+      await prepareDatabase(db)
+      const repo = new NotesRepo(db)
+      const saved: unknown[] = []
+      const result = await importInbox({
+        db,
+        repo,
+        keys,
+        attachments: new Attachments(db, {
+          get: async () => null,
+          put: async () => {
+            throw new Error('Free media')
+          },
+          delete: async () => {},
+        }),
+        saveLink: async (link) => {
+          saved.push(link)
+        },
+        remote: {
+          list: async () =>
+            queue.map((sealed, i) => ({
+              id: String(i),
+              channel: 'extension',
+              sealed,
+              freeClip: true,
+            })),
+          remove: async () => {},
+        },
+      })
+      expect(result).toEqual({ imported: 3, failed: 0 })
+      expect(saved).toMatchObject([
+        { clip: 'note', article: { blocks: article.blocks.filter((b) => 'runs' in b) } },
+        { clip: 'note', selection: 'Quote' },
+        { clip: 'link', url },
+      ])
+      expect(JSON.stringify(saved)).not.toContain('cdn.example.org')
+    } finally {
+      await db.close()
+    }
+  })
+
   it('only uses public X variants of the selected poster, preferring 720p', () => {
     const poster = 'https://pbs.twimg.com/amplify_video_thumb/321/img/poster.jpg'
     const video = { type: 'video' as const, url: 'https://x.com/author/status/123', poster }

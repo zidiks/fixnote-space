@@ -37,6 +37,10 @@ function setup() {
     userFor: async (hash) => links.get(hash) ?? null,
     publicKey: async () => 'PUBLIC',
     isPro: async (user) => user !== 'free-user',
+    addFreeClip: async (user, sealed) => {
+      items.push({ user, sealed })
+      return 'ok'
+    },
     addPart: async (user, sealed) => {
       if (user === 'full-user') return null
       const id = crypto.randomUUID()
@@ -154,7 +158,7 @@ Deno.test('an expired request is gone', async () => {
   assertEquals((await call('poll', req)).status, 404)
 })
 
-Deno.test('saves sealed items for a connected, Pro browser only', async () => {
+Deno.test('legacy captures require a connected Pro browser', async () => {
   const { call, connect, items } = setup()
   const token = await connect('user-1')
   assertEquals((await call('save', { sealed: 'abc_DEF-123' }, token)).status, 200)
@@ -164,6 +168,26 @@ Deno.test('saves sealed items for a connected, Pro browser only', async () => {
 
   const free = await connect('free-user')
   assertEquals((await call('save', { sealed: 'abc' }, free)).status, 402)
+})
+
+Deno.test('Free accepts explicit manual text only and reports delivery failures', async () => {
+  const { call, connect, store, items } = setup()
+  const token = await connect('free-user')
+  const body = { sealed: 'sealed_text', mode: 'manual-text' }
+  store.addItem = async () => {
+    throw new Error('ordinary inbox path')
+  }
+  assertEquals((await call('save', body, token)).status, 200)
+  assertEquals((await call('save', { ...body, parts: [crypto.randomUUID()] }, token)).status, 402)
+  assertEquals((await call('save', { ...body, mode: 'social' }, token)).status, 402)
+  assertEquals((await call('part', body, token)).status, 402)
+  assertEquals(items, [{ user: 'free-user', sealed: body.sealed }])
+  store.addFreeClip = async () => 'reconnect'
+  assertEquals((await (await call('save', body, token)).json()).error, 'reconnect')
+  store.addFreeClip = async () => 'full'
+  assertEquals((await (await call('save', body, token)).json()).error, 'inbox-full')
+  await call('unpair', {}, token)
+  assertEquals((await call('save', body, token)).status, 401)
 })
 
 Deno.test('only a paired Pro browser can stage bounded sealed parts', async () => {

@@ -1081,7 +1081,7 @@ export const en = {
       },
       {
         title: 'Write',
-        text: 'Your first note needs no sign-up. You only need an account for sync and Pro.',
+        text: 'Your first note needs no sign-up. Sign in to use Web Clipper or Pro.',
       },
       {
         title: 'Find',
@@ -1123,7 +1123,7 @@ export const en = {
     items: [
       {
         q: 'Do I need an account?',
-        a: 'No. Fixnote works on your device without signing up and without internet. An account is only needed for Pro: sync between devices, Fixnote AI, shared notes and links.',
+        a: 'No. Fixnote works on your device without signing up and without internet. Sign in to use the free Web Clipper. Pro adds sync between devices, Fixnote AI, shared notes and links.',
       },
       {
         q: 'Who can read my notes?',
@@ -1410,7 +1410,7 @@ export const en = {
           'When you open Fixnote Web Clipper, it reads the active tab locally to show a preview. Saving a Note sends the title and URL with the selected passage. If nothing is selected, the clip can include the available text, description, formatting, links, author, date, site name, capture time and media. Link sends the address and, when available, the title. The keyboard shortcut and context menu save directly. The separate image command saves the image URL. Private pages and URLs can contain sensitive information.',
           'When you save a note with media, the extension may request images, audio and video from the sites that host them. These sites see the requests and your IP address. The extension omits cookies and the Referer header from these requests. It encrypts attachments in your browser before sending them to Fixnote. If a file is unavailable, the note may keep a link.',
           'On X (including Twitter), Reddit, YouTube and Instagram, a script can recognize a click on the site’s save button. This feature is off by default. If you enable a site, a matching click sends the post address, site identifier and available title and text. Your browser may sync these switches. The extension checks fixnote.space for updated button rules. It does not collect a history of the pages you visit. Saving from X can also include the author, date, formatting, links and media in the post.',
-          'Connecting sends a browser and operating system label to Fixnote. The request is valid for ten minutes. The browser stores a temporary request secret, then a connection token, your public key and plan status. Fixnote stores the browser label and a hash of the token linked to your account. The token can submit clips but cannot read your notes. Our server uses IP addresses to limit connection requests.',
+          'Connecting sends a browser and operating system label to Fixnote. Fixnote remembers the app session that last approved a browser. On Free, only that session can import pending links, quotes and article text. Media, automatic social saves and sync across devices require Pro. The request is valid for ten minutes. The browser stores a temporary request secret, then a connection token, your public key and plan status. Fixnote stores the browser label and a hash of the token linked to your account. The token can submit clips but cannot read your notes. Our server uses IP addresses to limit connection requests.',
           'The extension encrypts each clip in the browser with your public key. Supabase holds the encrypted item with your account ID, source channel and arrival time until your app retrieves and removes it. After decryption, Fixnote may ask your configured AI model to choose a folder using the title, domain, up to 600 characters of context, folder names and examples of past moves. A cloud model receives those details. The Assistant and Other services sections explain model providers and link previews.',
           'Disconnect in extension settings or revoke access in Fixnote under Settings → Integrations. Revocation stops new submissions. Items already sent may still arrive. Delete imported notes in Fixnote. Remove the extension to clear its local data. For account deletion, see Keeping and deleting data below.',
           'Fixnote’s use and transfer of information received from Chrome APIs complies with the Chrome Web Store User Data Policy, including its Limited Use requirements. We use extension data to provide the features described here. We do not sell it or use it for advertising.',
@@ -1483,7 +1483,7 @@ export const en = {
         title: 'Using Fixnote',
         text: [
           'Fixnote is a note-taking app for personal and team notes. You keep full ownership of everything you write, attach or store in Fixnote.',
-          'You may use the Free plan without an account. To use Pro features such as encrypted sync, shared notes, Fixnote AI, capture channels and Remote MCP, you need an account and a valid subscription or prepaid period.',
+          'Local notes are free without an account. Saving links, quotes and article text with Web Clipper requires a free account. To use Pro features such as encrypted sync, shared notes, Fixnote AI, Telegram and Discord capture and Remote MCP, you need an account and a valid subscription or prepaid period.',
         ],
       },
       {
