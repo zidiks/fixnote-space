@@ -3,6 +3,7 @@ import type { LocaleResource } from './en'
 const ru: LocaleResource = {
   app: {
     name: 'Fixnote',
+    startFailed: 'Не удалось запустить Fixnote.',
   },
   common: {
     noFolder: 'Без папки',

@@ -1,6 +1,7 @@
 const en = {
   app: {
     name: 'Fixnote',
+    startFailed: 'Could not start Fixnote.',
   },
   common: {
     noFolder: 'No folder',

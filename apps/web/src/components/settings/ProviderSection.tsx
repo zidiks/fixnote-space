@@ -123,6 +123,11 @@ export function ProviderSection() {
       setTest({ state: 'fail', text: unavailableText(reach.reason) })
       return
     }
+    const controller = new AbortController()
+    const timer = setTimeout(
+      () => controller.abort(new Error('timeout')),
+      settings.kind === 'device' ? 90_000 : 30_000,
+    )
     try {
       let reply = ''
       for await (const d of streamChat({
@@ -130,7 +135,7 @@ export function ProviderSection() {
         messages: [{ role: 'user', content: 'Reply with the single word OK.' }],
         maxTokens: 5,
         temperature: 0,
-        signal: AbortSignal.timeout(settings.kind === 'device' ? 90_000 : 30_000),
+        signal: controller.signal,
       })) {
         reply += d
       }
@@ -147,6 +152,8 @@ export function ProviderSection() {
           oom ??
           t('aiProvider.failed', { message: err instanceof Error ? err.message : String(err) }),
       })
+    } finally {
+      clearTimeout(timer)
     }
   }
 

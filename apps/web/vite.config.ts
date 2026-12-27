@@ -64,19 +64,22 @@ export default defineConfig({
   optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
   worker: { format: 'es', plugins: () => [dropBundledOrt()] },
   build: {
-    // WebView2 (Windows) and WKWebView (macOS) are evergreen enough for es2022.
-    target: tauriPlatform === 'windows' ? 'chrome110' : 'es2022',
+    // WebView2 (Windows) and WKWebView (macOS 11+ / Safari 15+).
+    target: tauriPlatform === 'windows' ? 'chrome110' : ['es2022', 'safari15'],
     minify: tauriDebug ? false : 'oxc',
     sourcemap: tauriDebug,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined
-          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'vendor-editor'
-          if (id.includes('yjs') || id.includes('lib0')) return 'vendor-yjs'
-          if (id.includes('@supabase')) return 'vendor-supabase'
-          if (id.includes('pdfjs-dist')) return 'vendor-pdf'
-          return undefined
+        codeSplitting: {
+          // Keep shared runtime modules (`react`, Vite's preload helper) out of lazy vendor
+          // chunks so the entry never eagerly loads `vendor-pdf` or `vendor-editor` at startup.
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: 'vendor-editor', test: /node_modules[\\/](?:@tiptap|prosemirror)/ },
+            { name: 'vendor-yjs', test: /node_modules[\\/](?:yjs|lib0)[\\/]/ },
+            { name: 'vendor-supabase', test: /node_modules[\\/]@supabase[\\/]/ },
+            { name: 'vendor-pdf', test: /node_modules[\\/]pdfjs-dist[\\/](?!.*\?url)/ },
+          ],
         },
       },
     },
