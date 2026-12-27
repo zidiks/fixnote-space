@@ -1,7 +1,7 @@
 ---
-title: "Best Notes Apps With MCP: 10 Ways to Share Project Memory"
-metaTitle: "Best Notes Apps With MCP Compared for AI Agents | Fixnote"
-description: "Compare ten notes apps by MCP access, editing permissions and device requirements. Use a two-note test to check exactly what an AI assistant can see."
+title: "11 Best Notes Apps With MCP for Shared Project Memory"
+metaTitle: "11 Best Notes Apps With MCP Compared for AI Agents | Fixnote"
+description: "Compare 11 notes apps by MCP access, editing permissions and device requirements. Use a two-note test to check exactly what an AI assistant can see."
 date: 2026-12-27
 translationKey: best-notes-apps-with-mcp
 faq:
@@ -13,7 +13,7 @@ faq:
 
 For local control over individual tools, start with **Joplin**. To keep an agent working while your laptop is closed, consider **Tana Outliner** or **Notion** with hosted MCP. For a shared project folder that desktop and web assistants can read through your own device, try **Fixnote**.
 
-We build Fixnote. On 27 December 2026 we compared the published instructions for ten apps. Each name below links to the relevant documentation. This is a documentation review. We did not install all ten products or measure their speed.
+We build Fixnote. On 27 December 2026 we compared the documentation for 11 apps. Each name below links to the relevant instructions. We did not install every app or measure its speed.
 
 ## Where the agent runs changes the choice
 
@@ -33,6 +33,7 @@ The Model Context Protocol (MCP) gives a client tools to find or change records.
 | [Mem](https://docs.mem.ai/mcp/overview) | Hosted with OAuth. Search notes and collections or create a note. Review the separate update and trash tools before granting broad access. |
 | [Heptabase](https://support.heptabase.com/en/articles/12679581-how-to-use-heptabase-mcp) | Remote. New cards go to the inbox. The journal tool appends a result to the day’s entry. |
 | [Hjarni](https://hjarni.com/docs/mcp) | Remote. Limit an OAuth connection to folders, read-only access or both. Agent tokens also support explicit grants. |
+| [LotsNotes](https://lotsnotes.com/mcp) | Remote MCP with OAuth. In a workspace you own, give an agent its own read-only or editing role. Private notes stay out of MCP. |
 
 ## Three choices that matter more than a feature count
 
@@ -56,5 +57,9 @@ Tana offers a hosted route. Fixnote’s remote route needs a connected device wi
 4. Change the decision by hand. Open a new conversation in another client and ask for the current rule. Look for a fresh read and the revised text.
 
 If both words come back, the second folder is visible through that setup. If neither appears, check the connection before drawing a conclusion about permissions. If the second client repeats the old rule, inspect the note it opened.
+
+### Try the test in LotsNotes
+
+In a workspace you own, give the agent a [LotsNotes agent seat](https://lotsnotes.com/help) with **Can view**. Save **Atlas decision** as a shared note and **Atlas draft** as a private note. Ask the agent to find both by title. It should return only the word from the shared note. The private draft should stay hidden even if you later switch the agent to **Can edit**.
 
 [Try the handoff in ChatGPT and Claude](/blog/share-memory-chatgpt-claude/) or [connect the same folder to Codex](/mcp/codex/).

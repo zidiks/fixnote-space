@@ -1,7 +1,7 @@
 ---
-title: "Las mejores apps de notas con MCP para compartir la memoria de un proyecto"
-metaTitle: "10 apps de notas con MCP para agentes de IA | Fixnote"
-description: "Compara diez apps de notas por sus conexiones MCP, permisos y requisitos. Con dos notas puedes comprobar qué información llega al asistente."
+title: "Las 11 mejores apps de notas con MCP para compartir la memoria de un proyecto"
+metaTitle: "11 aplicaciones de notas con MCP para agentes de IA | Fixnote"
+description: "Compara 11 apps de notas por sus conexiones MCP, permisos y requisitos. Con dos notas puedes comprobar qué información llega al asistente."
 date: 2026-12-27
 translationKey: best-notes-apps-with-mcp
 faq:
@@ -13,7 +13,7 @@ faq:
 
 Si quieres activar cada herramienta local por separado, empieza por **Joplin**. Si necesitas que el agente siga trabajando con el portátil apagado, mira el MCP alojado de **Tana Outliner** o **Notion**. Para compartir una carpeta con asistentes de escritorio y web a través de tu propio dispositivo, prueba **Fixnote**.
 
-Somos el equipo de Fixnote. El 27 de diciembre de 2026 revisamos la documentación de diez aplicaciones. Los enlaces de la tabla llevan a las instrucciones de cada proveedor. No instalamos las diez aplicaciones ni medimos su rendimiento.
+Somos el equipo de Fixnote. El 27 de diciembre de 2026 revisamos la documentación de 11 aplicaciones. Los enlaces de la tabla llevan a las instrucciones de cada proveedor. No instalamos todas las aplicaciones ni medimos su rendimiento.
 
 ## ¿Desde dónde va a consultar las notas el agente?
 
@@ -33,6 +33,7 @@ El protocolo MCP permite que el cliente solicite herramientas para buscar o camb
 | [Mem](https://docs.mem.ai/mcp/overview) | Servidor alojado con OAuth. Permite buscar notas y colecciones y crear notas. Revisa las herramientas de edición y papelera. |
 | [Heptabase](https://support.heptabase.com/en/articles/12679581-how-to-use-heptabase-mcp) | Acceso remoto. Las tarjetas nuevas van a la bandeja de entrada. La herramienta del diario añade texto a la entrada del día. |
 | [Hjarni](https://hjarni.com/docs/mcp) | Acceso remoto. Limita la conexión OAuth a carpetas concretas, solo lectura o ambas cosas. Los tokens de agente también permiten especificar permisos. |
+| [LotsNotes](https://lotsnotes.com/mcp) | MCP remoto con OAuth. Si eres propietario del espacio, puedes darle al agente su propio acceso de lectura o edición. Las notas privadas quedan fuera de MCP. |
 
 ## Tres decisiones para elegir
 
@@ -56,5 +57,9 @@ Tana ofrece una conexión alojada. Para el acceso remoto de Fixnote necesitas ma
 4. Cambia la decisión a mano. Abre una conversación nueva en otro cliente y pregunta por la regla actual. Comprueba que vuelva a consultar la nota y cite el cambio.
 
 Si devuelve las dos palabras, la configuración deja visible la segunda carpeta. Si no encuentra ninguna, revisa la conexión. Si el segundo cliente repite el acuerdo anterior, comprueba qué nota ha abierto.
+
+### Cómo comprobar el acceso en LotsNotes
+
+En un espacio de trabajo que te pertenezca, crea una [cuenta para el agente](https://lotsnotes.com/help) con el permiso **Can view**. Comparte **Acuerdo de Atlas** y guarda **Borrador de Atlas** como nota privada. Pídele al agente que busque ambas por título. Solo debería devolver la palabra de la nota compartida. El borrador privado debería seguir oculto aunque luego cambies el permiso a **Can edit**.
 
 [Haz la prueba con ChatGPT y Claude](/es/blog/share-memory-chatgpt-claude/) o [conecta Codex a la misma carpeta](/es/mcp/codex/).
