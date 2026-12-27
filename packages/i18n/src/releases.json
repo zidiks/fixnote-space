@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.2.45",
+    "date": "2026-12-27",
+    "summary": {
+      "ru": "Исправили ошибку, из-за которой Web Clipper создавал несколько копий одной заметки.",
+      "en": "Fixed a bug that could create several copies of a note saved with Web Clipper.",
+      "es": "Corregimos un error que podía crear varias copias de una nota guardada con Web Clipper."
+    },
+    "notes": {
+      "ru": [
+        "Теперь за импорт отвечает одна вкладка или одно устройство. Обновите Fixnote на всех устройствах и перезагрузите открытые вкладки. Уже созданные копии останутся на месте.",
+        "С Fixnote Web Clipper 0.4.0 на тарифе Free можно сохранять текст статей, цитаты и ссылки. Чтобы увидеть их, откройте Fixnote там, где вы в последний раз подтвердили подключение браузера."
+      ],
+      "en": [
+        "If you have Fixnote open in several tabs or on multiple devices, only one imports your clips. Update Fixnote on each device and reload any open tabs. Existing copies stay where they are.",
+        "With Fixnote Web Clipper 0.4.0, you can save article text, quotes and links on the Free plan. To see your clips, open Fixnote where you last approved a browser connection."
+      ],
+      "es": [
+        "Ahora solo una pestaña o un dispositivo se encarga de la importación. Actualiza Fixnote en cada dispositivo y recarga las pestañas abiertas. Las copias anteriores se conservan.",
+        "Con Fixnote Web Clipper 0.4.0 puedes guardar el texto de artículos, citas y enlaces en el plan Free. Para verlos, abre Fixnote donde confirmaste por última vez la conexión del navegador."
+      ]
+    }
+  },
+  {
     "version": "0.2.44",
     "date": "2026-12-26",
     "summary": {
