@@ -9,7 +9,11 @@ export const prompts = JSON.parse(
 )
 export const providers = ['chatgpt', 'perplexity', 'claude', 'google-ai-mode']
 const day = 86400000
-const defaultPath = join(homedir(), '.config', 'fixnote-seo', 'ai-mentions.jsonl')
+const dir = join(homedir(), '.config', 'fixnote-seo')
+const defaultFeeds = [
+  join(dir, 'ai-mentions.jsonl'),
+  join(dir, 'dataforseo-chatgpt', 'answers.jsonl'),
+]
 if (
   prompts.length !== 25 ||
   new Set(prompts.map((p) => p.id)).size !== 25 ||
@@ -95,6 +99,11 @@ export function summarize(records, asOf) {
         if (!latest.has(row.id) || latest.get(row.id).date <= row.date) latest.set(row.id, row)
       }
       const rows = [...latest.values()]
+      const domains = new Map()
+      for (const row of rows) {
+        const hosts = new Set(row.cited.map((link) => new URL(link).hostname.replace(/^www\./, '')))
+        for (const host of hosts) domains.set(host, (domains.get(host) ?? 0) + 1)
+      }
       for (const row of rows)
         for (const link of row.cited)
           if (!row.official.includes(link)) counts.set(link, (counts.get(link) ?? 0) + 1)
@@ -105,6 +114,7 @@ export function summarize(records, asOf) {
         confirmed: rows.length ? hits : null,
         share: rows.length ? Number((hits / rows.length).toFixed(3)) : null,
         withSiteCitation: rows.length ? rows.filter((r) => r.official.length).length : null,
+        topDomains: [...domains].sort((a, b) => b[1] - a[1]).slice(0, 10),
         observations: rows.map(({ id, lang, date, status, official }) => ({
           id,
           lang,
@@ -120,22 +130,22 @@ export function summarize(records, asOf) {
   return result
 }
 
-export function readMentions(asOf, path = defaultPath) {
-  let records = []
-  try {
-    records = readFileSync(path, 'utf8')
-      .replace(/^\uFEFF/, '')
-      .split(/\r?\n/)
-      .filter((s) => s.trim())
-      .map((line) => {
+export function readMentions(asOf, path) {
+  const records = []
+  for (const feed of path === undefined ? defaultFeeds : [path]) {
+    try {
+      const source = readFileSync(feed, 'utf8').replace(/^\uFEFF/, '')
+      for (const line of source.split(/\r?\n/)) {
+        if (!line.trim()) continue
         try {
-          return JSON.parse(line)
+          records.push(JSON.parse(line))
         } catch {
-          return null
+          records.push(null)
         }
-      })
-  } catch (error) {
-    if (error.code !== 'ENOENT') return { asOf, error: 'Cannot read local AI observations' }
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') return { asOf, error: 'Cannot read local AI observations' }
+    }
   }
   return summarize(records, asOf)
 }
