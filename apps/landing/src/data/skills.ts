@@ -1,169 +1,157 @@
 import type { Lang } from '../i18n'
 
-// The three downloads mirror fixnotespace/fixnote-skills at 65d9c34.
+// These downloads mirror fixnotespace/fixnote-skills at 65d9c34.
 export const collection = [
   { id: 'project-handoff', name: 'Project Handoff' },
   { id: 'compare-ai-answers', name: 'Compare AI Answers' },
   { id: 'remember-my-rules', name: 'Remember My Rules' },
 ] as const
 
-type Sample = { task: string; prompt: string; result: string }
+type Sample = { task: string; explanation: string; prompt: string }
 type Page = {
-  title: string
+  label: string
   headline: string
+  description: string
   intro: string
-  choose: string
-  request: string
-  reply: string
-  copy: string
-  copied: string
-  manual: string
   download: string
-  source: string
   setup: string
+  shared: string
+  open: string
+  importFile: string
   steps: string[]
   guide: string
-  open: string
   check: string
   examples: Record<(typeof collection)[number]['id'], Sample>
 }
+
 export const pages: Record<Lang, Page> = {
   en: {
-    title: 'Free Agent Skills for ChatGPT, Claude and Codex | Fixnote',
-    headline: 'Free Agent Skills',
+    label: 'Skills',
+    headline: 'Free Agent Skills for ChatGPT, Claude and Codex',
+    description:
+      'Download three free SKILL.md files to pick up a project in another AI chat, compare two answers or reuse your writing rules. Each skill includes a sample prompt.',
     intro:
-      'Pick a task, download one SKILL.md file and try it in your AI chat. No account needed to download.',
-    choose: 'Choose a skill',
-    request: 'Try this prompt',
-    reply: 'Example result',
-    copy: 'Copy prompt',
-    copied: 'Copied',
-    manual: 'Select the prompt and copy it manually.',
-    download: 'Download SKILL.md',
-    source: 'Read the file',
-    setup: 'How to use a skill',
-    steps: [
-      'Download the file. Attach it to a chat that accepts Markdown, paste the example prompt and send it.',
-      'To share the skill across assistants, open Fixnote → Skills → Import SKILL.md. Choose the file.',
-      'Open the skill, choose Projects → Connect to project and select a folder. Let each assistant access that folder in Settings → Fixnote MCP. Saving notes requires write access.',
-    ],
-    guide: 'Connect your assistants',
-    open: 'Open Fixnote',
-    check: 'Check your own SKILL.md',
+      'An Agent Skill is a set of instructions for an AI assistant. Download a SKILL.md file, attach it to a chat that accepts Markdown and try the prompt below. No Fixnote account required.',
+    download: 'Download',
     examples: {
       'project-handoff': {
-        task: 'Continue in another chat',
+        task: 'Continue a project in another AI chat',
+        explanation:
+          'turns the decisions from your current chat into a short brief. Paste it into Claude or Codex so the next assistant knows what to do and what to leave alone.',
         prompt:
-          'Use Project Handoff. We agreed on Thursday at 10:00 UTC for the Atlas workshop. Claude should draft an invite, but leave out the rehearsal. Give me the text to paste.',
-        result:
-          'Atlas workshop · Thursday, 10:00 UTC\n\nNext step — Draft an invitation in Claude. Keep the rehearsal private. Leave the draft in the chat for review.',
+          'Use Project Handoff to pass our launch plan to Claude. We agreed on Thursday. Ask Claude to draft the announcement and leave the pricing section as it is.',
       },
       'compare-ai-answers': {
-        task: 'Choose between two answers',
+        task: 'Compare two AI answers',
+        explanation:
+          'checks where the answers disagree and which facts matter for your decision. In this example, four monthly payments cost $36, half the annual price.',
         prompt:
-          'Use Compare AI Answers. One assistant suggests $9 a month, another suggests $72 a year. I can cancel monthly and need four months. Which costs less?',
-        result:
-          'Choose monthly. Four months cost $36, so you save $36. At eight months the two plans cost the same.',
+          'Use Compare AI Answers. ChatGPT recommends a $9 monthly plan. Claude suggests $72 a year. I only need four months and can cancel anytime. Which costs less?',
       },
       'remember-my-rules': {
-        task: 'Stop repeating a correction',
+        task: 'Reuse a writing rule across chats',
+        explanation:
+          'turns a correction into a short instruction you can paste into future chats. You decide which project it applies to.',
         prompt:
-          'Use Remember My Rules. For Atlas release notes only, skip the intro and say what changed. Give me a rule to copy and an example about folder export.',
-        result:
-          'Atlas release notes · Start with what the reader can do. Skip the introduction.\n\nExample — You can now export a folder as Markdown.',
+          'Use Remember My Rules. For Atlas release notes, skip the introduction and start with what the user can now do. Give me the rule and one example for folder export.',
       },
     },
+    setup: 'How to share a skill through Fixnote',
+    shared:
+      'With Fixnote MCP, several assistants can read the same skill. When you edit it, ask each assistant to load it again.',
+    open: 'Open Fixnote',
+    importFile: 'and choose Skills → Import SKILL.md. Select the file you downloaded.',
+    steps: [
+      'Open the skill, choose Projects → Connect to project and select the project folder.',
+      'In Settings → Fixnote MCP, give each assistant access to that folder. Ask it to load the skill by name.',
+    ],
+    guide: 'Use the same Agent Skills in Claude, Cursor and Codex',
+    check: 'Check your own SKILL.md with the free validator',
   },
   ru: {
-    title: 'Бесплатные скиллы для ChatGPT, Claude и Codex | Fixnote',
-    headline: 'Бесплатные скиллы для ИИ',
+    label: 'Скиллы',
+    headline: 'Бесплатные скиллы для ChatGPT, Claude и Codex',
+    description:
+      'Скачайте три бесплатных скилла в формате SKILL.md. Переносите проекты между чатами, сравнивайте ответы ИИ и сохраняйте правила работы. Для каждого есть пример запроса.',
     intro:
-      'Выберите задачу, скачайте SKILL.md и попробуйте его в чате. Для скачивания регистрация не нужна.',
-    choose: 'Выберите скилл',
-    request: 'Что написать в чате',
-    reply: 'Пример ответа',
-    copy: 'Скопировать запрос',
-    copied: 'Скопировано',
-    manual: 'Выделите запрос и скопируйте вручную.',
-    download: 'Скачать SKILL.md',
-    source: 'Читать файл',
-    setup: 'Как пользоваться скиллом',
-    steps: [
-      'Скачайте файл. Прикрепите его к чату, который умеет читать Markdown. Вставьте запрос из примера и отправьте.',
-      'Чтобы пользоваться одним скиллом в разных чатах, откройте Fixnote → Скиллы → Импорт SKILL.md. Выберите файл.',
-      'Откройте скилл, нажмите «Проекты» → «Подключить к проекту» и выберите папку. В «Настройки» → «Fixnote MCP» дайте каждому помощнику доступ к этой папке. Для сохранения заметок разрешите запись.',
-    ],
-    guide: 'Как подключить помощников',
-    open: 'Открыть Fixnote',
-    check: 'Проверить свой SKILL.md',
+      'Скилл — это инструкция для ИИ. Скачайте файл SKILL.md, прикрепите его к чату, который умеет читать Markdown, и отправьте запрос из примера. Аккаунт в Fixnote для этого не нужен.',
+    download: 'Скачать',
     examples: {
       'project-handoff': {
-        task: 'Продолжить в другом чате',
+        task: 'Продолжить проект в другом чате',
+        explanation:
+          'соберёт в одном сообщении ваши решения и следующий шаг. Вставьте его в Claude или Codex, чтобы продолжить работу без пересказа всей переписки.',
         prompt:
-          'Используй Project Handoff. Встреча по Atlas в четверг в 10:00 UTC. Пусть Claude напишет приглашение без упоминания репетиции. Дай текст для следующего чата.',
-        result:
-          'Встреча по Atlas · Четверг, 10:00 UTC\n\nСледующий шаг — подготовить приглашение в Claude. Репетицию не упоминать. Оставить черновик в чате для проверки.',
+          'Используй Project Handoff. Передай наш план запуска в Claude. Решили запускаться в четверг. Пусть Claude подготовит анонс, а раздел с ценами оставит как есть.',
       },
       'compare-ai-answers': {
-        task: 'Выбрать между двумя ответами',
+        task: 'Сравнить два ответа ИИ',
+        explanation:
+          'покажет, в чём расходятся ответы и от чего зависит выбор. В этом примере четыре месяца стоят 36 долларов. Это вдвое дешевле годовой подписки.',
         prompt:
-          'Используй Compare AI Answers. Один ИИ советует платить 9 долларов в месяц, второй — 72 доллара в год. Мне нужно четыре месяца, отменить можно в любой месяц. Что дешевле?',
-        result:
-          'Выгоднее платить помесячно. Четыре месяца обойдутся в 36 долларов. Вы сэкономите 36 долларов. На восьмом месяце стоимость сравняется.',
+          'Используй Compare AI Answers. ChatGPT советует платить 9 долларов в месяц, а Claude — 72 доллара в год. Мне нужно четыре месяца, отменить подписку можно в любой момент. Что выгоднее?',
       },
       'remember-my-rules': {
-        task: 'Сохранить правило для проекта',
+        task: 'Сохранить правку как правило для новых чатов',
+        explanation:
+          'превратит вашу правку в короткую инструкцию. Её можно вставить в новый чат и указать, для какого проекта она действует.',
         prompt:
-          'Используй Remember My Rules. Только для релизов Atlas сразу пиши, что изменилось. Без вступления. Дай правило для копирования и пример про экспорт папки.',
-        result:
-          'Релизы Atlas · Начинай с того, что теперь может сделать пользователь. Пропускай вступление.\n\nПример — Теперь можно выгрузить целую папку в Markdown.',
+          'Используй Remember My Rules. В описаниях релизов Atlas сразу пиши, что теперь может сделать пользователь. Без вступления. Сформулируй правило и покажи пример про экспорт папки.',
       },
     },
+    setup: 'Как использовать один скилл в разных чатах через Fixnote',
+    shared:
+      'Через Fixnote MCP несколько помощников могут читать один и тот же скилл. Если вы изменили инструкцию, попросите помощника загрузить её заново.',
+    open: 'Откройте Fixnote',
+    importFile: 'и выберите «Скиллы» → «Импорт SKILL.md». Укажите скачанный файл.',
+    steps: [
+      'Откройте скилл, нажмите «Проекты» → «Подключить к проекту» и выберите папку проекта.',
+      'В разделе «Настройки» → «Fixnote MCP» дайте каждому помощнику доступ к этой папке. Попросите загрузить скилл по имени.',
+    ],
+    guide: 'Как подключить один скилл к Claude, Cursor и Codex',
+    check: 'Проверить свой SKILL.md в бесплатном валидаторе',
   },
   es: {
-    title: 'Skills gratis para ChatGPT, Claude y Codex | Fixnote',
-    headline: 'Skills gratis para IA',
+    label: 'Skills',
+    headline: 'Skills gratis para ChatGPT, Claude y Codex',
+    description:
+      'Descarga tres Agent Skills gratis en formato SKILL.md para retomar un proyecto en otro chat, comparar respuestas de IA y reutilizar tus reglas de redacción.',
     intro:
-      'Elige una tarea, descarga un archivo SKILL.md y pruébalo en tu chat. Puedes descargarlo sin registrarte.',
-    choose: 'Elige un skill',
-    request: 'Prueba este mensaje',
-    reply: 'Ejemplo de respuesta',
-    copy: 'Copiar mensaje',
-    copied: 'Copiado',
-    manual: 'Selecciona el mensaje y cópialo manualmente.',
-    download: 'Descargar SKILL.md',
-    source: 'Leer el archivo',
-    setup: 'Cómo usar un skill',
-    steps: [
-      'Descarga el archivo. Adjunta el archivo a un chat que acepte Markdown, pega el mensaje de ejemplo y envíalo.',
-      'Para compartir el skill entre asistentes, abre Fixnote → Skills → Importar SKILL.md. Selecciona el archivo.',
-      'Abre el skill, elige Proyectos → Conectar a proyecto y selecciona una carpeta. En Ajustes → Fixnote MCP, dale acceso a cada asistente. Para guardar notas, permite también la escritura.',
-    ],
-    guide: 'Conecta tus asistentes',
-    open: 'Abrir Fixnote',
-    check: 'Revisa tu propio SKILL.md',
+      'Un skill es un conjunto de instrucciones para un asistente de IA. Descarga el archivo SKILL.md, adjúntalo a un chat que admita Markdown y prueba el mensaje de ejemplo. No necesitas una cuenta de Fixnote.',
+    download: 'Descargar',
     examples: {
       'project-handoff': {
-        task: 'Continuar en otro chat',
+        task: 'Retomar un proyecto en otro chat',
+        explanation:
+          'resume las decisiones del chat actual y el siguiente paso. Pega el resumen en Claude o Codex para seguir trabajando sin volver a explicar el proyecto.',
         prompt:
-          'Usa Project Handoff. Acordamos celebrar el taller de Atlas el jueves a las 10:00 UTC. Quiero que Claude redacte la invitación sin mencionar el ensayo. Dame el texto para el otro chat.',
-        result:
-          'Taller de Atlas · Jueves, 10:00 UTC\n\nPróximo paso — Redactar la invitación en Claude. Omitir el ensayo y dejar el borrador en el chat para revisión.',
+          'Usa Project Handoff para pasarle a Claude nuestro plan de lanzamiento. Hemos elegido el jueves. Pídele que redacte el anuncio y deje intacta la sección de precios.',
       },
       'compare-ai-answers': {
-        task: 'Elegir entre dos respuestas',
+        task: 'Comparar dos respuestas de IA',
+        explanation:
+          'señala en qué difieren las respuestas y qué datos influyen en la decisión. En este ejemplo, cuatro meses cuestan 36 dólares, la mitad del precio anual.',
         prompt:
-          'Usa Compare AI Answers. Un asistente recomienda pagar 9 dólares al mes y otro 72 al año. Puedo cancelar cada mes y necesito cuatro meses. ¿Qué me conviene?',
-        result:
-          'Elige el plan mensual. Cuatro meses cuestan 36 dólares y ahorras otros 36. A los ocho meses, los dos planes cuestan lo mismo.',
+          'Usa Compare AI Answers. ChatGPT recomienda pagar 9 dólares al mes y Claude propone 72 al año. Solo necesito cuatro meses y puedo cancelar cuando quiera. ¿Qué me sale más barato?',
       },
       'remember-my-rules': {
-        task: 'Guardar una regla del proyecto',
+        task: 'Reutilizar una regla de redacción en otros chats',
+        explanation:
+          'convierte una corrección en una instrucción breve que puedes pegar en otros chats. Tú decides a qué proyecto se aplica.',
         prompt:
-          'Usa Remember My Rules. Solo en las notas de versión de Atlas, empieza con lo que ha cambiado y omite la introducción. Dame una regla para copiar y un ejemplo sobre la exportación de carpetas.',
-        result:
-          'Versiones de Atlas · Empieza con lo que el usuario ya puede hacer. Omite la introducción.\n\nEjemplo — Ya puedes exportar una carpeta entera en Markdown.',
+          'Usa Remember My Rules. En las notas de versión de Atlas, empieza con lo que el usuario ya puede hacer y omite la introducción. Dame la regla y un ejemplo sobre la exportación de carpetas.',
       },
     },
+    setup: 'Cómo compartir un skill a través de Fixnote',
+    shared:
+      'Con Fixnote MCP, varios asistentes pueden leer el mismo skill. Si cambias las instrucciones, pide a cada asistente que vuelva a cargarlo.',
+    open: 'Abre Fixnote',
+    importFile: 'y elige Skills → Importar SKILL.md. Selecciona el archivo que descargaste.',
+    steps: [
+      'Abre el skill, elige Proyectos → Conectar a proyecto y selecciona la carpeta del proyecto.',
+      'En Ajustes → Fixnote MCP, da acceso a esa carpeta a cada asistente. Pídele que cargue el skill por su nombre.',
+    ],
+    guide: 'Cómo usar los mismos Agent Skills en Claude, Cursor y Codex',
+    check: 'Comprueba tu SKILL.md con el validador gratuito',
   },
 }

@@ -13,6 +13,8 @@ faq:
 
 Keep one SKILL.md in Fixnote and ask Claude Desktop, Cursor and Codex to fetch it through MCP. You can compare the version each client read and check the results against the same example.
 
+If you already have a project in progress, try [Project Handoff from the free Agent Skills collection](/skills/#project-handoff) to carry your decisions into the next chat.
+
 Consider a release announcement. It says export works on Windows and macOS, but you only have a passing Windows test. A useful review should catch the missing evidence in all three clients.
 
 ## 1. Save a small skill

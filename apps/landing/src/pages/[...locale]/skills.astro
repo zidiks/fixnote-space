@@ -1,16 +1,9 @@
 ---
-import Swap from '@lucide/astro/icons/arrow-right-left'
-import Arrow from '@lucide/astro/icons/arrow-up-right'
-import Bookmark from '@lucide/astro/icons/bookmark-check'
-import Chevron from '@lucide/astro/icons/chevron-right'
-import Compare from '@lucide/astro/icons/columns-2'
-import Copy from '@lucide/astro/icons/copy'
-import Download from '@lucide/astro/icons/download'
+import Article from '../../components/Article.astro'
 import { collection, pages } from '../../data/skills'
 import { APP_URL, type Lang, localePath, PAGE_LANGS } from '../../i18n'
 import Base from '../../layouts/Base.astro'
 import { breadcrumbs } from '../../lib/schema'
-import '../../styles/skills.css'
 
 export const getStaticPaths = () =>
   PAGE_LANGS.map((lang) => ({
@@ -23,26 +16,21 @@ interface Props {
 const { lang } = Astro.props
 const c = pages[lang]
 const path = '/skills/'
+const crumbs = [
+  { href: localePath(lang, '/'), label: 'Fixnote' },
+  { href: localePath(lang, path), label: c.label },
+]
 const url = new URL(localePath(lang, path), Astro.site).href
-const icons = [Swap, Compare, Bookmark]
-const skills = collection.map(({ id, name }, index) => ({
-  id,
-  name,
-  Icon: icons[index] ?? Swap,
-  file: `/skills/${id}/SKILL.md`,
-  ...c.examples[id],
-}))
 const jsonLd = [
-  breadcrumbs([
-    { name: 'Fixnote', url: new URL(localePath(lang, '/'), Astro.site).href },
-    { name: c.headline, url },
-  ]),
+  breadcrumbs(
+    crumbs.map(({ href, label }) => ({ name: label, url: new URL(href, Astro.site).href })),
+  ),
   {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
     name: c.headline,
-    numberOfItems: skills.length,
-    itemListElement: skills.map(({ id, name }, i) => ({
+    numberOfItems: collection.length,
+    itemListElement: collection.map(({ id, name }, i) => ({
       '@type': 'ListItem',
       position: i + 1,
       name,
@@ -51,104 +39,45 @@ const jsonLd = [
   },
 ]
 ---
-<Base lang={lang} title={c.title} description={c.intro} path={path} crumb={c.headline} og={{eyebrow:'SKILL.md'}} aboutApp={false} jsonLd={jsonLd}>
- <article class="library" data-library>
-  <header>
-   <div class="library-crumb"><a href={localePath(lang, '/')}>Fixnote</a><span>/</span>Skills</div>
-   <h1>{c.headline}</h1>
-   <p>{c.intro}</p>
-  </header>
-  <div class="library-shelf">
-   <nav class="library-picker" aria-label={c.choose}>
-     {skills.map(({id, name, Icon, task}) => (
-       <a href={`#${id}`} data-pick={id}>
-        <i><Icon size={22} stroke-width={1.8}/></i>
-        <span><strong>{name}</strong><small>{task}</small></span>
-        <Chevron size={17} />
-       </a>
-     ))}
-   </nav>
-   <div class="library-sheets">
-    {skills.map(({id, name, file, prompt, result})=>(
-     <section id={id} class="library-sheet" aria-labelledby={`title-${id}`} tabindex="-1">
-      <div class="library-title">
-       <h2 id={`title-${id}`}>{name}</h2>
-       <a href={file} target="_blank" rel="noopener" data-analytics={`skill_source_${id}`}>{c.source} <Arrow size={16}/></a>
-      </div>
-      <div class="library-demo">
-       <div><h3>{c.request}</h3><p data-example>{prompt}</p></div>
-       <div class="library-output"><h3>{c.reply}</h3><p>{result}</p></div>
-      </div>
-      <div class="library-actions">
-       <a href={file} download="SKILL.md" data-analytics={`skill_download_${id}`}><Download size={17}/>{c.download}</a>
-       <button type="button" hidden data-copy={c.copied} data-manual={c.manual}><Copy size={17}/><span aria-live="polite">{c.copy}</span></button>
-      </div>
-     </section>
-    ))}
-   </div>
-  </div>
-  <section class="library-setup" id="setup">
-   <div><h2>{c.setup}</h2><a href={APP_URL} data-analytics="skills_open">{c.open}<Arrow size={17}/></a></div>
-   <div>
-    <ol>{c.steps.map((step)=><li>{step}</li>)}</ol>
-    <div class="library-links">
-     <a href={localePath(lang,'/blog/agent-skills-claude-cursor-codex/')}>{c.guide} →</a>
-     <a href={localePath(lang,'/tools/skill-linter/')}>{c.check} →</a>
+<Base
+  lang={lang}
+  title={`${c.headline} | Fixnote`}
+  description={c.description}
+  path={path}
+  crumb={c.label}
+  og={{ eyebrow: 'SKILL.md' }}
+  aboutApp={false}
+  jsonLd={jsonLd}
+>
+  <Article lang={lang} eyebrow="SKILL.md" title={c.headline} intro={c.intro} cta={false} crumbs={crumbs}>
+    <div class="prose-note prose-page mt-12 text-ink">
+      {
+        collection.map(({ id, name }) => {
+          const { task, explanation, prompt } = c.examples[id]
+          return (
+            <>
+              <h2 id={id}>{task}</h2>
+              <p><strong>{name}</strong> {explanation}</p>
+              <blockquote><p>{prompt}</p></blockquote>
+              <p>
+                <a href={`/skills/${id}/SKILL.md`} download="SKILL.md" data-analytics={`skill_download_${id}`}>
+                  {c.download} {name} (SKILL.md)
+                </a>
+              </p>
+            </>
+          )
+        })
+      }
+      <h2 id="setup">{c.setup}</h2>
+      <p>{c.shared}</p>
+      <ol>
+        <li><a href={APP_URL} data-analytics="skills_open">{c.open}</a> {c.importFile}</li>
+        {c.steps.map((step) => <li>{step}</li>)}
+      </ol>
+      <ul>
+        <li><a href={localePath(lang, '/blog/agent-skills-claude-cursor-codex/')}>{c.guide}</a></li>
+        <li><a href={localePath(lang, '/tools/skill-linter/')}>{c.check}</a></li>
+      </ul>
     </div>
-   </div>
-  </section>
- </article>
+  </Article>
 </Base>
-<script>
- const picks = document.querySelectorAll<HTMLAnchorElement>('[data-pick]')
- const sheets = document.querySelectorAll<HTMLElement>('.library-sheet')
- function selectSkill(id: string) {
-   for (const link of picks) {
-     if (link.dataset.pick === id) link.setAttribute('aria-current', 'true')
-     else link.removeAttribute('aria-current')
-   }
-   for (const sheet of sheets) sheet.hidden = sheet.id !== id
- }
- function fromHash() {
-   const sheet = Array.from(sheets).find((s) => s.id === location.hash.slice(1)) ?? sheets[0]
-   if (sheet) selectSkill(sheet.id)
- }
- for (const link of picks) {
-   link.addEventListener('click', (event) => {
-     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-     event.preventDefault()
-     const id = link.dataset.pick
-     if (!id) return
-     if (location.hash !== link.hash) history.pushState(null, '', link.hash)
-     selectSkill(id)
-     const sheet = document.getElementById(id)
-     if (event.detail === 0) sheet?.focus({ preventScroll: true })
-     if (sheet && sheet.getBoundingClientRect().bottom > innerHeight) sheet.scrollIntoView({block:'nearest'})
-   })
- }
- window.addEventListener('hashchange', fromHash)
- fromHash()
- for (const sheet of sheets) {
-   const button = sheet.querySelector<HTMLButtonElement>('[data-copy]')
-   const text = sheet.querySelector<HTMLElement>('[data-example]')
-   const label = button?.querySelector('span')
-   if (!button || !text || !label) continue
-   const original = label.textContent
-   let reset: ReturnType<typeof setTimeout>
-   button.hidden = false
-   button.addEventListener('click', async () => {
-     clearTimeout(reset)
-     try {
-       await navigator.clipboard.writeText(text.textContent ?? '')
-       label.textContent = button.dataset.copy ?? original
-     } catch {
-       const range = document.createRange()
-       range.selectNodeContents(text)
-       window.getSelection()?.removeAllRanges()
-       window.getSelection()?.addRange(range)
-       label.textContent = button.dataset.manual ?? original
-     }
-     reset = setTimeout(() => { label.textContent = original }, 2500)
-   })
- }
-</script>

@@ -13,6 +13,8 @@ faq:
 
 Guarda un SKILL.md en Fixnote y pide a Claude Desktop, Cursor y Codex que lo lean por MCP. Podrás comprobar la versión que ha usado cada uno y comparar las respuestas con un mismo ejemplo.
 
+Para continuar un proyecto en otro chat, prueba [Project Handoff de la colección de skills gratuitos](/es/skills/#project-handoff). Resume tus decisiones y el siguiente paso en un solo mensaje.
+
 Imagina un anuncio que promete exportar archivos en Windows y macOS. Solo tienes una prueba superada en Windows. Los tres clientes deberían detectar que falta comprobar macOS.
 
 ## 1. Guarda un skill sencillo
