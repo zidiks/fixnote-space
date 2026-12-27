@@ -584,7 +584,7 @@ export const devBackend: AccountBackend = {
   },
   chatTransport: async () =>
     load().session ? { url: 'dev://llm', headers: {}, fetch: devLlm } : null,
-  inbox: {
+  inbox: () => ({
     list: async () => {
       const userId = load().session?.userId
       return loadCapture()
@@ -596,7 +596,7 @@ export const devBackend: AccountBackend = {
       c.inbox = c.inbox.filter((i) => i.id !== id)
       saveCapture(c)
     },
-  },
+  }),
   createCaptureCode: async () => {
     const userId = load().session?.userId
     if (!userId) throw new Error('not authenticated')

@@ -48,7 +48,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           if (await captureToDaily(driver, 'telegram')) await appendToToday(repo, content)
           else await repo.createNote({ content, createdAt: receivedAt })
         },
-        saveLink: async (link, receivedAt) => {
+        saveLink: async (link, receivedAt, _channel, beforeWrite) => {
           await saveLinkWithToast(
             {
               db: driver,
@@ -60,7 +60,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
               },
             },
             link,
-            { createdAt: receivedAt },
+            { createdAt: receivedAt, beforeWrite },
           )
         },
         transcribe: async (audio) =>

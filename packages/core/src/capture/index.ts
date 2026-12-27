@@ -160,7 +160,11 @@ export interface InboxItem {
 
 /** Sealed items on the server, waiting for a device. */
 export interface InboxRemote {
+  /** Claim a batch for this import. A competing client gets an empty list. */
   list(): Promise<InboxItem[]>
+  /** Check ownership after slow work, before writing to local storage. */
+  ensureActive?(id: string): Promise<void>
+  release?(): Promise<void>
   /** A missing part gets a source link. Network failures must throw so the item is retried. */
   part?(itemId: string, id: string): Promise<string | null>
   remove(id: string): Promise<void>
@@ -169,12 +173,7 @@ export interface InboxRemote {
 const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 const DONE_PREFIX = 'capture.imported.'
 
-/**
- * Turns captured items into notes (no folder) and removes them from the server. Voice messages
- * keep their audio and get a transcript when `transcribe` works; photos become attachments.
- * An item is imported once even if the app stops between creating the note and the removal.
- */
-export async function importInbox(opts: {
+interface ImportOptions {
   db: SqlDriver
   keys: AccountKeys
   remote: InboxRemote
@@ -190,14 +189,41 @@ export async function importInbox(opts: {
    * A link (from the extension, or a message that is only a URL): a link note placed by itself
    * (`links/place.ts`). Without it a link becomes a plain note.
    */
-  saveLink?: (link: CapturedLink, receivedAt: number, channel: string) => Promise<void>
+  saveLink?: (
+    link: CapturedLink,
+    receivedAt: number,
+    channel: string,
+    beforeWrite: () => Promise<void>,
+  ) => Promise<void>
   /** Opens a sealed item (tests); `openSealedBox` with the account's keys by default. */
   open?: (keys: AccountKeys, sealed: string) => string
-}): Promise<{ imported: number; failed: number }> {
+}
+
+/** Only acknowledge captures after writing them to a persistent local database. */
+export async function importInbox(
+  opts: ImportOptions,
+): Promise<{ imported: number; failed: number }> {
+  // A second browser tab may fall back to an in-memory database while OPFS is locked.
+  // Consuming a Free delivery there would lose the only copy when that tab closes.
+  if (opts.db.storage?.persistent === false) return { imported: 0, failed: 0 }
+  const items = await opts.remote.list()
+  if (!items.length) return { imported: 0, failed: 0 }
+  try {
+    return await importBatch(opts, items)
+  } finally {
+    await opts.remote.release?.()
+  }
+}
+
+async function importBatch(opts: ImportOptions, items: InboxItem[]) {
   const { db, keys, remote, repo, attachments } = opts
   let imported = 0
   let failed = 0
-  for (const item of await remote.list()) {
+  for (const item of items) {
+    const beforeWrite = async () => {
+      await remote.ensureActive?.(item.id)
+    }
+    await beforeWrite()
     const [done] = await db.query<{ value: string }>('SELECT value FROM kv WHERE key = ?', [
       DONE_PREFIX + item.id,
     ])
@@ -252,7 +278,8 @@ export async function importInbox(opts: {
 
       let content: string
       if (link && opts.saveLink) {
-        await opts.saveLink(link, payload.receivedAt, item.channel)
+        await beforeWrite()
+        await opts.saveLink(link, payload.receivedAt, item.channel, beforeWrite)
         content = ''
       } else if (payload.kind === 'link' && payload.clip === 'note') {
         content = clipMarkdown(payload)
@@ -277,6 +304,7 @@ export async function importInbox(opts: {
           .join('\n\n')
       }
       if (content) {
+        await beforeWrite()
         if (opts.save) await opts.save(content, payload.receivedAt, item.channel)
         else await repo.createNote({ content, createdAt: payload.receivedAt })
       }

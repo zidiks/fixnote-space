@@ -118,10 +118,10 @@ function makeBackend(
     })),
     shared: vi.fn(() => ({}) as never),
     subscribe: vi.fn(() => () => undefined),
-    inbox: {
+    inbox: () => ({
       list: vi.fn(async () => []),
-      ack: vi.fn(async () => undefined),
-    },
+      remove: vi.fn(async () => undefined),
+    }),
     pendingPairings: vi.fn(async () => []),
     plan: vi.fn(async () => ({ plan: 'pro' })),
     requireSession: vi.fn(),

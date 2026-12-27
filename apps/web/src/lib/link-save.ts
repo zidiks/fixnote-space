@@ -88,11 +88,17 @@ async function rootFolder(deps: LinkSaveDeps, folders: Folder[]): Promise<string
   return id
 }
 
+interface LinkSaveOptions {
+  createdAt?: number
+  /** The importing tab may have been suspended during classification. */
+  beforeWrite?: () => Promise<void>
+}
+
 /** Saves a link note (or finds the one already saved). */
 export async function saveLink(
   deps: LinkSaveDeps,
   link: CapturedLink,
-  opts: { createdAt?: number } = {},
+  opts: LinkSaveOptions = {},
 ): Promise<SavedLink> {
   const url = link.url.trim()
   const host = linkHost(url)
@@ -145,6 +151,7 @@ export async function saveLink(
     },
   )
 
+  await opts.beforeWrite?.()
   let folderId: string
   let createdFolder: string | null = null
   if (placement.kind === 'folder') folderId = placement.folderId
@@ -191,7 +198,7 @@ const pathText = (path: string[]) => path.join(' ▸ ') || i18n.t('common.noFold
 export async function saveLinkWithToast(
   deps: LinkSaveDeps,
   link: CapturedLink,
-  opts: { createdAt?: number } = {},
+  opts: LinkSaveOptions = {},
 ): Promise<SavedLink> {
   const saved = await saveLink(deps, link, opts)
   const open = () => useUi.getState().navigate({ kind: 'note', id: saved.noteId })

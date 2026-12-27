@@ -107,7 +107,12 @@ interface Deps {
   /** Where a captured message goes (a new note, or today's note). */
   saveCaptured?: (content: string, receivedAt: number, channel: string) => Promise<void>
   /** A captured link (browser extension, or a bare URL sent to a bot): a placed link note. */
-  saveLink?: (link: CapturedLink, receivedAt: number, channel: string) => Promise<void>
+  saveLink?: (
+    link: CapturedLink,
+    receivedAt: number,
+    channel: string,
+    beforeWrite: () => Promise<void>,
+  ) => Promise<void>
   /** Messages from Telegram became notes. */
   onCaptured: (count: number) => void
   /** Refresh UI queries after remote changes arrived. */
@@ -995,7 +1000,7 @@ async function runSyncOnce(e: SyncEngine) {
       const captured = await importInbox({
         db: d.db,
         keys: sync.keys,
-        remote: backend().inbox,
+        remote: backend().inbox(),
         repo: d.repo,
         attachments: d.attachments,
         transcribe: d.transcribe,

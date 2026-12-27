@@ -103,7 +103,8 @@ export interface AccountBackend {
   /** Encrypted attachment files of this user. */
   attachments(userId: string): AttachmentRemote
   /** Sealed messages from capture channels, waiting for a device. */
-  inbox: InboxRemote
+  /** One independent lease per import, even for tabs sharing a login. */
+  inbox(): InboxRemote
   /** One-time code for t.me/<bot>?start=<code>. */
   createCaptureCode(): Promise<string>
   captureLinks(): Promise<CaptureLink[]>
@@ -145,6 +146,53 @@ async function billingCall<T>(client: SupabaseClient, body: Record<string, unkno
   const { data, error } = await client.functions.invoke<T>('billing', { body })
   if (error || data === null) throw error ? toError(error) : new Error('No answer')
   return data
+}
+
+function supabaseInbox(client: SupabaseClient): InboxRemote {
+  const token = crypto.randomUUID()
+  let renewAt = 0
+  // The server lease lasts five minutes. Check early after a long download,
+  // transcription or suspended tab. Acknowledging an item also renews it.
+  const advance = async (id: string, remove: boolean) => {
+    const started = Date.now()
+    const { data, error } = await client.rpc('advance_capture_inbox', {
+      p_token: token,
+      p_item: id,
+      p_remove: remove,
+    })
+    if (error) throw toError(error)
+    if (!data) throw new Error('Inbox import expired')
+    renewAt = started + 60_000
+  }
+  return {
+    async list() {
+      renewAt = Date.now() + 60_000
+      const { data, error } = await client.rpc('claim_capture_inbox', { p_token: token })
+      if (error) throw toError(error)
+      return data ?? []
+    },
+    async ensureActive(id) {
+      if (Date.now() >= renewAt) await advance(id, false)
+    },
+    async part(itemId, id) {
+      const { data, error } = await client
+        .from('inbox_parts')
+        .select('sealed')
+        .eq('item_id', itemId)
+        .eq('id', id)
+        .maybeSingle()
+      if (error) throw toError(error)
+      if (data) return data.sealed
+      // Only fall back to a source link if we still own the manifest.
+      await advance(itemId, false)
+      return null
+    },
+    remove: (id) => advance(id, true),
+    async release() {
+      const { error } = await client.from('inbox_imports').delete().eq('token', token)
+      if (error) throw toError(error)
+    },
+  }
 }
 
 export function supabaseBackend(
@@ -294,37 +342,7 @@ export function supabaseBackend(
         headers: { Authorization: `Bearer ${data.session.access_token}`, apikey: config.anonKey },
       }
     },
-    inbox: {
-      async list() {
-        const { data, error } = await client
-          .from('inbox_items')
-          .select('id, channel, sealed, freeClip:free_clip')
-          .order('created_at')
-          .limit(50)
-        if (error) throw toError(error)
-        return data ?? []
-      },
-      async part(itemId, id) {
-        const { data, error } = await client
-          .from('inbox_parts')
-          .select('sealed')
-          .eq('item_id', itemId)
-          .eq('id', id)
-          .maybeSingle()
-        if (error) throw toError(error)
-        if (data) return data.sealed
-        // Another device may already have consumed the entire clip, including its parts.
-        // Don't create an incomplete second note in that case.
-        const item = await client.from('inbox_items').select('id').eq('id', itemId).maybeSingle()
-        if (item.error) throw toError(item.error)
-        if (!item.data) throw new Error('Clip already imported')
-        return null
-      },
-      async remove(id) {
-        const { error } = await client.from('inbox_items').delete().eq('id', id)
-        if (error) throw toError(error)
-      },
-    },
+    inbox: () => supabaseInbox(client),
     async createCaptureCode() {
       const { data, error } = await client.rpc('create_capture_code')
       if (error) throw toError(error)
