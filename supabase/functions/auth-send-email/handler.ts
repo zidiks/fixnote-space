@@ -24,6 +24,7 @@ export interface SendEmailHookDeps {
   hookSecret: string
   resendApiKey: string
   from: string
+  replyTo?: string
   checkAndRecord(params: {
     emailHash: string
     canonHash: string
@@ -84,18 +85,24 @@ export function buildOtpEmail(opts: { lang: EmailLang; token: string }): {
           }
 
   const html = `<!doctype html>
-<html>
+<html lang="${opts.lang}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(copy.subject)}</title>
+  </head>
   <body style="margin:0;padding:32px 16px;background:#fbfaf8;font-family:-apple-system,'Segoe UI',Inter,Arial,sans-serif;color:#2b2926">
     <div style="max-width:420px;margin:0 auto;background:#ffffff;border:1px solid #ece9e4;border-radius:14px;padding:28px">
       <p style="margin:0 0 20px;font-weight:600;font-size:15px">Fixnote</p>
       <h2 style="margin:0 0 12px;font-size:20px">${escapeHtml(copy.heading)}</h2>
       <p style="margin:0 0 20px;font-size:32px;letter-spacing:6px;font-weight:600">${safeToken}</p>
-      <p style="margin:0;font-size:13px;color:#77726b">${escapeHtml(copy.note)}</p>
+      <p style="margin:0 0 20px;font-size:13px;color:#77726b">${escapeHtml(copy.note)}</p>
+      <p style="margin:0;padding-top:16px;border-top:1px solid #ece9e4;font-size:12px;color:#9c968e">Fixnote · fixnote.space</p>
     </div>
   </body>
 </html>`
 
-  const text = `Fixnote\n\n${copy.heading}: ${opts.token}\n\n${copy.note}`
+  const text = `Fixnote\n\n${copy.heading}: ${opts.token}\n\n${copy.note}\n\n--\nFixnote · https://fixnote.space`
   return { subject: copy.subject, html, text }
 }
 
@@ -249,10 +256,12 @@ export async function handle(req: Request, deps: SendEmailHookDeps): Promise<Res
         },
         body: JSON.stringify({
           from: deps.from,
+          ...(deps.replyTo ? { reply_to: deps.replyTo } : {}),
           to: [delivery.to],
           subject: mail.subject,
           html: mail.html,
           text: mail.text,
+          headers: { 'X-Entity-Ref-ID': crypto.randomUUID() },
         }),
         ...(!deps.fetch ? { signal: AbortSignal.timeout(3500) } : {}),
       })

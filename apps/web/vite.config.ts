@@ -68,20 +68,5 @@ export default defineConfig({
     target: tauriPlatform === 'windows' ? 'chrome110' : ['es2022', 'safari15'],
     minify: tauriDebug ? false : 'oxc',
     sourcemap: tauriDebug,
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          // Keep shared runtime modules (`react`, Vite's preload helper) out of lazy vendor
-          // chunks so the entry never eagerly loads `vendor-pdf` or `vendor-editor` at startup.
-          includeDependenciesRecursively: false,
-          groups: [
-            { name: 'vendor-editor', test: /node_modules[\\/](?:@tiptap|prosemirror)/ },
-            { name: 'vendor-yjs', test: /node_modules[\\/](?:yjs|lib0)[\\/]/ },
-            { name: 'vendor-supabase', test: /node_modules[\\/]@supabase[\\/]/ },
-            { name: 'vendor-pdf', test: /node_modules[\\/]pdfjs-dist[\\/](?!.*\?url)/ },
-          ],
-        },
-      },
-    },
   },
 })

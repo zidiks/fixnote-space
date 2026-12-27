@@ -15,6 +15,7 @@ const deps: NotifyInviteDeps = {
   verifyAuth: denoJwtVerifier(),
   resendApiKey: Deno.env.get('RESEND_API_KEY') ?? '',
   from: Deno.env.get('INVITE_EMAIL_FROM') ?? 'Fixnote <no-reply@fixnote.space>',
+  replyTo: Deno.env.get('EMAIL_REPLY_TO') ?? 'support@fixnote.space',
   appUrl: Deno.env.get('APP_URL') ?? 'https://app.fixnote.space',
   async isSuppressed(email) {
     const norm = normalizeEmail(email)

@@ -18,6 +18,7 @@ const deps: SendEmailHookDeps = {
   hookSecret: env('SEND_EMAIL_HOOK_SECRET') ?? '',
   resendApiKey: env('RESEND_API_KEY') ?? '',
   from: env('AUTH_EMAIL_FROM') ?? 'Fixnote <no-reply@fixnote.space>',
+  replyTo: env('EMAIL_REPLY_TO') ?? 'support@fixnote.space',
   alert: createTelegramAlerter(env('METRICS_BOT_TOKEN'), env('METRICS_CHAT_ID')),
   async checkAndRecord(params): Promise<OtpCheckResult> {
     const { data, error } = await db.rpc('auth_check_and_record_otp', {

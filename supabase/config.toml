@@ -76,11 +76,11 @@ sender_name = "Fixnote"
 # New users get the "confirmation" email, returning users the "magic_link" one.
 # Both carry the same code; language comes from user metadata `lang` (en | es | ru).
 [auth.email.template.confirmation]
-subject = "Fixnote: code / código / код"
+subject = "Your Fixnote sign-in code"
 content_path = "./supabase/templates/otp.html"
 
 [auth.email.template.magic_link]
-subject = "Fixnote: code / código / код"
+subject = "Your Fixnote sign-in code"
 content_path = "./supabase/templates/otp.html"
 
 [auth.external.apple]

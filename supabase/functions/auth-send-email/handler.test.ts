@@ -28,6 +28,7 @@ function makeDeps(over: Partial<SendEmailHookDeps> = {}): SendEmailHookDeps {
     hookSecret: SECRET,
     resendApiKey: 're_test_key',
     from: 'Fixnote <no-reply@fixnote.space>',
+    replyTo: 'support@fixnote.space',
     checkAndRecord: async () => ({ allowed: true, next_cooldown: 30, streak: 1 }),
     fetch: async () => new Response(JSON.stringify({ id: 'em_1' }), { status: 200 }),
     now: () => NOW_MS,
@@ -74,6 +75,12 @@ Deno.test('sends localized OTP email via Resend when allowed', async () => {
   assertEquals(res.status, 200)
   assertEquals(checkedExisting, false)
   assertEquals(sent.body?.to, ['alice+tag@gmail.com'])
+  assertEquals(sent.body?.reply_to, 'support@fixnote.space')
+  assertEquals(
+    typeof (sent.body?.headers as Record<string, unknown> | undefined)?.['X-Entity-Ref-ID'],
+    'string',
+  )
+  assertStringIncludes(String(sent.body?.html), '<html lang="ru">')
   assertStringIncludes(String(sent.body?.html), '654321')
   assertStringIncludes(String(sent.body?.html), 'Ваш код для входа')
 })

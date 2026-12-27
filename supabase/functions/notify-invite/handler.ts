@@ -15,6 +15,7 @@ export interface NotifyInviteDeps {
   verifyAuth: AuthVerifier
   resendApiKey: string
   from: string
+  replyTo?: string
   appUrl: string
   lookupInvite(opts: {
     callerId: string
@@ -95,8 +96,8 @@ export function buildInviteEmail(opts: {
       ? {
           subject:
             kind === 'folder'
-              ? `Fixnote: ${ownerEmail} поделился с вами папкой`
-              : `Fixnote: ${ownerEmail} поделился с вами заметкой`,
+              ? 'Приглашение в общую папку в Fixnote'
+              : 'Приглашение в общую заметку в Fixnote',
           heading: kind === 'folder' ? 'Вас пригласили в папку' : 'Вас пригласили в заметку',
           bodyHtml:
             kind === 'folder'
@@ -116,8 +117,8 @@ export function buildInviteEmail(opts: {
         ? {
             subject:
               kind === 'folder'
-                ? `Fixnote: ${ownerEmail} compartió una carpeta contigo`
-                : `Fixnote: ${ownerEmail} compartió una nota contigo`,
+                ? 'Invitación a una carpeta compartida en Fixnote'
+                : 'Invitación a una nota compartida en Fixnote',
             heading:
               kind === 'folder' ? 'Te han invitado a una carpeta' : 'Te han invitado a una nota',
             bodyHtml:
@@ -137,8 +138,8 @@ export function buildInviteEmail(opts: {
         : {
             subject:
               kind === 'folder'
-                ? `Fixnote: ${ownerEmail} shared a folder with you`
-                : `Fixnote: ${ownerEmail} shared a note with you`,
+                ? 'Invitation to a shared folder in Fixnote'
+                : 'Invitation to a shared note in Fixnote',
             heading:
               kind === 'folder'
                 ? 'You’re invited to a shared folder'
@@ -159,7 +160,12 @@ export function buildInviteEmail(opts: {
           }
 
   const html = `<!doctype html>
-<html>
+<html lang="${lang}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(copy.subject)}</title>
+  </head>
   <body style="margin:0;padding:32px 16px;background:#fbfaf8;font-family:-apple-system,'Segoe UI',Inter,Arial,sans-serif;color:#2b2926">
     <div style="max-width:440px;margin:0 auto;background:#ffffff;border:1px solid #ece9e4;border-radius:14px;padding:28px">
       <p style="margin:0 0 20px;font-weight:600;font-size:15px">Fixnote</p>
@@ -169,12 +175,13 @@ export function buildInviteEmail(opts: {
       <p style="margin:0 0 22px">
         <a href="${safeUrl}" style="display:inline-block;padding:10px 18px;background:#2b2926;color:#ffffff;text-decoration:none;border-radius:8px;font-size:14px;font-weight:500">${escapeHtml(copy.cta)}</a>
       </p>
-      <p style="margin:0;font-size:12px;line-height:1.5;color:#77726b">${escapeHtml(copy.footnote)}</p>
+      <p style="margin:0 0 20px;font-size:12px;line-height:1.5;color:#77726b">${escapeHtml(copy.footnote)}</p>
+      <p style="margin:0;padding-top:16px;border-top:1px solid #ece9e4;font-size:12px;color:#9c968e">Fixnote · fixnote.space</p>
     </div>
   </body>
 </html>`
 
-  const text = `${copy.heading}\n\n${copy.bodyText}\n${copy.roleLine}\n\n${copy.cta}: ${openUrl}\n\n${copy.footnote}`
+  const text = `${copy.heading}\n\n${copy.bodyText}\n${copy.roleLine}\n\n${copy.cta}: ${openUrl}\n\n${copy.footnote}\n\n--\nFixnote · https://fixnote.space`
 
   return { subject: copy.subject, html, text }
 }
@@ -269,10 +276,12 @@ export async function handle(req: Request, deps: NotifyInviteDeps): Promise<Resp
       },
       body: JSON.stringify({
         from: deps.from,
+        ...(deps.replyTo ? { reply_to: deps.replyTo } : {}),
         to: [record.recipientEmail],
         subject: email.subject,
         html: email.html,
         text: email.text,
+        headers: { 'X-Entity-Ref-ID': crypto.randomUUID() },
       }),
     })
 

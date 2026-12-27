@@ -22,6 +22,7 @@ function makeDeps(over: Partial<NotifyInviteDeps> = {}): NotifyInviteDeps {
     verifyAuth: async () => ({ id: CALLER_ID, email: 'alice@example.com' }),
     resendApiKey: 're_test_key',
     from: 'Fixnote <no-reply@fixnote.space>',
+    replyTo: 'support@fixnote.space',
     appUrl: 'https://app.fixnote.space',
     lookupInvite: async () => ({
       ownerEmail: 'alice@example.com',
@@ -52,7 +53,13 @@ Deno.test('sends a zero-knowledge invite email via Resend with /?invites=1 link'
   assertEquals(await res.json(), { ok: true })
   assertEquals(sent.auth, 'Bearer re_test_key')
   assertEquals(sent.body?.to, ['bob@example.com'])
-  assertStringIncludes(String(sent.body?.subject), 'alice@example.com')
+  assertEquals(sent.body?.reply_to, 'support@fixnote.space')
+  assertEquals(
+    typeof (sent.body?.headers as Record<string, unknown> | undefined)?.['X-Entity-Ref-ID'],
+    'string',
+  )
+  assertEquals(String(sent.body?.subject).includes('@'), false)
+  assertStringIncludes(String(sent.body?.html), 'alice@example.com')
   assertStringIncludes(String(sent.body?.html), 'https://app.fixnote.space/?invites=1')
   assertStringIncludes(String(sent.body?.html), 'Модератор')
 })
