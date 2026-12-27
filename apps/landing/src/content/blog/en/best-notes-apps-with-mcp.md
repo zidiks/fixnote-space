@@ -58,8 +58,8 @@ Tana offers a hosted route. Fixnote’s remote route needs a connected device wi
 
 If both words come back, the second folder is visible through that setup. If neither appears, check the connection before drawing a conclusion about permissions. If the second client repeats the old rule, inspect the note it opened.
 
-### Try the test in LotsNotes
+### Try the test in Fixnote
 
-In a workspace you own, give the agent a [LotsNotes agent seat](https://lotsnotes.com/help) with **Can view**. Save **Atlas decision** as a shared note and **Atlas draft** as a private note. Ask the agent to find both by title. It should return only the word from the shared note. The private draft should stay hidden even if you later switch the agent to **Can edit**.
+Put **Atlas decision** in the **Atlas** folder and keep **Atlas draft** outside it. In **Settings → Fixnote MCP**, choose **Read only**. Under **Selected folders and notes**, select only **Atlas**. Ask your assistant to find both notes. It should see the decision and its reference word, but the draft should stay private.
 
 [Try the handoff in ChatGPT and Claude](/blog/share-memory-chatgpt-claude/) or [connect the same folder to Codex](/mcp/codex/).

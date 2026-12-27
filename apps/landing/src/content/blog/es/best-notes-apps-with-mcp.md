@@ -58,8 +58,8 @@ Tana ofrece una conexión alojada. Para el acceso remoto de Fixnote necesitas ma
 
 Si devuelve las dos palabras, la configuración deja visible la segunda carpeta. Si no encuentra ninguna, revisa la conexión. Si el segundo cliente repite el acuerdo anterior, comprueba qué nota ha abierto.
 
-### Cómo comprobar el acceso en LotsNotes
+### Cómo comprobar el acceso en Fixnote
 
-En un espacio de trabajo que te pertenezca, crea una [cuenta para el agente](https://lotsnotes.com/help) con el permiso **Can view**. Comparte **Acuerdo de Atlas** y guarda **Borrador de Atlas** como nota privada. Pídele al agente que busque ambas por título. Solo debería devolver la palabra de la nota compartida. El borrador privado debería seguir oculto aunque luego cambies el permiso a **Can edit**.
+Guarda **Acuerdo de Atlas** en la carpeta **Atlas** y deja **Borrador de Atlas** fuera de ella. En **Ajustes → Fixnote MCP**, elige **Solo lectura**. En **Carpetas y notas elegidas**, marca solo **Atlas**. Pide al asistente que busque ambas notas. Debería encontrar el acuerdo y su palabra de prueba. El borrador debería quedar fuera de su alcance.
 
 [Haz la prueba con ChatGPT y Claude](/es/blog/share-memory-chatgpt-claude/) o [conecta Codex a la misma carpeta](/es/mcp/codex/).
