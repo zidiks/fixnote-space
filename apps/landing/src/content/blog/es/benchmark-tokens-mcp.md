@@ -3,7 +3,7 @@ title: 'Cómo ahorrar hasta un 41% en tokens de IA con un servidor MCP de notas'
 metaTitle: 'Cómo ahorrar hasta un 41% en tokens de IA con MCP | Fixnote'
 description: 'Cuatro hábitos diarios disparan tu gasto de tokens en Codex, Cursor, Claude y ChatGPT. Benchmark semanal de 60 turnos (90% caché): Fixnote MCP ahorra 23-41% en coste y hasta 52% en contexto.'
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-27
 translationKey: mcp-token-benchmark
 author: vladimir
 faq:
@@ -30,9 +30,11 @@ El 3 de diciembre de 2026 ejecutamos un benchmark semanal reproducible de 60 tur
 | Llevar los 8 skills del equipo en `AGENTS.md` en cada chat | Catálogo `list_skills` + 1 `get_skill` solo si hace falta | **966 vs 4.236 tokens (-77,2%)** |
 | Pegar una carpeta de 12 notas o un hilo de ChatGPT al empezar | Fragmentos exactos con `search_notes` (1.er turno con arranque) | **3.422 vs 8.492 tokens (-59,7%)** |
 
+Para probar la búsqueda, [conecta Codex a una sola carpeta de Fixnote](/es/mcp/codex/) y pídele que busque una decisión que hayas guardado allí.
+
 1. **Deja de reescribir planes enteros.** Los tokens de salida suelen costar cuatro veces más que los de entrada. Editar un párrafo en una hoja de ruta de 2.400 palabras con `edit_note` gastó 98 tokens de salida en lugar de 4.457, bajando el coste ponderado de la edición un **78,4%**.
 2. **Deja de enviar capturas a visión si solo necesitas el texto.** Fixnote ejecuta OCR localmente en tu equipo e incluye el texto dentro de `get_note`. En una sesión de depuración con tres capturas, el contexto pico cayó un **44,4%** y el coste con caché un **35,8%**.
-3. **Deja de meter todas las reglas en `AGENTS.md`.** Con Fixnote Agent Skills, tu `AGENTS.md` ocupa una sola línea y el agente carga únicamente el skill que corresponde a la tarea.
+3. **Deja de meter todas las reglas en `AGENTS.md`.** Con Fixnote Agent Skills, tu `AGENTS.md` ocupa una sola línea y el agente carga únicamente el skill que corresponde a la tarea. Antes de importar un skill, [valida la cabecera de SKILL.md](/es/tools/skill-linter/).
 4. **Deja de copiar carpetas e hilos enteros de ChatGPT.** `search_notes` devuelve solo los fragmentos relevantes (~800–1.200 caracteres por nota). En el traspaso de ChatGPT a Codex, la entrada bruta bajó un **36,8%** y el coste con caché un **24,3%**.
 
 ## Benchmark de una semana completa (60 turnos con 90% de caché)

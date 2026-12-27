@@ -3,7 +3,7 @@ title: 'Cómo conectar tus notas a Claude, ChatGPT, Cursor y Codex con MCP'
 metaTitle: 'Conectar tus notas a Claude, ChatGPT, Cursor y Codex'
 description: 'Cómo conectar tus notas de Fixnote a Claude Desktop, Claude Code, Cursor, Codex, ChatGPT y claude.ai mediante MCP local o remoto, elegir permisos y limitar carpetas.'
 date: 2026-10-03
-updated: 2026-11-29
+updated: 2026-12-27
 translationKey: mcp
 faq:
   - q: '¿Hace falta Fixnote Pro para usar el servidor MCP?'
@@ -64,7 +64,11 @@ Por defecto, la app conectada ve todas tus notas. En «Notas visibles», elige �
 
 Una imagen o un archivo de una nota solo está disponible si la app ve esa nota.
 
+Crea una nota dentro de la carpeta elegida y otra fuera. Después, [comprueba qué notas puede leer el cliente por MCP](/es/mcp/memory-server/).
+
 ## Qué pedirle a Claude o a Cursor
+
+Para [compartir la memoria del proyecto entre asistentes de IA](/es/ai-memory/), guarda una decisión en una nota y pide a otro asistente que la cite.
 
 Con acceso de lectura, prueba algo como «Busca en mis notas qué decidimos sobre el diseño de la landing y conviértelo en una lista de tareas» o «¿Qué preguntas para el proveedor anoté la semana pasada?». Con acceso de escritura puedes pedir «Añade un resumen de esta conversación a la nota de hoy» o «Crea en la carpeta Proyecto una nota con el plan de lanzamiento».
 

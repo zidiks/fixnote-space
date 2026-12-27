@@ -3,7 +3,7 @@ title: 'How to connect your notes to Claude, ChatGPT, Cursor and Codex'
 metaTitle: 'Notes MCP: connect Claude, ChatGPT, Cursor and Codex'
 description: 'How to connect your Fixnote notes to Claude Desktop, Claude Code, Cursor, Codex, ChatGPT and claude.ai over Local or Remote MCP, set permissions and scope folders.'
 date: 2026-10-03
-updated: 2026-11-29
+updated: 2026-12-27
 translationKey: mcp
 faq:
   - q: 'Do I need Fixnote Pro to use the MCP server?'
@@ -64,7 +64,11 @@ By default a connected app sees all your notes. Under Visible notes, pick Select
 
 An image or file from a note is available only if the app can see that note.
 
+Put one note inside the selected folder and one outside it. Then [test which notes your MCP client can read](/mcp/memory-server/).
+
 ## What to ask Claude or Cursor
+
+For [shared AI memory](/ai-memory/), save a project decision in one note and ask a second assistant to quote it.
 
 With read access, try something like "Find what we decided about the landing page design in my notes and turn it into a task list" or "What questions for the contractor did I write down last week?". With write access you can ask "Add a summary of this discussion to today's daily note" or "Create a release plan note in the Project folder".
 

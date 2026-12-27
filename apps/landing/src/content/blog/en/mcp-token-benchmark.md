@@ -3,7 +3,7 @@ title: 'How to cut AI agent token costs by up to 41% with a notes MCP'
 metaTitle: 'How to save up to 41% on AI agent tokens with MCP | Fixnote'
 description: 'Four everyday habits burn AI agent tokens across Codex, Cursor, Claude and ChatGPT. A 60-turn weekly benchmark (90% cache) shows how Fixnote MCP cuts cost by 23-41% and context by up to 52%.'
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-27
 translationKey: mcp-token-benchmark
 author: vladimir
 faq:
@@ -30,9 +30,11 @@ On December 3, 2026, we ran a reproducible 60-turn weekly benchmark (`o200k_base
 | Keeping all 8 team skills in `AGENTS.md` on every chat | `list_skills` catalog + 1 `get_skill` only when needed | **966 vs 4,236 tokens (-77.2%)** |
 | Pasting a 12-note folder or raw ChatGPT thread into a new chat | Passage-level `search_notes` (1st turn incl. startup tax) | **3,422 vs 8,492 tokens (-59.7%)** |
 
+To test note retrieval, [connect Codex to one Fixnote folder](/mcp/codex/) and ask it to find a decision you saved there.
+
 1. **Stop rewriting whole plan files.** Output tokens usually cost four times more than input tokens. Updating one paragraph in a 2,400-word roadmap via `edit_note` took 98 output tokens instead of 4,457, cutting weighted edit cost by **78.4%**.
 2. **Stop sending screenshots to vision when you only need the text.** Fixnote runs Tesseract OCR locally on your computer and includes the extracted text right inside `get_note`. In a three-screenshot debugging session, peak context dropped by **44.4%** and cached cost dropped by **35.8%**.
-3. **Stop stuffing every workflow rule into `AGENTS.md`.** Putting eight team skills into a static instruction file means paying for all eight even during a quick CSS tweak. With Fixnote Agent Skills, `AGENTS.md` holds one line and the agent loads only the matching skill on demand.
+3. **Stop stuffing every workflow rule into `AGENTS.md`.** Putting eight team skills into a static instruction file means paying for all eight even during a quick CSS tweak. With Fixnote Agent Skills, `AGENTS.md` holds one line and the agent loads only the matching skill on demand. Before importing a skill, [check its SKILL.md header](/tools/skill-linter/).
 4. **Stop copy-pasting folders and ChatGPT threads into new chats.** `search_notes` returns only the best matching passages (~800–1,200 characters per note) instead of dumping whole documents. In our ChatGPT-to-Codex handoff session, raw input dropped by **36.8%** and cached cost by **24.3%**.
 
 ## Full 60-turn work week benchmark (with 90% prompt cache)
