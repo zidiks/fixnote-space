@@ -5,6 +5,15 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "passThroughEnv": [
+        "POSTHOG_CLI_TOKEN",
+        "POSTHOG_CLI_ENV_ID",
+        "POSTHOG_CLI_HOST",
+        "POSTHOG_RELEASE_VERSION",
+        "FIXNOTE_KEEP_SOURCEMAPS",
+        "TAURI_ENV_PLATFORM",
+        "TAURI_ENV_DEBUG"
+      ],
       "outputs": ["dist/**"]
     },
     "dev": {

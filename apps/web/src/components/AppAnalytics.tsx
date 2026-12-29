@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
 import {
+  captureError,
   configureAnalytics,
   listenForAnalyticsChanges,
   setAnalyticsAccount,
@@ -78,18 +79,32 @@ export function AppAnalytics() {
       if (s.chatOpen && !prev.chatOpen) track('assistant_opened')
     })
     let lastError = -Infinity
-    const failure = () => {
+    const recordUnexpected = () => {
       const now = Date.now()
       if (now - lastError < 30000) return
       lastError = now
       track('unexpected_error', { screen: useUi.getState().route.kind })
     }
-    window.addEventListener('error', failure)
-    window.addEventListener('unhandledrejection', failure)
+    const onError = (event: ErrorEvent) => {
+      recordUnexpected()
+      captureError('unhandled', event.error ?? event.message ?? 'Script error', {
+        handled: false,
+        screen: useUi.getState().route.kind,
+      })
+    }
+    const onRejection = (event: PromiseRejectionEvent) => {
+      recordUnexpected()
+      captureError('rejection', event.reason ?? 'Unhandled rejection', {
+        handled: false,
+        screen: useUi.getState().route.kind,
+      })
+    }
+    window.addEventListener('error', onError)
+    window.addEventListener('unhandledrejection', onRejection)
     return () => {
       off()
-      window.removeEventListener('error', failure)
-      window.removeEventListener('unhandledrejection', failure)
+      window.removeEventListener('error', onError)
+      window.removeEventListener('unhandledrejection', onRejection)
     }
   }, [enabled])
 

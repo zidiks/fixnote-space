@@ -32,6 +32,7 @@ export interface CallPillSnapshot {
   active: boolean
   startedAt: number
   status: string
+  left?: number
   theme: string
 }
 
@@ -156,8 +157,8 @@ export function createTauriPlatform(): Platform {
       setEnabled: (enabled) => invoke<void>('autostart_set', { enabled }),
     },
     callPill: {
-      update: ({ active, startedAt, status, theme }) =>
-        invoke<void>('call_pill_update', { active, startedAt, status, theme }),
+      update: ({ active, startedAt, status, left, theme }) =>
+        invoke<void>('call_pill_update', { active, startedAt, status, left: left ?? 0, theme }),
       onStop: (cb) => listen('call-pill-stop', () => cb()),
     },
     appIcon: (variant) => invoke('set_app_icon', { variant }),

@@ -68,6 +68,16 @@ function defaultModel(): string {
   return pageLanguage() === 'ru' && gpu ? SPEECH_MODELS.accurate.id : SPEECH_MODELS.fast.id
 }
 
+class SpeechWorkerError extends Error {
+  constructor(
+    message: string,
+    readonly poisoned?: boolean,
+    readonly device?: 'webgpu' | 'wasm',
+  ) {
+    super(message)
+  }
+}
+
 /**
  * Speech recognition in a dedicated worker, shared by the web and desktop apps: GigaAM for
  * Russian, Whisper for other languages, Silero VAD in front of both. Nothing leaves the device;
@@ -76,6 +86,9 @@ function defaultModel(): string {
 export function createSpeechTranscriber(): Transcriber {
   let worker: Worker | null = null
   let nextId = 1
+  let epoch = 0
+  let keepAlive = false
+  let forceWasm = false
   const pending = new Map<number, { resolve: (v: Result) => void; reject: (e: Error) => void }>()
   const listeners = new Set<ProgressListener>()
   const loads = new Map<string, Promise<void>>()
@@ -84,17 +97,25 @@ export function createSpeechTranscriber(): Transcriber {
   const idle = createIdleTimer({
     visibleMs: IDLE_VISIBLE_MS,
     hiddenMs: IDLE_HIDDEN_MS,
-    isLive: () => worker !== null,
+    isLive: () => worker !== null && !keepAlive,
     onIdle: () => transcriber.unload?.(),
   })
 
+  const killWorker = () => {
+    worker?.terminate()
+    worker = null
+    loads.clear()
+  }
+
   const start = () => {
     if (worker) return worker
-    worker = new Worker(new URL('./worker.ts', import.meta.url), {
+    const w = new Worker(new URL('./worker.ts', import.meta.url), {
       type: 'module',
       name: 'fixnote-speech',
     })
-    worker.onmessage = (e: MessageEvent<SpeechResponse>) => {
+    worker = w
+    w.onmessage = (e: MessageEvent<SpeechResponse>) => {
+      if (worker !== w) return
       const msg = e.data
       if (msg.kind === 'progress') {
         for (const l of listeners) l(msg.progress)
@@ -107,21 +128,45 @@ export function createSpeechTranscriber(): Transcriber {
       const p = pending.get(msg.id)
       if (!p) return
       pending.delete(msg.id)
-      if (msg.ok) p.resolve(msg)
-      else p.reject(new Error(msg.error))
+      if (msg.ok) {
+        p.resolve(msg)
+        return
+      }
+      const err = new SpeechWorkerError(msg.error, msg.poisoned, msg.device)
+      if (msg.poisoned) {
+        // WebGPU context loss (common in backgrounded macOS WKWebView) or ONNX poison:
+        // fall back to CPU/WASM and terminate the worker so the next call starts clean.
+        if (msg.device === 'webgpu') forceWasm = true
+        const rest = [...pending.values()]
+        pending.clear()
+        killWorker()
+        p.reject(err)
+        for (const other of rest) other.reject(err)
+      } else {
+        p.reject(err)
+      }
     }
-    worker.onerror = (e) => fail(new Error(e.message || 'Speech worker failed'))
-    return worker
+    w.onerror = (e) => {
+      if (worker !== w) return
+      fail(new SpeechWorkerError(e.message || 'Speech worker failed', true))
+    }
+    w.onmessageerror = () => {
+      if (worker !== w) return
+      fail(new SpeechWorkerError('Speech worker stopped responding', true))
+    }
+    if (keepAlive) {
+      w.postMessage({ id: nextId++, op: 'keepAlive', active: true })
+    }
+    return w
   }
 
   /** Every open request fails and the next one starts a fresh worker. */
   const fail = (error: Error) => {
     idle.cancel()
-    for (const p of pending.values()) p.reject(error)
+    const open = [...pending.values()]
     pending.clear()
-    worker?.terminate()
-    worker = null
-    loads.clear()
+    killWorker()
+    for (const p of open) p.reject(error)
   }
 
   const call = (body: SpeechBody, transfer: Transferable[] = []) =>
@@ -132,13 +177,20 @@ export function createSpeechTranscriber(): Transcriber {
     })
 
   /** The language the next dictation will likely be in. */
-  const expected = (prefer?: string) => read(LANGUAGE_KEY) ?? prefer ?? pageLanguage()
+  const expected = (prefer?: string, multilingual?: boolean) =>
+    multilingual
+      ? (prefer ?? read(LANGUAGE_KEY) ?? pageLanguage())
+      : (read(LANGUAGE_KEY) ?? prefer ?? pageLanguage())
 
   const prepare = (id: string, onProgress?: ProgressListener) => {
     idle.begin()
     let loading = loads.get(id)
     if (!loading) {
-      const current = call({ op: 'init', model: id }).then(() => undefined)
+      const current = call({
+        op: 'init',
+        model: id,
+        ...(forceWasm ? { forceWasm: true } : {}),
+      }).then(() => undefined)
       loading = current
       loads.set(id, current)
       current.catch(() => {
@@ -162,6 +214,19 @@ export function createSpeechTranscriber(): Transcriber {
       return prepare(expected() === 'ru' ? RUSSIAN_SPEECH_MODEL.id : model, onProgress)
     },
     prepare,
+    setKeepAlive(active) {
+      if (keepAlive === active) return
+      keepAlive = active
+      if (active) {
+        idle.cancel()
+      } else if (worker) {
+        idle.begin()
+        idle.end()
+      }
+      if (worker) {
+        void call({ op: 'keepAlive', active }).catch(() => undefined)
+      }
+    },
     setModel(id) {
       if (id === model || !MODEL_IDS.includes(id)) return
       model = id
@@ -169,27 +234,47 @@ export function createSpeechTranscriber(): Transcriber {
       write(MODEL_KEY, id)
     },
     unload() {
+      epoch++
+      forceWasm = false
       fail(new Error('The speech model was removed'))
     },
     async transcribe(audio, opts) {
       idle.begin()
+      const myEpoch = epoch
       try {
-        const samples = audio instanceof Float32Array ? audio.slice() : await decodeAudio(audio)
+        const rawSamples = audio instanceof Float32Array ? audio : await decodeAudio(audio)
         const started = performance.now()
-        const res = await call(
-          {
-            op: 'transcribe',
-            whisper: model,
-            audio: samples,
-            ...(opts?.language ? { language: opts.language } : { prefer: expected(opts?.prefer) }),
-            ...(opts?.languages ? { languages: opts.languages } : {}),
-            ...(opts?.prompt ? { prompt: opts.prompt } : {}),
-          },
-          [samples.buffer],
-        )
+        const runOnce = () => {
+          const samples = rawSamples.slice()
+          return call(
+            {
+              op: 'transcribe',
+              whisper: model,
+              audio: samples,
+              ...(opts?.language
+                ? { language: opts.language }
+                : { prefer: expected(opts?.prefer, opts?.multilingual) }),
+              ...(opts?.languages ? { languages: opts.languages } : {}),
+              ...(opts?.prompt ? { prompt: opts.prompt } : {}),
+              ...(opts?.multilingual ? { multilingual: true } : {}),
+              ...(forceWasm ? { forceWasm: true } : {}),
+            },
+            [samples.buffer],
+          )
+        }
+        let res: Result
+        try {
+          res = await runOnce()
+        } catch (err) {
+          // Worker crashed or poisoned (e.g. WebGPU device lost or WASM OOM): retry once on a
+          // freshly respawned worker (already switched to WASM if WebGPU failed).
+          if (myEpoch !== epoch || !(err instanceof SpeechWorkerError && err.poisoned)) throw err
+          res = await runOnce()
+        }
         const text = res.text ?? ''
         const language = res.language ?? opts?.language ?? 'auto'
-        if (text && language !== 'auto') write(LANGUAGE_KEY, language)
+        // Don't let multilingual call chunks hijack single-language dictation's remembered language.
+        if (text && language !== 'auto' && !opts?.multilingual) write(LANGUAGE_KEY, language)
         return {
           text,
           language,

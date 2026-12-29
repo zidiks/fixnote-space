@@ -35,7 +35,8 @@
     "figma:pack": "node tools/figma-bridge/pack.mjs",
     "figma:kit": "node tools/figma-bridge/pack.mjs kit",
     "logo": "node brand/build.mjs",
-    "icons": "pnpm logo && pnpm --filter @fixnote/desktop icons"
+    "icons": "pnpm logo && pnpm --filter @fixnote/desktop icons",
+    "sourcemaps:upload": "node scripts/upload-sourcemaps.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",

@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.2.47",
+    "date": "2026-12-30",
+    "summary": {
+      "ru": "Надёжная запись длинных и мультиязычных звонков на macOS и Windows.",
+      "en": "More reliable long and multilingual call recording on macOS and Windows.",
+      "es": "Grabación más fiable de llamadas largas y multilingües en macOS y Windows."
+    },
+    "notes": {
+      "ru": [
+        "macOS больше не усыпляет Fixnote в фоне во время звонка: запись, таймер длительности и распознавание речи продолжают работать даже со свёрнутым окном и при переключении наушников.",
+        "Звонки на нескольких языках (включая частые переключения и одновременную речь на русском и английском) больше не запираются на один язык.",
+        "Расшифровка периодически сохраняется в черновик до генерации саммари, а длинные монологи разбиваются на реплики с таймкодами без обрезки."
+      ],
+      "en": [
+        "macOS no longer suspends Fixnote in the background during a call: recording, elapsed time and speech recognition keep running while the window is hidden or when audio outputs switch.",
+        "Multilingual calls (including frequent language switching or people speaking Russian and English together) no longer lock to a single language.",
+        "Transcripts checkpoint to a local draft before summarizing, and long monologues split into timestamped turns without truncation."
+      ],
+      "es": [
+        "macOS ya no suspende Fixnote en segundo plano durante una llamada: la grabación, el temporizador y el reconocimiento de voz siguen activos con la ventana oculta o al cambiar de auriculares.",
+        "Las llamadas multilingües (con cambios frecuentes de idioma o varios idiomas a la vez) ya no quedan bloqueadas en un solo idioma.",
+        "La transcripción guarda copias temporales antes del resumen y los monólogos largos se dividen en turnos con marcas de tiempo sin recortes."
+      ]
+    }
+  },
+  {
     "version": "0.2.45",
     "date": "2026-12-27",
     "summary": {

@@ -1,5 +1,5 @@
 // The client and the anonymous ingestion endpoint share the same closed vocabulary.
-// No arbitrary strings, identifiers from Fixnote, URLs, exception details or DOM data.
+// No note content, transcripts, credentials, emails, URLs with queries, or OS user paths.
 export const actions = [
   'session_started',
   'landing_arrived',
@@ -86,6 +86,10 @@ export const actions = [
   'voice_completed',
   'voice_cancelled',
   'voice_failed',
+  'call_started',
+  'call_completed',
+  'call_cancelled',
+  'call_failed',
   'tidy_started',
   'tidy_applied',
   'tidy_failed',
@@ -111,6 +115,29 @@ export const repeatable = [
   'checkout_started',
   'mcp_setup_started',
 ] as const satisfies readonly Action[]
+export const osValues = ['macos', 'windows', 'linux', 'ios', 'android', 'unknown'] as const
+export type AppOs = (typeof osValues)[number]
+export const errorAreas = [
+  'unhandled',
+  'rejection',
+  'render',
+  'call',
+  'voice',
+  'speech',
+  'ai',
+  'sync',
+  'db',
+  'storage',
+  'billing',
+  'mcp',
+  'share',
+  'import',
+  'export',
+  'auth',
+  'other',
+] as const
+export type ErrorArea = (typeof errorAreas)[number]
+
 const fields = {
   flow: ['gift', 'account'],
   step: ['loading', 'email', 'code', 'setup', 'confirm', 'unlock', 'claim', 'done', 'blocked'],
@@ -140,16 +167,103 @@ export type Metric = Fields & {
   handoff?: string
   account_alias?: string
 }
+export type ErrorFrame = {
+  function: string
+  filename: string
+  lineno?: number
+  colno?: number
+  chunk_id?: string
+  in_app: boolean
+}
+export type ErrorReport = {
+  type: string
+  message: string
+  area: ErrorArea
+  handled: boolean
+  screen?: Fields['screen']
+  fingerprint?: string
+  frames?: ErrorFrame[]
+}
 export type Batch = {
   session: string
   journey: string
   locale: 'en' | 'ru' | 'es'
   platform: 'web' | 'desktop'
   version: string
+  os?: AppOs
+  account?: string
+  site_visitor?: string
   events: Metric[]
+  errors?: ErrorReport[]
 }
 export const batchLimit = 20
+export const errorBatchLimit = 5
+export const maxErrorFrames = 16
 export const windowMs = 90 * 86400000
+
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi
+const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi
+const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
+const WIN_USER_PATH_RE = /[A-Za-z]:\\Users\\[^\\\s"'`<>]+/gi
+const UNIX_USER_PATH_RE = /\/(?:Users|home)\/[^/\s"'`<>]+/g
+const URL_QUERY_RE = /(https?:\/\/[^\s?#"'`<>]+)[?#][^\s"'`<>]*/gi
+const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code < 32 || code === 127) return true
+  }
+  return false
+}
+
+function stripControlChars(value: string, replacement: string): string {
+  let out = ''
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    out += code < 32 || code === 127 ? replacement : value[i]
+  }
+  return out
+}
+
+/** Strips emails, tokens, OS home paths, URL query/hash strings, and UUIDs from error text. */
+export function sanitizeErrorMessage(raw: string): string {
+  const cleaned = stripControlChars(raw, ' ')
+    .replace(BEARER_RE, 'Bearer <redacted>')
+    .replace(JWT_RE, '<jwt>')
+    .replace(EMAIL_RE, '<email>')
+    .replace(WIN_USER_PATH_RE, '<user-dir>')
+    .replace(UNIX_USER_PATH_RE, '<user-dir>')
+    .replace(URL_QUERY_RE, '$1')
+    .replace(UUID_RE, '<id>')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned.slice(0, 240)
+}
+
+/** Keeps only bundle-relative or origin+pathname locations without queries, hashes, or user paths. */
+export function sanitizeStackFilename(raw: string): string {
+  const clean = stripControlChars(raw, '').trim()
+  if (!clean) return '<anonymous>'
+  const noQuery = clean.split(/[?#]/, 1)[0] ?? ''
+  const redacted = noQuery
+    .replace(WIN_USER_PATH_RE, '<user-dir>')
+    .replace(UNIX_USER_PATH_RE, '<user-dir>')
+  if (/^(?:https?|tauri):\/\//i.test(redacted)) {
+    try {
+      const u = new URL(redacted)
+      return `${u.origin}${u.pathname}`.slice(0, 180)
+    } catch {
+      return '<unknown>'
+    }
+  }
+  if (/^file:\/\//i.test(redacted) || /^[A-Za-z]:\\/.test(redacted)) {
+    const base = redacted.split(/[\\/]/).pop() || '<file>'
+    return base.slice(0, 180)
+  }
+  return redacted.slice(0, 180) || '<anonymous>'
+}
+
 export function isRandomId(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -163,6 +277,85 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function oneOf(value: unknown, choices: readonly string[]) {
   return typeof value === 'string' && choices.includes(value)
+}
+
+function safeLine(value: unknown): boolean {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000
+  )
+}
+
+export function validErrorFrame(value: unknown): value is ErrorFrame {
+  if (!record(value)) return false
+  if (
+    typeof value.function !== 'string' ||
+    value.function.length === 0 ||
+    value.function.length > 120 ||
+    hasControlChar(value.function)
+  )
+    return false
+  if (
+    typeof value.filename !== 'string' ||
+    value.filename.length === 0 ||
+    value.filename.length > 180 ||
+    hasControlChar(value.filename) ||
+    /[?#]/.test(value.filename)
+  )
+    return false
+  if (typeof value.in_app !== 'boolean') return false
+  if (value.lineno !== undefined && !safeLine(value.lineno)) return false
+  if (value.colno !== undefined && !safeLine(value.colno)) return false
+  if (
+    value.chunk_id !== undefined &&
+    (typeof value.chunk_id !== 'string' || !/^[0-9a-f-]{8,64}$/i.test(value.chunk_id))
+  )
+    return false
+  return Object.keys(value).every(
+    (k) =>
+      k === 'function' ||
+      k === 'filename' ||
+      k === 'lineno' ||
+      k === 'colno' ||
+      k === 'chunk_id' ||
+      k === 'in_app',
+  )
+}
+
+export function validErrorReport(value: unknown): value is ErrorReport {
+  if (!record(value)) return false
+  if (typeof value.type !== 'string' || !/^[A-Za-z][A-Za-z0-9_$.-]{0,63}$/.test(value.type))
+    return false
+  if (
+    typeof value.message !== 'string' ||
+    value.message.length > 240 ||
+    hasControlChar(value.message)
+  )
+    return false
+  if (!oneOf(value.area, errorAreas)) return false
+  if (typeof value.handled !== 'boolean') return false
+  if (value.screen !== undefined && !oneOf(value.screen, fields.screen)) return false
+  if (
+    value.fingerprint !== undefined &&
+    (typeof value.fingerprint !== 'string' || !/^[A-Za-z0-9_.:/-]{1,80}$/.test(value.fingerprint))
+  )
+    return false
+  if (
+    value.frames !== undefined &&
+    (!Array.isArray(value.frames) ||
+      value.frames.length > maxErrorFrames ||
+      !value.frames.every(validErrorFrame))
+  )
+    return false
+  return Object.keys(value).every(
+    (k) =>
+      k === 'type' ||
+      k === 'message' ||
+      k === 'area' ||
+      k === 'handled' ||
+      k === 'screen' ||
+      k === 'fingerprint' ||
+      k === 'frames',
+  )
 }
 
 export function validMetric(value: unknown): value is Metric {
@@ -193,20 +386,58 @@ export function validMetric(value: unknown): value is Metric {
   )
 }
 
+const batchKeys = new Set([
+  'session',
+  'journey',
+  'locale',
+  'platform',
+  'version',
+  'os',
+  'account',
+  'site_visitor',
+  'events',
+  'errors',
+])
+
 export function validBatch(value: unknown): value is Batch {
-  return (
-    record(value) &&
-    Object.keys(value).length === 6 &&
-    isRandomId(value.session) &&
-    isRandomId(value.journey) &&
-    value.session !== value.journey &&
-    typeof value.version === 'string' &&
-    /^\d{1,3}\.\d{1,3}\.\d{1,4}$/.test(value.version) &&
-    oneOf(value.locale, ['en', 'es', 'ru']) &&
-    oneOf(value.platform, ['web', 'desktop']) &&
-    Array.isArray(value.events) &&
-    value.events.length > 0 &&
-    value.events.length <= batchLimit &&
-    value.events.every((e, i, events) => validMetric(e) && (i === 0 || e.seq > events[i - 1].seq))
+  if (!record(value)) return false
+  if (!Object.keys(value).every((k) => batchKeys.has(k))) return false
+  if (
+    !isRandomId(value.session) ||
+    !isRandomId(value.journey) ||
+    value.session === value.journey ||
+    typeof value.version !== 'string' ||
+    !/^\d{1,3}\.\d{1,3}\.\d{1,4}$/.test(value.version) ||
+    !oneOf(value.locale, ['en', 'es', 'ru']) ||
+    !oneOf(value.platform, ['web', 'desktop'])
+  )
+    return false
+  if (value.os !== undefined && !oneOf(value.os, osValues)) return false
+  if (
+    value.account !== undefined &&
+    (!isRandomId(value.account) ||
+      value.account === value.session ||
+      value.account === value.journey)
+  )
+    return false
+  if (
+    value.site_visitor !== undefined &&
+    (!isRandomId(value.site_visitor) ||
+      value.site_visitor === value.session ||
+      value.site_visitor === value.journey)
+  )
+    return false
+  if (!Array.isArray(value.events) || value.events.length > batchLimit) return false
+  if (
+    value.errors !== undefined &&
+    (!Array.isArray(value.errors) ||
+      value.errors.length > errorBatchLimit ||
+      !value.errors.every(validErrorReport))
+  )
+    return false
+  const errorCount = value.errors?.length ?? 0
+  if (value.events.length + errorCount === 0) return false
+  return value.events.every(
+    (e, i, events) => validMetric(e) && (i === 0 || e.seq > events[i - 1].seq),
   )
 }

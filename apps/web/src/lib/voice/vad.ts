@@ -15,6 +15,8 @@ export interface VadOptions {
   minSpeech: number
   /** Lowest noise floor the tracker can settle to. */
   minFloor: number
+  /** Highest noise floor the tracker can adapt to (prevents quiet speech from deafening VAD). */
+  maxFloor: number
 }
 
 export const VAD_DEFAULTS: VadOptions = {
@@ -24,6 +26,7 @@ export const VAD_DEFAULTS: VadOptions = {
   maxMs: 30_000,
   minSpeech: 0.02,
   minFloor: 0.002,
+  maxFloor: 0.04,
 }
 
 /** Speech is this many times louder than the noise floor. */
@@ -40,7 +43,7 @@ export class Vad {
 
   constructor(opts: Partial<VadOptions> = {}) {
     this.opts = { ...VAD_DEFAULTS, ...opts }
-    this.floor = Math.min(0.01, this.opts.minSpeech / 2)
+    this.floor = Math.min(this.opts.maxFloor, Math.min(0.01, this.opts.minSpeech / 2))
   }
 
   get speaking(): boolean {
@@ -62,7 +65,7 @@ export class Vad {
     // The floor follows the room: down at once, up slowly (and not while someone speaks).
     if (rms < this.floor) this.floor = rms * 0.3 + this.floor * 0.7
     else if (!this.speaking && !loud) this.floor = this.floor * 0.995 + rms * 0.005
-    this.floor = Math.max(this.floor, this.opts.minFloor)
+    this.floor = Math.min(this.opts.maxFloor, Math.max(this.floor, this.opts.minFloor))
 
     if (this.speechStart === null) {
       if (!loud) {

@@ -14,6 +14,8 @@ export interface CallPiece {
   startMs: number
   endMs: number
   text: string
+  /** Detected language code (e.g. 'ru', 'en', 'es'), kept for multilingual prompt isolation. */
+  language?: string
 }
 
 /** The model's write-up; every part may be empty. */
@@ -42,20 +44,29 @@ const ECHO_SHARE = 0.6
 
 /**
  * Without headphones the microphone also hears the others from the speakers: my pieces that
- * repeat what they said at the same time are dropped.
+ * repeat what they said at the same time are dropped. Short 1-character replies ("Я", "5") and
+ * brief backchannels that merely share common words with a long remote monologue are kept.
  */
 export function dropEcho(pieces: readonly CallPiece[]): CallPiece[] {
   const theirs = pieces.filter((p) => p.speaker === 'them')
   return pieces.filter((p) => {
     if (p.speaker !== 'me') return true
-    const mine = words(p.text)
-    if (!mine.length) return false
-    const heard = new Set(
-      theirs
-        .filter((t) => t.startMs - ECHO_SLACK_MS < p.endMs && t.endMs + ECHO_SLACK_MS > p.startMs)
-        .flatMap((t) => words(t.text)),
+    const raw = p.text.trim()
+    if (!raw) return false
+    const overlap = theirs.filter(
+      (t) => t.startMs - ECHO_SLACK_MS < p.endMs && t.endMs + ECHO_SLACK_MS > p.startMs,
     )
+    if (!overlap.length) return true
+    const mine = words(raw)
+    if (!mine.length) return true
+    const heard = new Set(overlap.flatMap((t) => words(t.text)))
     if (!heard.size) return true
+    if (mine.length <= 2) {
+      // Short 1–2 word replies ("Да, хорошо", "Yes, sure") only count as echo when the exact
+      // contiguous phrase was heard from the other side at the same time.
+      const phrase = mine.join(' ')
+      return !overlap.some((t) => words(t.text).join(' ').includes(phrase))
+    }
     const repeated = mine.filter((w) => heard.has(w)).length
     return repeated / mine.length < ECHO_SHARE
   })
@@ -67,18 +78,33 @@ export interface Turn {
   text: string
 }
 
-/** The pieces in time order, one turn per stretch of the same speaker. */
+/** Start a fresh timestamped paragraph during long single-speaker stretches (e.g. muted mic). */
+const MAX_TURN_SPAN_MS = 2 * 60_000
+const MAX_TURN_CHARS = 2000
+const TURN_GAP_MS = 30_000
+
+/** The pieces in time order, one turn per stretch of the same speaker (split periodically on monologues). */
 export function callTurns(pieces: readonly CallPiece[]): Turn[] {
-  const turns: Turn[] = []
+  const turns: (Turn & { lastEndMs: number })[] = []
   for (const p of [...pieces].sort((a, b) => a.startMs - b.startMs)) {
     const text = p.text.trim()
     if (!text) continue
     const last = turns.at(-1)
-    if (last && last.speaker === p.speaker) last.text = `${last.text} ${text}`
-    else turns.push({ speaker: p.speaker, startMs: p.startMs, text })
+    const sameStretch =
+      last &&
+      last.speaker === p.speaker &&
+      p.startMs - last.startMs < MAX_TURN_SPAN_MS &&
+      p.startMs - last.lastEndMs < TURN_GAP_MS &&
+      last.text.length + text.length + 1 <= MAX_TURN_CHARS
+    if (sameStretch) {
+      last.text = `${last.text} ${text}`
+      last.lastEndMs = Math.max(last.lastEndMs, p.endMs)
+    } else {
+      turns.push({ speaker: p.speaker, startMs: p.startMs, text, lastEndMs: p.endMs })
+    }
   }
   return turns
-    .map((t) => ({ ...t, text: cleanTranscript(t.text) }))
+    .map(({ speaker, startMs, text }) => ({ speaker, startMs, text: cleanTranscript(text) }))
     .filter((t) => t.text.length > 0)
 }
 

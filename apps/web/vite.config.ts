@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
 import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
@@ -37,6 +38,45 @@ function dropBundledOrt(): Plugin {
   }
 }
 
+/**
+ * Keeps production builds free of public/bundled `.map` files while preserving hidden source maps
+ * locally in `apps/web/.sourcemaps/` (or leaving them in `dist/` briefly when `POSTHOG_CLI_TOKEN`
+ * is present so `scripts/upload-sourcemaps.mjs` can inject chunk IDs, upload to PostHog, and delete).
+ */
+function stashHiddenSourcemaps(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'fixnote:stash-hidden-sourcemaps',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir)
+    },
+    closeBundle() {
+      if (
+        tauriDebug ||
+        process.env.POSTHOG_CLI_TOKEN ||
+        process.env.FIXNOTE_KEEP_SOURCEMAPS === '1'
+      )
+        return
+      const stashRoot = resolve(outDir, '..', '.sourcemaps')
+      rmSync(stashRoot, { recursive: true, force: true })
+      const walk = (dir: string) => {
+        if (!existsSync(dir)) return
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name)
+          if (entry.isDirectory()) walk(full)
+          else if (entry.isFile() && entry.name.endsWith('.map')) {
+            const dest = join(stashRoot, relative(outDir, full))
+            mkdirSync(dirname(dest), { recursive: true })
+            renameSync(full, dest)
+          }
+        }
+      }
+      walk(outDir)
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     react(),
@@ -52,6 +92,7 @@ export default defineConfig({
     }),
     tailwindcss(),
     dropBundledOrt(),
+    stashHiddenSourcemaps(),
   ],
   envDir: '../..',
   clearScreen: false,
@@ -67,6 +108,6 @@ export default defineConfig({
     // WebView2 (Windows) and WKWebView (macOS 11+ / Safari 15+).
     target: tauriPlatform === 'windows' ? 'chrome110' : ['es2022', 'safari15'],
     minify: tauriDebug ? false : 'oxc',
-    sourcemap: tauriDebug,
+    sourcemap: tauriDebug ? true : 'hidden',
   },
 })

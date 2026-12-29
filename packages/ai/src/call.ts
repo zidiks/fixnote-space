@@ -62,7 +62,10 @@ Return only JSON:
 - Match the detail to the discussion itself: small talk and repetition stay out even in a long
   call, while a dense technical or business discussion keeps its specifics.
 - Only what was actually said. No advice, no guesses. An empty array when the call had none.
-- Write in the language the call was held in.
+- Write in the language the call was held in. If the call mixes multiple languages (for example
+  Russian and English), write the entire write-up in one consistent language (the predominant
+  language, or the requested output language if specified) while keeping names, product terms, and
+  key phrases as spoken. Never switch languages mid-note.
 
 ${WRITING_PROSE}`
 
@@ -80,6 +83,31 @@ export interface CallInfo {
   /** The whole call's length. */
   minutes: number
   depth: CallDepth
+  /** Target language code (e.g. 'ru', 'en', 'es') so multi-part and bilingual calls stay consistent. */
+  language?: string
+}
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English',
+  ru: 'Russian',
+  es: 'Spanish',
+  uk: 'Ukrainian',
+  de: 'German',
+  fr: 'French',
+  pt: 'Portuguese',
+  it: 'Italian',
+  pl: 'Polish',
+  tr: 'Turkish',
+  nl: 'Dutch',
+  ja: 'Japanese',
+  ko: 'Korean',
+  zh: 'Chinese',
+}
+
+const languageHint = (code?: string) => {
+  if (!code) return ''
+  const name = LANGUAGE_NAMES[code.slice(0, 2).toLowerCase()] ?? code
+  return ` Write the entire JSON write-up in ${name}.`
 }
 
 const length = (minutes: number) => `${Math.max(1, Math.round(minutes))} min`
@@ -90,8 +118,8 @@ export function buildCallMessages(
   part?: { index: number; count: number },
 ): ChatMessage[] {
   const where = part
-    ? `This is part ${part.index + 1} of ${part.count} of a ${length(call.minutes)} call; write up this part only, at the detail below.`
-    : `The call lasted ${length(call.minutes)}.`
+    ? `This is part ${part.index + 1} of ${part.count} of a ${length(call.minutes)} call; write up this part only, at the detail below.${languageHint(call.language)}`
+    : `The call lasted ${length(call.minutes)}.${languageHint(call.language)}`
   return [
     { role: 'system', content: `${SYSTEM}\n\n${DEPTH[call.depth]}` },
     { role: 'user', content: `${where}\n\nTranscript:\n\n${transcript}` },
@@ -120,24 +148,91 @@ export function buildCallMergeMessages(
     { role: 'system', content: `${SYSTEM}\n\n${DEPTH[call.depth]}` },
     {
       role: 'user',
-      content: `The call lasted ${length(call.minutes)}, so it was written up in parts. Combine them into one write-up of the whole call. Keep the detail: join topics that are the same subject and keep their points, drop only repeats and what was later reversed or answered; the summary covers the whole call.\n\n${parts.map(partText).join('\n\n')}`,
+      content: `The call lasted ${length(call.minutes)}, so it was written up in parts. Combine them into one write-up of the whole call. Keep the detail: join topics that are the same subject and keep their points, drop only repeats and what was later reversed or answered; the summary covers the whole call.${languageHint(call.language)}\n\n${parts.map(partText).join('\n\n')}`,
     },
   ]
 }
 
-/** Splits a transcript at line ends into pieces the model can take. */
+/** Splits an oversized single line cleanly at sentence or word boundaries without dropping text. */
+function splitLongLine(line: string, max: number): string[] {
+  const pieces: string[] = []
+  let rest = line
+  while (rest.length > max) {
+    const slice = rest.slice(0, max)
+    const sentenceEnd = Math.max(
+      slice.lastIndexOf('. '),
+      slice.lastIndexOf('! '),
+      slice.lastIndexOf('? '),
+    )
+    const space = slice.lastIndexOf(' ')
+    const cut =
+      sentenceEnd >= Math.floor(max * 0.5)
+        ? sentenceEnd + 1
+        : space >= Math.floor(max * 0.5)
+          ? space
+          : max
+    pieces.push(rest.slice(0, cut).trimEnd())
+    rest = rest.slice(cut).trimStart()
+  }
+  if (rest) pieces.push(rest)
+  return pieces
+}
+
+/** Splits a transcript at line ends (or word/sentence boundaries for oversized lines) into pieces the model can take. */
 export function splitTranscript(transcript: string, max = CALL_CHUNK_CHARS): string[] {
+  const limit = Math.max(1, max)
   const chunks: string[] = []
   let current = ''
-  for (const line of transcript.split('\n')) {
-    if (current && current.length + line.length + 1 > max) {
-      chunks.push(current)
-      current = ''
+  for (const rawLine of transcript.split('\n')) {
+    const segments = rawLine.length > limit ? splitLongLine(rawLine, limit) : [rawLine]
+    for (const line of segments) {
+      if (current && current.length + line.length + 1 > limit) {
+        chunks.push(current)
+        current = ''
+      }
+      current = current ? `${current}\n${line}` : line
     }
-    current = current ? `${current}\n${line}` : line.slice(0, max)
   }
   if (current) chunks.push(current)
   return chunks
+}
+
+/** Deterministic fallback when the final LLM merge fails or hits max_tokens on a very long call. */
+export function mergeCallPartsFallback(parts: readonly CallWriteUp[]): CallWriteUp {
+  const dedupe = (items: string[]) => {
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const item of items) {
+      const key = item.toLowerCase().replace(/\s+/g, ' ').trim()
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      out.push(item)
+    }
+    return out
+  }
+  const summaries = parts.map((p) => p.summary.trim()).filter(Boolean)
+  const topicMap = new Map<string, CallTopic>()
+  const topicsOut: CallTopic[] = []
+  for (const p of parts) {
+    for (const t of p.topics) {
+      const key = t.title.toLowerCase().replace(/\s+/g, ' ').trim()
+      const existing = key ? topicMap.get(key) : undefined
+      if (existing) {
+        existing.points = dedupe([...existing.points, ...t.points])
+      } else {
+        const copy: CallTopic = { title: t.title, points: dedupe(t.points) }
+        if (key) topicMap.set(key, copy)
+        topicsOut.push(copy)
+      }
+    }
+  }
+  return {
+    summary: summaries.join('\n\n'),
+    topics: topicsOut,
+    decisions: dedupe(parts.flatMap((p) => p.decisions)),
+    tasks: dedupe(parts.flatMap((p) => p.tasks)),
+    questions: dedupe(parts.flatMap((p) => p.questions)),
+  }
 }
 
 const strings = (v: unknown): string[] =>
@@ -159,21 +254,60 @@ const topics = (v: unknown): CallTopic[] =>
       })
     : []
 
+/** Extracts balanced top-level `{ ... }` candidates, handling strings/escapes and extra prose braces. */
+function jsonCandidates(text: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      continue
+    }
+    if (ch === '{') {
+      if (depth === 0) start = i
+      depth++
+    } else if (ch === '}' && depth > 0) {
+      depth--
+      if (depth === 0 && start >= 0) {
+        out.push(text.slice(start, i + 1))
+        start = -1
+      }
+    }
+  }
+  return out
+}
+
+const CALL_KEYS = ['summary', 'topics', 'decisions', 'tasks', 'questions'] as const
+
 /** The write-up from a reply; null when it is not the JSON asked for. */
 export function parseCallReply(reply: string): CallWriteUp | null {
-  const json = reply.match(/\{[\s\S]*\}/)?.[0]
-  if (!json) return null
-  let data: Record<string, unknown>
-  try {
-    data = JSON.parse(json) as Record<string, unknown>
-  } catch {
-    return null
+  for (const candidate of jsonCandidates(reply)) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(candidate)
+    } catch {
+      continue
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+    const data = parsed as Record<string, unknown>
+    if (!CALL_KEYS.some((k) => k in data)) continue
+    return {
+      summary: typeof data.summary === 'string' ? data.summary.trim() : '',
+      topics: topics(data.topics),
+      decisions: strings(data.decisions),
+      tasks: strings(data.tasks),
+      questions: strings(data.questions),
+    }
   }
-  return {
-    summary: typeof data.summary === 'string' ? data.summary.trim() : '',
-    topics: topics(data.topics),
-    decisions: strings(data.decisions),
-    tasks: strings(data.tasks),
-    questions: strings(data.questions),
-  }
+  return null
 }

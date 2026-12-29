@@ -99,6 +99,7 @@ import { ANALYTICS, GA4_ID, X_PIXEL_ID } from '../data/analytics'
           if (!allowed) {
             try {
               sessionStorage.removeItem('fixnote.visit')
+              localStorage.removeItem('fixnote.visitor.v1')
             } catch {}
           }
           // Stop listeners and discard in-memory page totals on withdrawal.

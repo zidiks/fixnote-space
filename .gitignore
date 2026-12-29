@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.sourcemaps/
 apps/extension/releases/
 .turbo/
 *.tsbuildinfo

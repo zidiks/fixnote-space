@@ -1,5 +1,9 @@
-// Marketing pages only. The tab and view IDs never leave the site in links.
+// Marketing pages only. With site statistics consent, keeps a 90-day visitor ID so returning
+// site visits and consented app sessions share one pseudonymous PostHog profile.
 export function measure(path: string) {
+  const WINDOW_MS = 90 * 86400000
+  const VISITOR_KEY = 'fixnote.visitor.v1'
+  const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
   let started = false
   const enable = () => {
     if (started || document.documentElement.dataset.measure !== 'yes') return
@@ -12,9 +16,22 @@ export function measure(path: string) {
     } catch {
       /* Storage denied: one page only. */
     }
+    const period = Math.floor(Date.now() / WINDOW_MS)
+    let visitor: string = id()
+    try {
+      const [savedPeriod, savedId] = (localStorage.getItem(VISITOR_KEY) ?? '').split(':')
+      if (savedPeriod === String(period) && savedId && UUID_V4.test(savedId)) {
+        visitor = savedId
+      } else {
+        localStorage.setItem(VISITOR_KEY, `${period}:${visitor}`)
+      }
+    } catch {
+      /* Storage denied: one page only. */
+    }
     const base: Record<string, string> = {
       path,
       session,
+      visitor,
       view: id(),
       lang: document.documentElement.lang.split('-')[0] || 'en',
       device: innerWidth < 640 ? 'mobile' : innerWidth < 1024 ? 'tablet' : 'desktop',
@@ -152,12 +169,14 @@ export function measure(path: string) {
       if (a.origin === 'https://app.fixnote.space') {
         if (!e.isTrusted || e.defaultPrevented || e.altKey || a.hasAttribute('download')) return
         const href = a.getAttribute('href')
-        if (!href || a.href !== 'https://app.fixnote.space/') {
+        // Preserve links that already carry their own fragment (#gift=…, #invites, #s=…).
+        if (!href || a.hash) {
           send('open_web_app', { cta_id })
           return
         }
         const handoff = id()
-        const next = `https://app.fixnote.space/#fn_visit=${handoff}`
+        const cleanHref = a.href.replace(/#$/, '')
+        const next = `${cleanHref}#fn_visit=${handoff}.${visitor}`
         const restore = () => {
           removeEventListener('pagehide', restore)
           if (a.href === next) a.setAttribute('href', href)

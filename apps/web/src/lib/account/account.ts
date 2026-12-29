@@ -33,7 +33,7 @@ import {
 import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
-import { track } from '../analytics'
+import { captureError, track } from '../analytics'
 import { refreshCommentEvents, useCommentAlerts } from '../comments/store'
 import { conflictHeading } from '../conflict'
 import { paid, paymentPending, paymentStarted, showPaymentDialog } from '../payment'
@@ -885,6 +885,7 @@ export async function startCheckout(
     }
   } catch (err) {
     track('checkout_failed')
+    captureError('billing', err, { handled: true, fingerprint: 'billing:checkout_failed' })
     throw err
   }
   await refreshPlan(true)
@@ -1032,7 +1033,10 @@ async function runSyncOnce(e: SyncEngine) {
       return
     }
     const offline = isOffline(err)
-    if (!offline && !wasError) track('sync_failed')
+    if (!offline && !wasError) {
+      track('sync_failed')
+      captureError('sync', err, { handled: true, fingerprint: 'sync:failed' })
+    }
     setSync({
       status: offline ? 'offline' : 'error',
       error: err instanceof Error ? err.message : String(err),

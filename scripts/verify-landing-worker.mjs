@@ -52,6 +52,7 @@ test('only app openings may include a fresh v4 handoff distinct from tab and vie
     return new Response()
   })
   const session = crypto.randomUUID()
+  const visitor = crypto.randomUUID()
   const view = crypto.randomUUID()
   const handoff = crypto.randomUUID()
   const post = async (event, transition) => {
@@ -60,7 +61,7 @@ test('only app openings may include a fresh v4 handoff distinct from tab and vie
       headers: { origin: 'https://fixnote.space', 'user-agent': 'Example browser' },
       body: JSON.stringify({
         event,
-        properties: { path: '/', session, view, handoff: transition, cta_id: 'hero-web' },
+        properties: { path: '/', session, visitor, view, handoff: transition, cta_id: 'hero-web' },
       }),
     })
     return (await worker.fetch(request, { POSTHOG_API_KEY: 'test' }, { waitUntil() {} })).status
@@ -68,11 +69,14 @@ test('only app openings may include a fresh v4 handoff distinct from tab and vie
   assert.equal(await post('open_web_app', handoff), 204)
   assert.equal(sent[0].properties.handoff, handoff)
   assert.equal(sent[0].properties.cta_id, 'hero-web')
-  assert.equal(sent[0].distinct_id, `tab_${session}`)
+  assert.equal(sent[0].properties.$process_person_profile, true)
+  assert.equal(sent[0].properties.session, session)
+  assert.equal(sent[0].distinct_id, `user_${visitor}`)
   assert.equal(await post('open_web_app', undefined), 204)
   assert.equal(sent[1].properties.handoff, undefined)
   for (const bad of [
     session,
+    visitor,
     view,
     null,
     0,

@@ -13,6 +13,15 @@ export const DEFAULT_LANGUAGES = ['en', 'ru', 'es']
 const WINDOW_S = 28
 /** How sure detection must be to take another language than the preferred one. */
 const OVERRIDE = 0.8
+/** Lower switching hysteresis for multilingual calls where speakers switch languages frequently. */
+const MULTILINGUAL_OVERRIDE = 0.6
+/** Confidence required across all Whisper language tokens to detect a language outside DEFAULT_LANGUAGES. */
+const GLOBAL_LANGUAGE_MIN_PROB = 0.8
+const CYRILLIC_LANGS = new Set(['ru', 'uk', 'be', 'kk', 'bg', 'sr'])
+
+function hasCyrillic(text: string): boolean {
+  return /\p{Script=Cyrillic}/u.test(text)
+}
 /** Whisper's decoder holds 448 tokens; a prompt may take at most half (as OpenAI's does). */
 const MAX_TOKENS = 448
 const MAX_PROMPT = 160
@@ -26,7 +35,11 @@ const NO_SPEECH_THRESHOLD = 0.85
  * quiet phrases are often misheard as English (and then "translated"), so the preferred language
  * (the app's, or the one spoken last) stays unless another one is clearly more likely.
  */
-export function pickLanguage(scores: Record<string, number>, prefer?: string): string | undefined {
+export function pickLanguage(
+  scores: Record<string, number>,
+  prefer?: string,
+  override = OVERRIDE,
+): string | undefined {
   const codes = Object.keys(scores)
   if (!codes.length) return prefer
   const max = Math.max(...codes.map((c) => scores[c] ?? -Infinity))
@@ -41,8 +54,39 @@ export function pickLanguage(scores: Record<string, number>, prefer?: string): s
       best = c
     }
   })
-  if (prefer && prefer in scores && best !== prefer && p < OVERRIDE) return prefer
+  if (prefer && prefer in scores && best !== prefer && p < override) return prefer
   return best
+}
+
+/**
+ * Detects a clear language outside `DEFAULT_LANGUAGES` (e.g. de, fr, uk, pl, ja) when its softmax
+ * share across ALL Whisper language tokens exceeds `GLOBAL_LANGUAGE_MIN_PROB`. Prevents noisy
+ * clips from misfiring as rare languages while allowing genuine non-en/ru/es speech on calls.
+ */
+function detectGlobalLanguage(
+  langToId: Record<string, number>,
+  row: Float32Array,
+  defaults: readonly string[],
+): string | undefined {
+  let max = -Infinity
+  let bestCode: string | undefined
+  const entries: [string, number][] = []
+  for (const [token, id] of Object.entries(langToId)) {
+    const logit = row[id]
+    if (logit === undefined || !Number.isFinite(logit)) continue
+    const code = token.slice(2, -2)
+    if (!code) continue
+    entries.push([code, logit])
+    if (logit > max) {
+      max = logit
+      bestCode = code
+    }
+  }
+  if (!bestCode || defaults.includes(bestCode)) return undefined
+  let sum = 0
+  for (const [, logit] of entries) sum += Math.exp(logit - max)
+  const prob = sum > 0 ? 1 / sum : 0
+  return prob >= GLOBAL_LANGUAGE_MIN_PROB ? bestCode : undefined
 }
 
 type WhisperModel = {
@@ -145,13 +189,16 @@ export async function transcribe(
   prefer?: string,
   prompt?: string,
   skip?: string,
+  multilingual = false,
 ): Promise<{ text: string; language: string }> {
   const model = asr.model as unknown as WhisperModel
   const config = model.generation_config
   const rawNoSpeech = asr.tokenizer.convert_tokens_to_ids('<|nospeech|>')
   const noSpeechId = typeof rawNoSpeech === 'number' && rawNoSpeech >= 0 ? rawNoSpeech : undefined
   let language = fixed
+  let lastWindowLang: string | undefined
   const texts: string[] = []
+  const override = multilingual ? MULTILINGUAL_OVERRIDE : OVERRIDE
   for (const piece of splitAtQuiet(audio, WINDOW_S)) {
     const { input_features } = (await asr.processor(piece)) as { input_features: Tensor }
     try {
@@ -163,7 +210,9 @@ export async function transcribe(
       })
       try {
         let silent = false
-        if (!language || noSpeechId !== undefined) {
+        // In multilingual mode, re-detect per window so mid-chunk language switches stay accurate.
+        let pieceLang = multilingual ? fixed : language
+        if (!pieceLang || noSpeechId !== undefined) {
           const start = new Tensor(
             'int64',
             BigInt64Array.from([BigInt(config.decoder_start_token_id)]),
@@ -186,14 +235,26 @@ export async function transcribe(
                 softmaxProb(row, noSpeechId) >= NO_SPEECH_THRESHOLD
               ) {
                 silent = true
-              } else if (!language) {
-                const scores: Record<string, number> = {}
-                for (const code of candidates.length ? candidates : DEFAULT_LANGUAGES) {
-                  const id = config.lang_to_id[`<|${code}|>`]
-                  if (id !== undefined && row[id] !== undefined) scores[code] = row[id]
+              } else if (!pieceLang) {
+                const useDefaults = candidates.length === 0
+                const list = useDefaults ? DEFAULT_LANGUAGES : candidates
+                const globalHit = useDefaults
+                  ? detectGlobalLanguage(config.lang_to_id, row, DEFAULT_LANGUAGES)
+                  : undefined
+                if (globalHit) {
+                  pieceLang = globalHit
+                } else {
+                  const scores: Record<string, number> = {}
+                  for (const code of list) {
+                    const id = config.lang_to_id[`<|${code}|>`]
+                    if (id !== undefined && row[id] !== undefined) scores[code] = row[id]
+                  }
+                  pieceLang = pickLanguage(scores, prefer, override) ?? 'en'
                 }
-                language = pickLanguage(scores, prefer) ?? 'en'
-                if (language === skip) return { text: '', language }
+                language = pieceLang
+                // Only skip to GigaAM when no earlier window already produced text.
+                if (pieceLang === skip && texts.length === 0)
+                  return { text: '', language: pieceLang }
               }
             } finally {
               disposeOutputs(outputs, encoder_outputs)
@@ -203,8 +264,19 @@ export async function transcribe(
           }
         }
         if (silent) continue
-        const lang = language ?? prefer ?? 'en'
-        const before = sanitizePromptContext([prompt ?? '', ...texts])
+        const lang = pieceLang ?? language ?? prefer ?? 'en'
+        // Never feed cross-language prompt context into <|startofprev|>: drop the incoming prompt
+        // when detection switched away from `prefer` or when Cyrillic prompt meets a Latin language.
+        const initialPrompt =
+          prompt &&
+          (!prefer || lang === prefer) &&
+          (CYRILLIC_LANGS.has(lang) || !hasCyrillic(prompt))
+            ? prompt
+            : ''
+        const before =
+          lastWindowLang && lastWindowLang !== lang
+            ? ''
+            : sanitizePromptContext([initialPrompt, ...texts])
         let text = await decodePiece(
           asr,
           model,
@@ -219,6 +291,7 @@ export async function transcribe(
         }
         if (text && !isHallucinationLoop(text) && !isRepeatedShortPiece(texts, text)) {
           texts.push(text)
+          lastWindowLang = lang
         }
       } finally {
         encoder_outputs.dispose?.()

@@ -37,6 +37,31 @@ describe('call transcript', () => {
     ])
   })
 
+  it('keeps short 1-char replies and non-echo backchannels while dropping verbatim short echo', () => {
+    const kept = dropEcho([
+      // Single-character answers must never be dropped even in silence or alongside remote speech.
+      piece('me', 0, 'Я'),
+      piece('me', 10_000, '5'),
+      // Long remote monologue containing "да" and "хорошо" far apart: user's reply is not echo.
+      piece(
+        'them',
+        20_000,
+        'Да, мы проверили все метрики за прошлый месяц, обсудили бюджет и всё выглядит хорошо.',
+      ),
+      piece('me', 21_000, 'Да, хорошо'),
+      // Verbatim contiguous 2-word echo from speakers is still dropped.
+      piece('them', 40_000, 'Добрый день всем участникам встречи'),
+      piece('me', 40_500, 'Добрый день'),
+    ])
+    expect(kept.map((p) => `${p.speaker}@${p.startMs}:${p.text}`)).toEqual([
+      'me@0:Я',
+      'me@10000:5',
+      'them@20000:Да, мы проверили все метрики за прошлый месяц, обсудили бюджет и всё выглядит хорошо.',
+      'me@21000:Да, хорошо',
+      'them@40000:Добрый день всем участникам встречи',
+    ])
+  })
+
   it('merges consecutive pieces of one speaker into turns, in time order', () => {
     const turns = callTurns([
       piece('them', 5000, 'Вторая часть.'),
@@ -47,6 +72,30 @@ describe('call transcript', () => {
     expect(turns).toEqual([
       { speaker: 'me', startMs: 0, text: 'Привет.' },
       { speaker: 'them', startMs: 2000, text: 'Первая часть. Вторая часть.' },
+    ])
+  })
+
+  it('splits long single-speaker stretches into periodic timestamped turns', () => {
+    const turns = callTurns([
+      { speaker: 'them', startMs: 0, endMs: 25_000, text: 'Начало монолога.' },
+      { speaker: 'them', startMs: 50_000, endMs: 75_000, text: 'Продолжение.' },
+      { speaker: 'them', startMs: 100_000, endMs: 120_000, text: 'Всё ещё первый блок.' },
+      { speaker: 'them', startMs: 125_000, endMs: 130_000, text: 'Прошло больше двух минут.' },
+      {
+        speaker: 'them',
+        startMs: 170_000,
+        endMs: 174_000,
+        text: 'После паузы больше тридцати секунд.',
+      },
+    ])
+    expect(turns).toEqual([
+      {
+        speaker: 'them',
+        startMs: 0,
+        text: 'Начало монолога. Продолжение. Всё ещё первый блок.',
+      },
+      { speaker: 'them', startMs: 125_000, text: 'Прошло больше двух минут.' },
+      { speaker: 'them', startMs: 170_000, text: 'После паузы больше тридцати секунд.' },
     ])
   })
 
@@ -63,14 +112,14 @@ describe('call transcript', () => {
       labels,
     })
     expect(md).toBe(
-      [
+      `${[
         '# Созвон · 30 сент., 14:05 · 42 мин',
         '## Кратко',
         'Обсудили релиз.',
         '## Задачи',
         '- [ ] Маша: отправить макет',
         '<details>\n<summary>Расшифровка</summary>\n\n**Собеседники, 0:12.** \\- это не список\n\n</details>',
-      ].join('\n\n') + '\n',
+      ].join('\n\n')}\n`,
     )
     expect(md).not.toContain('Решения')
   })
@@ -92,7 +141,7 @@ describe('call transcript', () => {
       labels,
     })
     expect(md).toBe(
-      [
+      `${[
         '# Созвон',
         '## Кратко',
         'Первый абзац.\n\nВторой абзац.',
@@ -104,7 +153,7 @@ describe('call transcript', () => {
         '## Открытые вопросы',
         '- Кто ведёт проект?',
         '<details>\n<summary>Расшифровка</summary>\n\n**Я, 0:00.** Начнём\n\n</details>',
-      ].join('\n\n') + '\n',
+      ].join('\n\n')}\n`,
     )
   })
 

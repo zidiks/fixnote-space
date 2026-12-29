@@ -202,6 +202,9 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           WINSIGN: ${{ steps.winsign.outputs.on }}
+          POSTHOG_CLI_TOKEN: ${{ secrets.POSTHOG_CLI_TOKEN }}
+          POSTHOG_CLI_ENV_ID: ${{ vars.POSTHOG_CLI_ENV_ID }}
+          POSTHOG_RELEASE_VERSION: ${{ needs.version.outputs.tag }}
         run: |
           # With the signing key: signed update files, and the public key the app checks them with.
           args=()

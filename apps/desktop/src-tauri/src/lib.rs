@@ -256,10 +256,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running Fixnote")
         .run(|app, event| match event {
-            // Quitting from the OS (⌘Q) while a call is being recorded: ask first.
+            // Quitting from the OS (⌘Q) while a call is active: ask first.
             tauri::RunEvent::ExitRequested {
                 code: None, api, ..
-            } if system_audio::recording() => {
+            } if system_audio::recording() || call_pill::is_active(app) => {
                 api.prevent_exit();
                 tray::ask_to_quit(app);
             }

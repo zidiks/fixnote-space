@@ -18,6 +18,9 @@ describe('pickLanguage', () => {
     expect(pickLanguage({ en: 2, ru: 1.5 })).toBe('en')
     expect(pickLanguage({ en: 1, ru: 2 }, 'de')).toBe('ru')
     expect(pickLanguage({}, 'ru')).toBe('ru')
+    // Multilingual mode uses a lower override threshold so language switches happen sooner.
+    expect(pickLanguage({ en: 2.3, ru: 1.5, es: -3 }, 'ru')).toBe('ru')
+    expect(pickLanguage({ en: 2.3, ru: 1.5, es: -3 }, 'ru', 0.6)).toBe('en')
   })
 })
 
@@ -153,6 +156,56 @@ describe('tensor disposal in transcribe', () => {
     )
     expect(res).toEqual({ text: 'Real speech recovered.', language: 'en' })
     expect(generate).toHaveBeenCalledTimes(2)
+  })
+
+  it('detects a high-confidence 4th language outside DEFAULT_LANGUAGES and drops mismatched Cyrillic prompt', async () => {
+    const encoderOutputs = { dispose: vi.fn() }
+    const inputFeatures = { dispose: vi.fn() }
+    const encode = vi.fn(() => [42])
+    const generate = vi.fn(async () => ({
+      tolist: () => [[50258n, 3n, 50359n, 50363n, 100n]],
+      dispose: vi.fn(),
+    }))
+    // Token 3 (<|de|>) clearly dominates all language tokens.
+    const logitsData = new Float32Array([0, 1, 0, 10, 0])
+    const forwardFn = vi.fn(async () => ({
+      logits: { dims: [1, 1, 5], data: logitsData, dispose: vi.fn() },
+    }))
+    const model = Object.assign(forwardFn, {
+      generation_config: {
+        decoder_start_token_id: 50258,
+        lang_to_id: { '<|en|>': 1, '<|ru|>': 2, '<|de|>': 3, '<|es|>': 4 },
+        task_to_id: { transcribe: 50359 },
+        no_timestamps_token_id: 50363,
+      },
+      _prepare_encoder_decoder_kwargs_for_generation: vi.fn(async () => ({
+        encoder_outputs: encoderOutputs,
+      })),
+      generate,
+    })
+    const fakeAsr = {
+      model,
+      processor: vi.fn(async () => ({ input_features: inputFeatures })),
+      tokenizer: {
+        convert_tokens_to_ids: (tok: string) => (tok === '<|startofprev|>' ? 50361 : undefined),
+        encode,
+        batch_decode: () => ['Guten Tag zusammen.'],
+      },
+    } as unknown as AutomaticSpeechRecognitionPipeline
+
+    const res = await transcribe(
+      fakeAsr,
+      new Float32Array(16_000),
+      undefined,
+      [],
+      'ru',
+      'Предыдущая русская реплика',
+      'ru',
+      true,
+    )
+    expect(res).toEqual({ text: 'Guten Tag zusammen.', language: 'de' })
+    // Russian prompt must NOT be encoded into <|startofprev|> when detected language is German.
+    expect(encode).not.toHaveBeenCalled()
   })
 })
 

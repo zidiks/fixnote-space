@@ -21,6 +21,7 @@
           "effects": ["sidebar"],
           "state": "followsWindowActiveState"
         },
+        "backgroundThrottling": "disabled",
         "dragDropEnabled": false
       }
     ]

@@ -19,6 +19,7 @@ export function CallPillWindow() {
     active: true,
     startedAt: Date.now(),
     status: 'recording',
+    left: 0,
     theme: 'system',
   })
   const [now, setNow] = useState(Date.now())
@@ -71,6 +72,11 @@ export function CallPillWindow() {
   }, [])
 
   const isRecording = snap.status === 'recording'
+  const statusLabel = isRecording
+    ? t('call.recording')
+    : snap.status === 'transcribing' && (snap.left ?? 0) > 0
+      ? t('call.transcribing', { count: snap.left ?? 0 })
+      : t('call.summarizing')
 
   return (
     <div className="flex h-screen w-screen items-start justify-center bg-transparent px-6 pt-4 pb-8 select-none">
@@ -80,11 +86,11 @@ export function CallPillWindow() {
       >
         <span
           data-tauri-drag-region
-          className="flex shrink-0 items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-xs font-medium text-brand-foreground"
+          className="flex min-w-0 shrink items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-xs font-medium text-brand-foreground"
         >
-          <span className="size-1.5 animate-pulse rounded-full bg-brand-foreground" />
-          <PhoneCall className="size-3" />
-          <span>{isRecording ? t('call.recording') : t('call.summarizing')}</span>
+          <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-brand-foreground" />
+          <PhoneCall className="size-3 shrink-0" />
+          <span className="truncate">{statusLabel}</span>
         </span>
 
         <span

@@ -56,6 +56,9 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
 
   componentDidCatch(error: unknown) {
     console.error('[fixnote] render failed:', error)
+    void import('./lib/analytics')
+      .then(({ captureError }) => captureError('render', error, { handled: false }))
+      .catch(() => {})
     notifyErrorShown()
   }
 
@@ -122,6 +125,11 @@ async function boot() {
 
 boot().catch((error: unknown) => {
   console.error('[fixnote] startup failed:', error)
+  void import('./lib/analytics')
+    .then(({ captureError }) =>
+      captureError('render', error, { handled: false, fingerprint: 'app:boot_failed' }),
+    )
+    .catch(() => {})
   notifyErrorShown()
   root.render(<BootError message={errorMessage(error)} />)
 })

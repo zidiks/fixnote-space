@@ -76,8 +76,17 @@ export interface Transcriber {
    */
   transcribe(
     audio: Blob | Float32Array,
-    opts?: { language?: string; languages?: string[]; prefer?: string; prompt?: string },
+    opts?: {
+      language?: string
+      languages?: string[]
+      prefer?: string
+      prompt?: string
+      /** Call mode: language may switch rapidly or differ per speaker; caller's `prefer` wins. */
+      multilingual?: boolean
+    },
   ): Promise<TranscriptionResult>
+  /** Pins the worker alive while a call is running (prevents hidden-window idle eviction). */
+  setKeepAlive?(active: boolean): void
   /** Switches the Whisper model (`SPEECH_MODELS`); it downloads on next use. Remembered. */
   setModel?(modelId: string): void
   /** Frees the models (after files were removed); the next use loads them again. */
@@ -362,6 +371,7 @@ export interface Platform {
       active: boolean
       startedAt: number
       status: string
+      left?: number
       theme: string
     }): Promise<void>
     onStop(cb: () => void): Promise<() => void>

@@ -7,7 +7,7 @@ import { useRepo } from '../lib/db'
 import { listedFolderId } from '../lib/layout'
 import { usePlatform } from '../lib/platform'
 import { useInvalidateNotes, writableFolder } from '../lib/queries'
-import { cancelCall, setCallDeps, stopCall, useCall } from '../lib/voice/call'
+import { cancelCall, recoverCallDraft, setCallDeps, stopCall, useCall } from '../lib/voice/call'
 import { speechWords } from '../lib/voice/vocabulary'
 import { useVoice } from '../lib/voice/voice'
 
@@ -59,23 +59,27 @@ export function CallBar() {
         active: status !== 'idle',
         startedAt: startedAt || Date.now(),
         status,
+        left,
         theme,
       })
       .catch(() => undefined)
-  }, [platform.callPill, status, startedAt, theme])
+  }, [platform.callPill, status, startedAt, left, theme])
 
   useEffect(() => {
     const pill = platform.callPill
     if (!pill) return
+    let live = true
     let unlisten: (() => void) | undefined
     void pill
       .onStop(() => {
         if (useCall.getState().status === 'recording') void stopCall()
       })
       .then((fn) => {
-        unlisten = fn
+        if (!live) fn()
+        else unlisten = fn
       })
     return () => {
+      live = false
       unlisten?.()
     }
   }, [platform.callPill])
@@ -95,6 +99,7 @@ export function CallBar() {
         useUi.getState().navigate({ kind: 'note', id: note.id })
       },
     })
+    void recoverCallDraft()
   }, [platform, repo, invalidate])
 
   useEffect(() => {

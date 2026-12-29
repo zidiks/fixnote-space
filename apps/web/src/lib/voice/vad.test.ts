@@ -79,4 +79,15 @@ describe('Vad', () => {
     ])
     expect(events.map(([e]) => e)).toEqual(['start', 'end'])
   })
+
+  it('caps adaptive noise floor at maxFloor so quiet speech never deafens the VAD', () => {
+    const events = run(new Vad({ minSpeech: 0.003, minFloor: 0.0005, maxFloor: 0.006 }), [
+      // Long stretch of steady background noise that would otherwise ratchet floor past 0.015.
+      [0.009, 20_000],
+      // Speaker at 0.025 (> maxFloor * 3 = 0.018) must still trigger speech cleanly.
+      [0.025, 1500],
+      [0.001, 1500],
+    ])
+    expect(events.map(([e]) => e)).toEqual(['start', 'end'])
+  })
 })

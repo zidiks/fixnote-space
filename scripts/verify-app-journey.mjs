@@ -165,8 +165,9 @@ async function exercise(origin, declineFirst) {
   await data()
   await wait('landing click', () => clicks.length > 0)
   assert.equal(clicks.length, 1)
-  const { handoff, session: tab, view } = clicks[0]
+  const { handoff, session: tab, visitor, view } = clicks[0]
   assert.match(handoff, uuid)
+  assert.match(visitor, uuid)
   assert.equal(new URL(page.url()).hash, '')
   assert.equal(new URL(page.url()).search, '?dev-backend')
   assert.equal(await stored('fixnote.journey.v2'), null)
@@ -189,8 +190,11 @@ async function exercise(origin, declineFirst) {
   assert.ok((await stored('fixnote.journey.v2')).includes(first.journey))
   if (declineFirst) {
     assert.equal(arrivals().length, 0)
+    assert.notEqual(first.journey, visitor)
     assert.ok(!JSON.stringify(batches).includes(handoff))
   } else {
+    // Fresh user adopts landing visitor ID as journey so site + app live on one PostHog Person.
+    assert.equal(first.journey, visitor)
     assert.deepEqual(
       arrivals().map((e) => e.handoff),
       [handoff],

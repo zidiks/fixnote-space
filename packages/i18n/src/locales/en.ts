@@ -695,6 +695,10 @@ const en = {
     soundLost: "Lost the computer's sound. The microphone keeps recording.",
     busyVoice: 'Finish or cancel the voice note first.',
     hideWidget: 'Hide widget for this call',
+    limitReached: 'Reached the 4-hour call limit — saving the recording.',
+    recovered: 'Recovered an unfinished call transcript.',
+    transcribeError: 'Speech recognition hit an error — some parts of the call may be missing.',
+    parseFailed: 'the model returned an unreadable summary',
   },
   voice: {
     message: 'Voice message',

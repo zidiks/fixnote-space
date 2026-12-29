@@ -6,6 +6,7 @@ const input = {
   journey: 'f53d2733-641f-4f66-9c95-8c37ac864015',
   session: 'bcde4321-1234-41ab-a000-123456789abc',
   platform: 'web',
+  os: 'macos',
   version: '1.20.3',
   locale: 'ru',
   events: [
@@ -71,7 +72,7 @@ Deno.test('app-metrics: exact CORS origins, no authentication or unrestricted pr
   assert(calls.length === 0)
 })
 
-Deno.test('app-metrics: only validated fields, server order, no request metadata or profile', async () => {
+Deno.test('app-metrics: creates person profiles by journey, strips request metadata', async () => {
   const { handle, calls } = fixture()
   const response = await handle(
     request(undefined, {
@@ -97,15 +98,105 @@ Deno.test('app-metrics: only validated fields, server order, no request metadata
     const { timestamp, properties: p, event } = batch[index]
     assert(event === 'fixnote_app_v1')
     assert(Date.parse(timestamp) === Date.UTC(2026, 11, 26) - 2 + index)
-    assert(p.distinct_id === `usage_${input.session}`)
-    assert(p.journey === input.journey)
-    assert(p.$process_person_profile === false && p.$geoip_disable === true && p.$ip === null)
+    assert(p.distinct_id === `user_${input.journey}`)
+    assert(p.session === input.session && p.journey === input.journey)
+    assert(p.$process_person_profile === true && p.$geoip_disable === true && p.$ip === null)
     assert(p.action === original.name && p.seq === original.seq && !('name' in p))
-    assert(p.locale === 'ru' && p.platform === 'web' && p.version === input.version)
+    assert(
+      p.locale === 'ru' && p.platform === 'web' && p.os === 'macos' && p.version === input.version,
+    )
   }
+  assert(batch[0].properties.$set.os === 'macos')
   assert(batch[0].properties.creative === 'ny27_b' && batch[2].properties.duration === '1_3s')
   const desktop = JSON.stringify({ ...input, platform: 'desktop' })
   assert((await handle(request(desktop, { Origin: 'tauri://localhost' }))).status === 204)
+})
+
+Deno.test('app-metrics: emits $identify for account_linked and merges optional site_visitor', async () => {
+  const { handle, calls } = fixture()
+  const alias = '11111111-1111-4111-8111-111111111111'
+  const siteVisitor = '22222222-2222-4222-8222-222222222222'
+  const response = await handle(
+    request(
+      JSON.stringify({
+        ...input,
+        site_visitor: siteVisitor,
+        events: [
+          { name: 'account_linked', seq: 1, account_alias: alias },
+          { name: 'call_started', seq: 2 },
+        ],
+      }),
+    ),
+  )
+  assert(response.status === 204)
+  const { batch } = JSON.parse(await calls[0].text())
+  assert(batch[0].event === '$identify')
+  assert(batch[0].properties.distinct_id === `acct_${alias}`)
+  assert(batch[0].properties.$anon_distinct_id === `user_${input.journey}`)
+  assert(batch[0].properties.$process_person_profile === true)
+  assert(batch[1].event === '$identify')
+  assert(batch[1].properties.distinct_id === `acct_${alias}`)
+  assert(batch[1].properties.$anon_distinct_id === `user_${siteVisitor}`)
+  assert(batch[2].event === 'fixnote_app_v1' && batch[2].properties.distinct_id === `acct_${alias}`)
+  assert(batch[3].event === 'fixnote_app_v1' && batch[3].properties.action === 'call_started')
+  assert(batch[3].properties.distinct_id === `acct_${alias}`)
+})
+
+Deno.test('app-metrics: accepts $exception error reports and strips PII defensively', async () => {
+  const { handle, calls } = fixture()
+  const alias = '33333333-3333-4333-8333-333333333333'
+  const response = await handle(
+    request(
+      JSON.stringify({
+        journey: input.journey,
+        session: input.session,
+        platform: 'desktop',
+        os: 'macos',
+        version: '1.21.0',
+        locale: 'ru',
+        account: alias,
+        events: [],
+        errors: [
+          {
+            type: 'SystemAudioError',
+            message: 'Tap failed for alice@example.com at /Users/alice/notes',
+            area: 'call',
+            handled: true,
+            screen: 'note',
+            fingerprint: 'call:system_audio_failed',
+            frames: [
+              {
+                function: 'startCall',
+                filename: 'https://app.fixnote.space/assets/call-abc123.js',
+                lineno: 1,
+                colno: 4201,
+                chunk_id: '0197e6db-9a73-7b91-9e80-4e1b7158db5c',
+                in_app: true,
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+  )
+  assert(response.status === 204)
+  const payload = await calls[0].text()
+  assert(!payload.includes('alice@example.com') && !payload.includes('/Users/alice'))
+  const { batch } = JSON.parse(payload)
+  assert(batch.length === 1)
+  const ex = batch[0]
+  assert(ex.event === '$exception')
+  assert(ex.properties.distinct_id === `acct_${alias}`)
+  assert(ex.properties.$process_person_profile === true)
+  assert(ex.properties.$exception_fingerprint === 'call:system_audio_failed')
+  assert(ex.properties.$exception_list[0].type === 'SystemAudioError')
+  assert(ex.properties.$exception_list[0].value.includes('<email>'))
+  assert(ex.properties.$exception_list[0].value.includes('<user-dir>'))
+  assert(
+    ex.properties.$exception_list[0].stacktrace.frames[0].chunk_id ===
+      '0197e6db-9a73-7b91-9e80-4e1b7158db5c',
+  )
+  assert(ex.properties.$exception_list[0].stacktrace.frames[0].platform === 'web:javascript')
 })
 
 Deno.test('app-metrics: reject malformed, oversized or non-allowlisted batches before sending', async () => {
@@ -116,6 +207,8 @@ Deno.test('app-metrics: reject malformed, oversized or non-allowlisted batches b
     { ...input, email: 'private' },
     { ...input, journey: 'private' },
     { ...input, journey: input.session },
+    { ...input, os: 'plan9' },
+    { ...input, account: input.journey },
     { ...input, events: [{ ...event, account_alias: input.journey }] },
     { ...input, events: [{ ...event, name: 'account_linked' }] },
     { ...input, events: [{ ...event, name: 'landing_arrived', handoff: 'private' }] },
@@ -129,16 +222,34 @@ Deno.test('app-metrics: reject malformed, oversized or non-allowlisted batches b
     { ...input, events: [{ ...event, name: 'private' }] },
     { ...input, events: [{ ...event, $ip: '192.0.2.1' }] },
     { ...input, events: Array.from({ length: 21 }, (_, i) => ({ ...event, seq: i + 1 })) },
+    {
+      ...input,
+      events: [],
+      errors: [{ type: 'Error', message: 'bad', area: 'unknown_area', handled: true }],
+    },
+    {
+      ...input,
+      events: [],
+      errors: [
+        {
+          type: 'Error',
+          message: 'bad',
+          area: 'call',
+          handled: true,
+          frames: [{ function: 'f', filename: 'https://a.test/x.js?secret=1', in_app: true }],
+        },
+      ],
+    },
   ]) {
     assert((await handle(request(JSON.stringify(data)))).status === 400)
   }
   assert((await handle(request('{'))).status === 400)
   assert((await handle(request(null))).status === 400)
-  assert((await handle(request(undefined, { 'Content-Length': '8193' }))).status === 413)
+  assert((await handle(request(undefined, { 'Content-Length': '32769' }))).status === 413)
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(new TextEncoder().encode(JSON.stringify(input)))
-      controller.enqueue(new Uint8Array(8192).fill(32))
+      controller.enqueue(new Uint8Array(32768).fill(32))
       controller.close()
     },
   })

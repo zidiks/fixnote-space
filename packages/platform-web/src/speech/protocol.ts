@@ -1,6 +1,7 @@
 export type SpeechRequest =
-  | { id: number; op: 'init'; model: string }
+  | { id: number; op: 'init'; model: string; forceWasm?: boolean }
   | { id: number; op: 'evict'; model?: string }
+  | { id: number; op: 'keepAlive'; active: boolean }
   | {
       id: number
       op: 'transcribe'
@@ -11,6 +12,10 @@ export type SpeechRequest =
       languages?: string[]
       prefer?: string
       prompt?: string
+      /** Rapidly switching or multi-speaker multilingual call: lower switch hysteresis. */
+      multilingual?: boolean
+      /** Forces CPU/WASM after a WebGPU failure or device loss. */
+      forceWasm?: boolean
     }
 
 type Body<T> = T extends unknown ? Omit<T, 'id'> : never
@@ -28,8 +33,16 @@ export type SpeechResponse =
       language?: string
       /** The model that wrote the text (none when nobody spoke). */
       model?: string
-      device?: string
+      device?: 'webgpu' | 'wasm'
     }
-  | { kind: 'result'; id: number; ok: false; error: string }
+  | {
+      kind: 'result'
+      id: number
+      ok: false
+      error: string
+      /** True when an ONNX/WASM/WebGPU failure may have poisoned the worker chains. */
+      poisoned?: boolean
+      device?: 'webgpu' | 'wasm'
+    }
   | { kind: 'progress'; progress: number }
   | { kind: 'evicted'; model: string }

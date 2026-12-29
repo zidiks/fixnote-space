@@ -61,7 +61,10 @@ pub fn chosen(app: &AppHandle, id: &str) {
         action => {
             // A call starts in the background (the person is in the call app); everything else,
             // ending a call included, shows the window where it happens.
-            if action != "call" || crate::system_audio::recording() {
+            if action != "call"
+                || crate::system_audio::recording()
+                || crate::call_pill::is_active(app)
+            {
                 show(app);
             }
             let _ = app.emit("tray-action", action);
@@ -81,13 +84,19 @@ pub fn show(app: &AppHandle) {
     crate::call_pill::sync_visibility(app);
 }
 
-/// Hides the window to the tray and asks WebView2 and SQLite to shed idle memory.
+/// Hides the window to the tray and asks WebView2 and SQLite to shed idle memory (skipped while a
+/// call is recording/transcribing so the speech worker and audio capture are never throttled).
 pub fn hide(app: &AppHandle) {
+    let call_active = crate::system_audio::recording() || crate::call_pill::is_active(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
-        crate::webview::set_low_memory(&window, true);
+        if !call_active {
+            crate::webview::set_low_memory(&window, true);
+        }
     }
-    crate::db::shrink_memory(app);
+    if !call_active {
+        crate::db::shrink_memory(app);
+    }
     crate::call_pill::sync_visibility(app);
 }
 
@@ -106,9 +115,9 @@ fn toggle(app: &AppHandle) {
     }
 }
 
-/// Quits, unless a call is being recorded: then the app asks first.
+/// Quits, unless a call is active (recording, transcribing, or summarizing): then asks first.
 pub fn quit(app: &AppHandle) {
-    if crate::system_audio::recording() {
+    if crate::system_audio::recording() || crate::call_pill::is_active(app) {
         ask_to_quit(app);
     } else {
         app.exit(0);

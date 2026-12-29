@@ -12,9 +12,10 @@ const group = (keys) =>
     .split(/,(?![^()]*\))/)
     .map((_, i) => i + 1)
     .join(',')
+const sidExpr = 'coalesce(properties.session,distinct_id)'
 function reach(keys, filter = '1=1') {
-  return `SELECT ${keys}, uniqExact(distinct_id) AS sessions,
-    uniqExact(tuple(distinct_id,properties.seq)) AS actions
+  return `SELECT ${keys}, uniqExact(${sidExpr}) AS sessions,
+    uniqExact(tuple(${sidExpr},properties.seq)) AS actions
     ${app} AND (${filter}) GROUP BY ${group(keys)} ORDER BY sessions DESC LIMIT 100`
 }
 // windowFunnel needs a time input. Map the bounded sequence number to seconds to preserve the
@@ -26,8 +27,8 @@ function funnel(steps, filter = '1=1', keys = platform) {
   const names = dims.map((k, i) => `${k} AS ${['client', 'source', 'variant'][i]}`)
   return `SELECT ${['client', 'source', 'variant'].slice(0, dims.length).join(',')}, ${columns.join(', ')},
     round(100*countIf(depth>=${steps.length})/nullIf(countIf(depth>=1),0),1) AS completed_pct
-    FROM (SELECT ${names.join(',')}, distinct_id, windowFunnel(1000000)(toDateTime(toInt(properties.seq)),${tests}) AS depth
-    ${app} AND (${filter}) GROUP BY ${group(keys)},distinct_id)
+    FROM (SELECT ${names.join(',')}, ${sidExpr} AS sid, windowFunnel(1000000)(toDateTime(toInt(properties.seq)),${tests}) AS depth
+    ${app} AND (${filter}) GROUP BY ${group(keys)},sid)
     WHERE depth>=1 GROUP BY ${group(keys)} ORDER BY ${steps[0]} DESC`
 }
 const dashboards = {
@@ -79,11 +80,11 @@ const dashboards = {
       "properties.action='gift_closed'",
     ),
     'Последний шаг подарка после 30 мин тишины': `SELECT client,last_action,last_step,count() AS sessions
-      FROM (SELECT distinct_id,properties.platform AS client,
+      FROM (SELECT ${sidExpr} AS sid,properties.platform AS client,
       argMax(properties.action,toInt(properties.seq)) AS last_action,
       argMax(coalesce(properties.step,''),toInt(properties.seq)) AS last_step
       ${app} AND ${gift} AND properties.action!='action_repeated'
-      GROUP BY distinct_id,client HAVING max(timestamp)<now()-INTERVAL 30 MINUTE)
+      GROUP BY sid,client HAVING max(timestamp)<now()-INTERVAL 30 MINUTE)
       GROUP BY client,last_action,last_step ORDER BY sessions DESC`,
     'Ошибки, повторы и переход в десктоп': reach(
       `${segment},properties.action`,
@@ -115,6 +116,7 @@ const dashboards = {
     'AI · от запроса до ответа': funnel(['ai_requested', 'ai_completed']),
     'MCP · локальное подключение': funnel(['mcp_setup_started', 'mcp_connected']),
     'Голос · успешная расшифровка': funnel(['voice_started', 'voice_completed']),
+    'Звонки · старт и сохранение': funnel(['call_started', 'call_completed']),
     'Вход по коду вне подарка': funnel(
       ['email_started', 'send_code_clicked', 'code_sent', 'code_started', 'code_verified'],
       "properties.flow='account'",
@@ -150,7 +152,7 @@ const dashboards = {
 const span = 'timestamp >= now() - INTERVAL 90 DAY'
 const events =
   "FROM events WHERE event='fixnote_app_v1' AND properties.version!='0.0.0' AND " + span
-const rows = `SELECT timestamp AS ts,distinct_id AS sid, properties.journey AS device,
+const rows = `SELECT timestamp AS ts,${sidExpr} AS sid, properties.journey AS device,
  properties.platform AS client,properties.action AS act, toInt(properties.seq) AS pos,
  coalesce(properties.screen,properties.section,properties.step,properties.repeated,'') AS detail,
  properties.handoff AS transfer,properties.channel AS channel, properties.creative AS creative,

@@ -8,9 +8,10 @@
 #![cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::UnsafeCell;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 
@@ -42,8 +43,8 @@ pub async fn system_audio_start(events: Channel<SystemAudioEvent>) -> Result<(),
 }
 
 #[tauri::command]
-pub fn system_audio_stop() {
-    stop();
+pub async fn system_audio_stop() {
+    let _ = tokio::task::spawn_blocking(stop).await;
 }
 
 /// A call is being recorded: quitting the app would lose it.
@@ -51,7 +52,8 @@ pub fn recording() -> bool {
     running().lock().map(|r| r.is_some()).unwrap_or(false)
 }
 
-/// From the audio thread to the recording thread.
+/// From the audio thread to the recording thread (Windows).
+#[cfg(windows)]
 enum Msg {
     Audio(Vec<f32>),
     Failed(String),
@@ -59,26 +61,65 @@ enum Msg {
 
 type Ready = mpsc::Sender<Result<(), String>>;
 
-fn running() -> &'static Mutex<Option<Arc<AtomicBool>>> {
-    static RUNNING: OnceLock<Mutex<Option<Arc<AtomicBool>>>> = OnceLock::new();
+struct SessionControl {
+    stopped: AtomicBool,
+    done: (Mutex<bool>, Condvar),
+}
+
+impl SessionControl {
+    fn new() -> Self {
+        Self {
+            stopped: AtomicBool::new(false),
+            done: (Mutex::new(false), Condvar::new()),
+        }
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
+    fn request_stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    fn mark_done(&self) {
+        let (lock, cvar) = &self.done;
+        if let Ok(mut done) = lock.lock() {
+            *done = true;
+            cvar.notify_all();
+        }
+    }
+
+    fn wait_done(&self, timeout: Duration) {
+        let (lock, cvar) = &self.done;
+        if let Ok(done) = lock.lock() {
+            let _ = cvar.wait_timeout_while(done, timeout, |d| !*d);
+        }
+    }
+}
+
+fn running() -> &'static Mutex<Option<Arc<SessionControl>>> {
+    static RUNNING: OnceLock<Mutex<Option<Arc<SessionControl>>>> = OnceLock::new();
     RUNNING.get_or_init(|| Mutex::new(None))
 }
 
-fn clear_running(stopped: &Arc<AtomicBool>) {
-    stopped.store(true, Ordering::Relaxed);
+fn clear_running(session: &Arc<SessionControl>) {
+    session.request_stop();
     if let Ok(mut current) = running().lock() {
-        if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, stopped)) {
+        if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, session)) {
             *current = None;
         }
     }
 }
 
-/// Ensures `running()` is always cleared when the capture thread exits (error, disconnect, or panic).
-struct RunningGuard(Arc<AtomicBool>);
+/// Ensures `running()` is cleared and waiters are notified when the capture thread exits (after
+/// `pump.flush()` has delivered the last buffered chunk).
+struct RunningGuard(Arc<SessionControl>);
 
 impl Drop for RunningGuard {
     fn drop(&mut self) {
         clear_running(&self.0);
+        self.0.mark_done();
     }
 }
 
@@ -87,10 +128,10 @@ fn start(send: impl Fn(SystemAudioEvent) + Send + 'static) -> Result<(), String>
         return Err("unsupported".into());
     }
     stop();
-    let stopped = Arc::new(AtomicBool::new(false));
-    *running().lock().map_err(|_| "lock")? = Some(stopped.clone());
+    let session = Arc::new(SessionControl::new());
+    *running().lock().map_err(|_| "lock")? = Some(session.clone());
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
-    let thread = stopped.clone();
+    let thread = session.clone();
     if let Err(e) = std::thread::Builder::new()
         .name("system-audio".into())
         .spawn(move || {
@@ -98,7 +139,8 @@ fn start(send: impl Fn(SystemAudioEvent) + Send + 'static) -> Result<(), String>
             imp::run(send, thread, ready_tx);
         })
     {
-        clear_running(&stopped);
+        clear_running(&session);
+        session.mark_done();
         return Err(e.to_string());
     }
     let started = ready_rx
@@ -106,16 +148,83 @@ fn start(send: impl Fn(SystemAudioEvent) + Send + 'static) -> Result<(), String>
         .map_err(|_| "system audio did not start".to_string())
         .and_then(|r| r);
     if started.is_err() {
-        clear_running(&stopped);
+        clear_running(&session);
     }
     started
 }
 
 fn stop() {
-    if let Ok(mut current) = running().lock() {
-        if let Some(stopped) = current.take() {
-            stopped.store(true, Ordering::Relaxed);
+    let previous = running().lock().ok().and_then(|mut current| current.take());
+    if let Some(session) = previous {
+        session.request_stop();
+        // Wait briefly for the capture thread to flush its final buffered chunk over IPC.
+        session.wait_done(Duration::from_millis(500));
+    }
+}
+
+/// Lock-free single-producer single-consumer ring buffer for real-time audio callbacks (macOS
+/// CoreAudio `io_proc`). Power-of-two capacity lets the producer push mono samples with zero
+/// locks and zero heap allocations; when full, overflow samples are dropped instead of blocking.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct AudioRing {
+    buf: Box<[UnsafeCell<f32>]>,
+    mask: usize,
+    write: AtomicUsize,
+    read: AtomicUsize,
+}
+
+// SAFETY: single producer (`push`) and single consumer (`drain`) synchronize via Acquire/Release
+// on `write` and `read`, so no slot is accessed concurrently by both sides.
+unsafe impl Sync for AudioRing {}
+unsafe impl Send for AudioRing {}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+impl AudioRing {
+    fn new(power_of_two: usize) -> Self {
+        assert!(power_of_two.is_power_of_two() && power_of_two >= 2);
+        let buf = (0..power_of_two)
+            .map(|_| UnsafeCell::new(0.0))
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        Self {
+            buf,
+            mask: power_of_two - 1,
+            write: AtomicUsize::new(0),
+            read: AtomicUsize::new(0),
         }
+    }
+
+    #[inline]
+    fn push(&self, sample: f32) -> bool {
+        let w = self.write.load(Ordering::Relaxed);
+        let r = self.read.load(Ordering::Acquire);
+        if w.wrapping_sub(r) >= self.buf.len() {
+            return false;
+        }
+        // SAFETY: slot `w` is exclusively owned by the producer until `write` is published.
+        unsafe {
+            *self.buf[w & self.mask].get() = sample;
+        }
+        self.write.store(w.wrapping_add(1), Ordering::Release);
+        true
+    }
+
+    fn drain(&self, out: &mut Vec<f32>) -> usize {
+        let r = self.read.load(Ordering::Relaxed);
+        let w = self.write.load(Ordering::Acquire);
+        let avail = w.wrapping_sub(r);
+        if avail == 0 {
+            return 0;
+        }
+        out.reserve(avail);
+        for i in 0..avail {
+            let idx = r.wrapping_add(i) & self.mask;
+            // SAFETY: slots in `r..w` were published by the producer with Release ordering.
+            let sample = unsafe { *self.buf[idx].get() };
+            out.push(sample);
+        }
+        self.read.store(r.wrapping_add(avail), Ordering::Release);
+        avail
     }
 }
 
@@ -243,31 +352,30 @@ fn mix_divisor(active_channels: usize, channels: usize) -> f32 {
     }
 }
 
-/// Where the audio stands in time. Loopback delivers nothing while the computer is silent, so
-/// pauses are put back (up to `MAX_PAUSE`): the transcription hears where speech stopped.
+/// Tracks silence between audio arrivals so loopback pauses (up to `MAX_PAUSE`) are put back
+/// without accumulating hardware crystal vs monotonic-clock drift over multi-hour calls.
 struct Timeline {
-    /// Samples accounted for: sent, padded or skipped.
-    position: usize,
-    /// Silence added during the current pause.
+    /// Silence samples already emitted during the current pause.
     padded: usize,
 }
 
 impl Timeline {
-    /// Silence to add before audio that should start at `due`.
-    fn pause_before(&mut self, due: usize) -> usize {
-        let gap = due.saturating_sub(self.position);
+    fn new() -> Self {
+        Self { padded: 0 }
+    }
+
+    /// Silence to emit for an idle gap of `gap` samples since the last audio arrived.
+    fn pause_for(&mut self, gap: usize) -> usize {
         if gap < MIN_PAUSE {
             return 0;
         }
-        let pad = gap.min(MAX_PAUSE.saturating_sub(self.padded));
+        let target = gap.min(MAX_PAUSE);
+        let pad = target.saturating_sub(self.padded);
         self.padded += pad;
-        // The rest of a long pause is skipped.
-        self.position = due;
         pad
     }
 
-    fn audio(&mut self, samples: usize) {
-        self.position += samples;
+    fn audio(&mut self) {
         self.padded = 0;
     }
 }
@@ -275,7 +383,7 @@ impl Timeline {
 /// Audio on its way to the webview: pauses put back, sent in batches.
 struct Pump<F: Fn(SystemAudioEvent)> {
     send: F,
-    started: Instant,
+    last_audio: Instant,
     timeline: Timeline,
     batch: Vec<f32>,
 }
@@ -284,17 +392,14 @@ impl<F: Fn(SystemAudioEvent)> Pump<F> {
     fn new(send: F) -> Self {
         Self {
             send,
-            started: Instant::now(),
-            timeline: Timeline {
-                position: 0,
-                padded: 0,
-            },
+            last_audio: Instant::now(),
+            timeline: Timeline::new(),
             batch: Vec::with_capacity(BATCH * 2),
         }
     }
 
-    fn due(&self) -> usize {
-        (self.started.elapsed().as_secs_f64() * f64::from(RATE)) as usize
+    fn elapsed_samples(&self) -> usize {
+        (self.last_audio.elapsed().as_secs_f64() * f64::from(RATE)) as usize
     }
 
     /// Emits silence in `BATCH`-sized (100 ms) chunks so the webview VAD sees regular quiet frames.
@@ -311,11 +416,11 @@ impl<F: Fn(SystemAudioEvent)> Pump<F> {
     }
 
     fn audio(&mut self, samples: Vec<f32>) {
-        let pad = self
-            .timeline
-            .pause_before(self.due().saturating_sub(samples.len()));
+        let gap = self.elapsed_samples().saturating_sub(samples.len());
+        let pad = self.timeline.pause_for(gap);
         self.pad(pad);
-        self.timeline.audio(samples.len());
+        self.timeline.audio();
+        self.last_audio = Instant::now();
         self.batch.extend(samples);
         if self.batch.len() >= BATCH {
             self.flush();
@@ -324,7 +429,7 @@ impl<F: Fn(SystemAudioEvent)> Pump<F> {
 
     /// Nothing plays: let the pause be heard now, not when sound comes back.
     fn idle(&mut self) {
-        let pad = self.timeline.pause_before(self.due());
+        let pad = self.timeline.pause_for(self.elapsed_samples());
         self.pad(pad);
         self.flush();
     }
@@ -346,10 +451,9 @@ impl<F: Fn(SystemAudioEvent)> Pump<F> {
 
 #[cfg(windows)]
 mod imp {
-    use super::{Downsampler, Msg, Pump, Ready, SystemAudioEvent, RATE};
+    use super::{Downsampler, Msg, Pump, Ready, SessionControl, SystemAudioEvent, RATE};
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::{FromSample, SampleFormat, SizedSample};
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -441,7 +545,7 @@ mod imp {
             .map_err(|e| e.to_string())
     }
 
-    pub fn run(send: impl Fn(SystemAudioEvent), stopped: Arc<AtomicBool>, ready: Ready) {
+    pub fn run(send: impl Fn(SystemAudioEvent), session: Arc<SessionControl>, ready: Ready) {
         let (tx, rx) = mpsc::sync_channel::<Msg>(512);
         let mut current = match open(tx.clone()) {
             Ok(open) => {
@@ -456,7 +560,7 @@ mod imp {
         let mut pump = Pump::new(send);
         let mut checked = Instant::now();
 
-        while !stopped.load(Ordering::Relaxed) {
+        while !session.is_stopped() {
             let mut failure = None;
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Msg::Audio(samples)) => pump.audio(samples),
@@ -474,11 +578,13 @@ mod imp {
             if let Some(message) = failure {
                 pump.flush();
                 drop(current);
-                match reopen(&tx, &stopped) {
+                match reopen(&tx, &session) {
                     Some(open) => current = open,
                     None => {
-                        super::clear_running(&stopped);
-                        pump.error(message);
+                        if !session.is_stopped() {
+                            super::clear_running(&session);
+                            pump.error(message);
+                        }
                         return;
                     }
                 }
@@ -487,10 +593,10 @@ mod imp {
         pump.flush();
     }
 
-    /// A few tries over a few seconds: a device that was just switched may not be ready yet.
-    fn reopen(tx: &SyncSender<Msg>, stopped: &AtomicBool) -> Option<Open> {
-        for _ in 0..10 {
-            if stopped.load(Ordering::Relaxed) {
+    /// Up to 15 s of retries: Bluetooth headsets and USB docks often take several seconds to rebind.
+    fn reopen(tx: &SyncSender<Msg>, session: &SessionControl) -> Option<Open> {
+        for _ in 0..30 {
+            if session.is_stopped() {
                 return None;
             }
             if let Ok(open) = open(tx.clone()) {
@@ -507,16 +613,19 @@ mod imp {
 /// when needed rather than linked: the app still starts on older versions, which get "unsupported".
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{Downsampler, Msg, Pump, Ready, SystemAudioEvent, RATE};
+    use super::{AudioRing, Downsampler, Pump, Ready, SessionControl, SystemAudioEvent, RATE};
     use objc2::msg_send;
     use objc2::rc::{autoreleasepool, Allocated, Retained};
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2_foundation::{NSArray, NSMutableDictionary, NSNumber, NSString};
     use std::ffi::{c_char, c_void, CStr};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    /// ~1.36 s of mono audio at 48 kHz: plenty of lock-free headroom between CoreAudio's RT
+    /// `io_proc` and the normal worker thread that resamples and forwards to the webview.
+    const RING_CAPACITY: usize = 65_536;
 
     type OsStatus = i32;
     type ObjectId = u32;
@@ -606,6 +715,7 @@ mod imp {
     }
     const SYSTEM_OBJECT: ObjectId = 1;
     const SCOPE_GLOBAL: u32 = fourcc(b"glob");
+    const DEFAULT_OUTPUT_DEVICE: u32 = fourcc(b"dOut");
     const TAP_FORMAT: u32 = fourcc(b"tfmt");
     const TRANSLATE_PID_TO_PROCESS: u32 = fourcc(b"ppid");
     const FORMAT_LINEAR_PCM: u32 = fourcc(b"lpcm");
@@ -665,14 +775,61 @@ mod imp {
         }
     }
 
-    /// What the audio thread needs; boxed so its address stays put for Core Audio.
-    struct Context {
-        tx: SyncSender<Msg>,
-        channels: usize,
-        interleaved: bool,
-        down: Mutex<Downsampler>,
+    fn default_output_device() -> Option<ObjectId> {
+        let address = PropertyAddress {
+            selector: DEFAULT_OUTPUT_DEVICE,
+            scope: SCOPE_GLOBAL,
+            element: 0,
+        };
+        let mut device: ObjectId = 0;
+        let mut size = std::mem::size_of::<ObjectId>() as u32;
+        let status = unsafe {
+            AudioObjectGetPropertyData(
+                SYSTEM_OBJECT,
+                &address,
+                0,
+                std::ptr::null(),
+                &mut size,
+                std::ptr::addr_of_mut!(device).cast(),
+            )
+        };
+        (status == 0 && device != 0).then_some(device)
     }
 
+    fn read_tap_sample_rate(tap: ObjectId) -> Option<u32> {
+        let mut format = StreamDescription::default();
+        let address = PropertyAddress {
+            selector: TAP_FORMAT,
+            scope: SCOPE_GLOBAL,
+            element: 0,
+        };
+        let mut size = std::mem::size_of::<StreamDescription>() as u32;
+        let status = unsafe {
+            AudioObjectGetPropertyData(
+                tap,
+                &address,
+                0,
+                std::ptr::null(),
+                &mut size,
+                std::ptr::addr_of_mut!(format).cast(),
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        (format.sample_rate >= 8_000.0 && format.sample_rate <= 384_000.0)
+            .then_some(format.sample_rate.round() as u32)
+    }
+
+    /// What the real-time audio callback needs; boxed so its address stays put for Core Audio.
+    struct Context {
+        ring: Arc<AudioRing>,
+        channels: usize,
+        interleaved: bool,
+    }
+
+    /// Real-time Core Audio I/O callback: lock-free and allocation-free so `coreaudiod` never
+    /// isolates or drops the tap due to mutex contention or heap allocations on the RT thread.
     unsafe extern "C" fn io_proc(
         _device: ObjectId,
         _now: *const c_void,
@@ -691,7 +848,6 @@ mod imp {
             return 0;
         }
         let first = std::ptr::addr_of!((*input).buffers) as *const AudioBuffer;
-        // Fixed stack buffer avoids heap allocation on CoreAudio's real-time I/O thread.
         let mut buffers: [&[f32]; 16] = [&[]; 16];
         for (i, slot) in buffers.iter_mut().enumerate().take(count) {
             let b = &*first.add(i);
@@ -700,27 +856,20 @@ mod imp {
             }
         }
         let active_buffers = &buffers[..count];
-        let Ok(mut down) = ctx.down.lock() else {
-            return 0;
-        };
-        let mut out = Vec::new();
         if ctx.interleaved {
             let channels = ctx.channels.max(1);
             for buffer in active_buffers {
                 for frame in buffer.chunks(channels) {
-                    down.push(frame.iter().sum::<f32>() / frame.len() as f32, &mut out);
+                    let sum: f32 = frame.iter().copied().sum();
+                    let _ = ctx.ring.push((sum / frame.len() as f32).clamp(-1.0, 1.0));
                 }
             }
         } else if let Some(frames) = active_buffers.iter().map(|b| b.len()).min() {
-            // One buffer per channel: mix them.
             let divisor = active_buffers.len().max(1) as f32;
             for i in 0..frames {
                 let sum: f32 = active_buffers.iter().map(|b| b[i]).sum();
-                down.push(sum / divisor, &mut out);
+                let _ = ctx.ring.push((sum / divisor).clamp(-1.0, 1.0));
             }
-        }
-        if !out.is_empty() {
-            let _ = ctx.tx.try_send(Msg::Audio(out));
         }
         0
     }
@@ -732,6 +881,9 @@ mod imp {
         device: ObjectId,
         proc_id: *mut c_void,
         context: Option<Box<Context>>,
+        ring: Arc<AudioRing>,
+        sample_rate: u32,
+        output_device: Option<ObjectId>,
     }
 
     impl Drop for Capture {
@@ -769,8 +921,9 @@ mod imp {
         (status == 0 && proc_obj != 0).then_some(proc_obj)
     }
 
-    fn open(tx: SyncSender<Msg>) -> Result<Capture, String> {
+    fn open() -> Result<Capture, String> {
         let api = tap_api().ok_or("unsupported")?;
+        let output_device = default_output_device();
         autoreleasepool(|_| unsafe {
             // Everything the Mac plays, mixed to stereo, excluding Fixnote itself when registered
             // with CoreAudio so our own silent WebView AudioContext cannot interact with the tap.
@@ -793,12 +946,16 @@ mod imp {
                 (api.create)(Retained::as_ptr(&description) as *mut AnyObject, &mut tap),
                 "creating the tap",
             )?;
+            let ring = Arc::new(AudioRing::new(RING_CAPACITY));
             let mut capture = Capture {
                 api,
                 tap,
                 device: 0,
                 proc_id: std::ptr::null_mut(),
                 context: None,
+                ring: ring.clone(),
+                sample_rate: 48_000,
+                output_device,
             };
 
             let uuid: Retained<AnyObject> = msg_send![&*description, UUID];
@@ -842,11 +999,11 @@ mod imp {
             } else {
                 48_000
             };
+            capture.sample_rate = sample_rate;
             let context = capture.context.insert(Box::new(Context {
-                tx,
+                ring,
                 channels: format.channels_per_frame as usize,
                 interleaved: format.format_flags & FLAG_NON_INTERLEAVED == 0,
-                down: Mutex::new(Downsampler::new(sample_rate, RATE)),
             }));
             let client = std::ptr::addr_of!(**context) as *mut c_void;
 
@@ -895,47 +1052,115 @@ mod imp {
         let _: () = msg_send![dict, setObject: value, forKey: &*key];
     }
 
-    pub fn run(send: impl Fn(SystemAudioEvent), stopped: Arc<AtomicBool>, ready: Ready) {
-        let (tx, rx) = mpsc::sync_channel::<Msg>(512);
-        let capture = match open(tx) {
+    /// Up to 15 s of retries when the output route/sample rate changes (AirPods, Bluetooth HFP).
+    fn reopen(session: &SessionControl) -> Option<Capture> {
+        for _ in 0..30 {
+            if session.is_stopped() {
+                return None;
+            }
+            if let Ok(capture) = open() {
+                return Some(capture);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        None
+    }
+
+    pub fn run(send: impl Fn(SystemAudioEvent), session: Arc<SessionControl>, ready: Ready) {
+        let mut capture = match open() {
             Ok(capture) => {
                 let _ = ready.send(Ok(()));
-                capture
+                Some(capture)
             }
             Err(e) => {
                 let _ = ready.send(Err(e));
                 return;
             }
         };
+        let initial_rate = capture.as_ref().map(|c| c.sample_rate).unwrap_or(48_000);
+        let mut down = Downsampler::new(initial_rate, RATE);
         let mut pump = Pump::new(send);
-        while !stopped.load(Ordering::Relaxed) {
-            match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(Msg::Audio(samples)) => pump.audio(samples),
-                Ok(Msg::Failed(message)) => {
-                    super::clear_running(&stopped);
-                    pump.error(message);
-                    break;
+        let mut raw = Vec::with_capacity(4096);
+        let mut out = Vec::with_capacity(2048);
+        let mut checked = Instant::now();
+
+        while !session.is_stopped() {
+            let drained = if let Some(cap) = capture.as_ref() {
+                raw.clear();
+                cap.ring.drain(&mut raw)
+            } else {
+                0
+            };
+            if drained > 0 {
+                out.clear();
+                for &sample in &raw {
+                    down.push(sample, &mut out);
                 }
-                Err(RecvTimeoutError::Timeout) => pump.idle(),
-                Err(RecvTimeoutError::Disconnected) => break,
+                if !out.is_empty() {
+                    pump.audio(std::mem::take(&mut out));
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(15));
+                pump.idle();
+            }
+
+            // Follow default output device or sample-rate changes (Bluetooth HFP/A2DP, AirPods,
+            // USB docks) by cleanly rebuilding the tap and Downsampler.
+            if checked.elapsed() > Duration::from_secs(2) {
+                checked = Instant::now();
+                let needs_reopen = capture.as_ref().is_some_and(|cap| {
+                    default_output_device() != cap.output_device
+                        || read_tap_sample_rate(cap.tap).is_some_and(|r| r != cap.sample_rate)
+                });
+                if needs_reopen {
+                    pump.flush();
+                    capture = None;
+                    match reopen(&session) {
+                        Some(next) => {
+                            down = Downsampler::new(next.sample_rate, RATE);
+                            capture = Some(next);
+                        }
+                        None => {
+                            if !session.is_stopped() {
+                                super::clear_running(&session);
+                                pump.error("output device changed".into());
+                            }
+                            return;
+                        }
+                    }
+                }
             }
         }
+
+        // Stop CoreAudio first, then drain any final samples pushed before AudioDeviceStop returned.
+        let ring = capture.as_ref().map(|c| c.ring.clone());
         drop(capture);
+        if let Some(ring) = ring {
+            raw.clear();
+            if ring.drain(&mut raw) > 0 {
+                out.clear();
+                for &sample in &raw {
+                    down.push(sample, &mut out);
+                }
+                if !out.is_empty() {
+                    pump.audio(out);
+                }
+            }
+        }
         pump.flush();
     }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
-    use super::{Ready, SystemAudioEvent};
-    use std::sync::atomic::AtomicBool;
+    use super::{Ready, SessionControl, SystemAudioEvent};
     use std::sync::Arc;
 
     pub fn supported() -> bool {
         false
     }
 
-    pub fn run(_send: impl Fn(SystemAudioEvent), _stopped: Arc<AtomicBool>, ready: Ready) {
+    pub fn run(_send: impl Fn(SystemAudioEvent), _session: Arc<SessionControl>, ready: Ready) {
         let _ = ready.send(Err("unsupported".into()));
     }
 }
@@ -1007,21 +1232,40 @@ mod tests {
 
     #[test]
     fn puts_pauses_back_up_to_three_seconds() {
-        let mut t = Timeline {
-            position: 0,
-            padded: 0,
-        };
-        t.audio(RATE as usize);
+        let mut t = Timeline::new();
+        t.audio();
         // Audio arrives on time: no pause.
-        assert_eq!(t.pause_before(RATE as usize + 100), 0);
-        // Five seconds of silence: three seconds come back, the rest is skipped.
-        assert_eq!(t.pause_before(RATE as usize * 6), MAX_PAUSE);
-        assert_eq!(t.position, RATE as usize * 6);
+        assert_eq!(t.pause_for(100), 0);
+        // 500 ms idle: emits 500 ms.
+        assert_eq!(t.pause_for(MIN_PAUSE), MIN_PAUSE);
+        // Five seconds of silence: emits the rest up to MAX_PAUSE (3 s total).
+        assert_eq!(t.pause_for(RATE as usize * 5), MAX_PAUSE - MIN_PAUSE);
         // The same pause goes on: nothing more is added.
-        assert_eq!(t.pause_before(RATE as usize * 7), 0);
-        t.audio(1600);
+        assert_eq!(t.pause_for(RATE as usize * 7), 0);
+        t.audio();
         // A new pause after new audio can be padded again.
-        assert_eq!(t.pause_before(RATE as usize * 12), MAX_PAUSE);
+        assert_eq!(t.pause_for(RATE as usize * 5), MAX_PAUSE);
+    }
+
+    #[test]
+    fn audio_ring_transfers_samples_and_wraps() {
+        let ring = AudioRing::new(8);
+        let mut out = Vec::new();
+        assert_eq!(ring.drain(&mut out), 0);
+        for i in 0..8 {
+            assert!(ring.push(i as f32));
+        }
+        // Full ring drops overflow instead of overwriting unread data.
+        assert!(!ring.push(99.0));
+        assert_eq!(ring.drain(&mut out), 8);
+        assert_eq!(out, vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+        // Wraps around cleanly across index boundaries.
+        out.clear();
+        for i in 10..15 {
+            assert!(ring.push(i as f32));
+        }
+        assert_eq!(ring.drain(&mut out), 5);
+        assert_eq!(out, vec![10.0, 11.0, 12.0, 13.0, 14.0]);
     }
 
     #[test]
@@ -1064,18 +1308,18 @@ mod tests {
 
     #[test]
     fn running_guard_clears_only_its_own_session() {
-        let first = Arc::new(AtomicBool::new(false));
+        let first = Arc::new(SessionControl::new());
         *running().lock().unwrap() = Some(first.clone());
         assert!(recording());
         {
             let _guard = RunningGuard(first.clone());
         }
-        assert!(first.load(Ordering::Relaxed));
+        assert!(first.is_stopped());
         assert!(!recording());
 
         // A superseded session's guard must not clear a newer session.
-        let old = Arc::new(AtomicBool::new(false));
-        let newer = Arc::new(AtomicBool::new(false));
+        let old = Arc::new(SessionControl::new());
+        let newer = Arc::new(SessionControl::new());
         *running().lock().unwrap() = Some(newer.clone());
         {
             let _guard = RunningGuard(old.clone());

@@ -14,7 +14,7 @@ vi.mock('./recorder', () => ({
 }))
 vi.mock('./call', () => ({ useCall: { getState: () => ({ status: 'idle' }) } }))
 vi.mock('@fixnote/i18n', () => ({ i18n: { language: 'en', t: (key: string) => key } }))
-vi.mock('../analytics', () => ({ track: vi.fn() }))
+vi.mock('../analytics', () => ({ track: vi.fn(), captureError: vi.fn() }))
 
 describe('dictation events', () => {
   const createNote = vi.fn(async () => {})

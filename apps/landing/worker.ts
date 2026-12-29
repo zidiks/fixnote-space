@@ -117,7 +117,15 @@ function sanitizeProperties(event: string, raw: unknown) {
   const valid = (key: string, re: RegExp) => typeof p[key] === 'string' && re.test(p[key])
   if (!valid('session', uuid) || !valid('view', uuid) || !valid('path', /^\/[a-z0-9_/-]{0,160}$/i))
     return null
+  const visitor =
+    p.visitor === undefined
+      ? undefined
+      : valid('visitor', handoffId) && p.visitor !== p.view
+        ? (p.visitor as string)
+        : null
+  if (visitor === null) return null
   const result: Record<string, unknown> = {
+    session: p.session,
     view: p.view,
     $pathname: p.path,
     $current_url: 'https://fixnote.space' + p.path,
@@ -127,7 +135,8 @@ function sanitizeProperties(event: string, raw: unknown) {
       event !== 'open_web_app' ||
       !valid('handoff', handoffId) ||
       p.handoff === p.session ||
-      p.handoff === p.view
+      p.handoff === p.view ||
+      p.handoff === visitor
     )
       return null
     result.handoff = p.handoff
@@ -160,7 +169,7 @@ function sanitizeProperties(event: string, raw: unknown) {
     ])
       count(key, 86400)
   }
-  return { distinctId: 'tab_' + p.session, result }
+  return { distinctId: visitor ? 'user_' + visitor : 'tab_' + p.session, result }
 }
 
 async function handleEvent(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -193,14 +202,40 @@ async function handleEvent(request: Request, env: Env, ctx: ExecutionContext): P
   const clean = sanitizeProperties(body.event, body.properties)
   if (!clean) return new Response(null, { status: 400 })
   const cf = (request as Request & { cf?: { country?: string; continent?: string } }).cf
+  const country = cf?.country || 'unknown'
+  const continent = cf?.continent || 'unknown'
+  const personProps =
+    body.event === '$pageview'
+      ? {
+          $set: {
+            ...(clean.result.lang ? { lang: clean.result.lang } : {}),
+            ...(clean.result.device ? { device: clean.result.device } : {}),
+            visitor_country: country,
+            visitor_continent: continent,
+            last_landing_path: clean.result.$pathname,
+          },
+          $set_once: {
+            initial_landing_path: clean.result.$pathname,
+            ...(clean.result.source ? { initial_source: clean.result.source } : {}),
+            ...(clean.result.utm_source ? { initial_utm_source: clean.result.utm_source } : {}),
+            ...(clean.result.utm_medium ? { initial_utm_medium: clean.result.utm_medium } : {}),
+            ...(clean.result.utm_campaign
+              ? { initial_utm_campaign: clean.result.utm_campaign }
+              : {}),
+            initial_country: country,
+            first_surface: 'landing',
+          },
+        }
+      : {}
   const properties = {
     ...clean.result,
-    $process_person_profile: false,
+    ...personProps,
+    $process_person_profile: true,
     $lib: 'fixnote-beacon',
     $geoip_disable: true,
     $ip: null,
-    visitor_country: cf?.country || 'unknown',
-    visitor_continent: cf?.continent || 'unknown',
+    visitor_country: country,
+    visitor_continent: continent,
   }
 
   const host = (env.POSTHOG_HOST?.trim() || 'https://eu.i.posthog.com').replace(/\/$/, '')

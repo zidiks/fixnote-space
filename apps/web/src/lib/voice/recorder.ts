@@ -225,6 +225,7 @@ export class Recorder {
   private processor: ScriptProcessorNode | null = null
   private mute: GainNode | null = null
   private frame = 0
+  private resumeCheck: ReturnType<typeof setInterval> | null = null
   private segmenter: Segmenter | null = null
   private onPiece: ((pcm: Float32Array) => void) | null = null
   private ended = false
@@ -280,6 +281,13 @@ export class Recorder {
           void audio.resume().catch(() => undefined)
         }
       }
+      // Periodic recovery if WKWebView/Safari left the AudioContext suspended/interrupted after an
+      // OS audio route blip without firing a second statechange event.
+      this.resumeCheck = setInterval(() => {
+        if (this.audio === audio && audio.state !== 'running' && audio.state !== 'closed') {
+          void audio.resume().catch(() => undefined)
+        }
+      }, 10_000)
       const analyser = audio.createAnalyser()
       analyser.fftSize = 512
       this.analyser = analyser
@@ -360,6 +368,10 @@ export class Recorder {
   private release() {
     this.ended = true
     cancelAnimationFrame(this.frame)
+    if (this.resumeCheck !== null) {
+      clearInterval(this.resumeCheck)
+      this.resumeCheck = null
+    }
     if (this.processor) {
       this.processor.onaudioprocess = null
       this.processor.disconnect()

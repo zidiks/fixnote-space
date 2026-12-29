@@ -67,22 +67,32 @@ try {
     const url = new URL(await open(app, options))
     assert.match(
       url.hash,
-      /^#fn_visit=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      /^#fn_visit=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     )
     assert.equal(url.search, '')
-    const { handoff, session, view, cta_id } = (await clicks()).at(-1).properties
-    assert.equal(url.hash, `#fn_visit=${handoff}`)
+    const { handoff, session, visitor, view, cta_id } = (await clicks()).at(-1).properties
+    assert.equal(url.hash, `#fn_visit=${handoff}.${visitor}`)
     assert.equal(cta_id, 'hero-web')
     assert.notEqual(handoff, session)
+    assert.notEqual(handoff, visitor)
     assert.notEqual(handoff, view)
     tokens.add(handoff)
     const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
     assert.ok(!storage.includes(handoff))
   }
   assert.equal(tokens.size, 3)
-  for (const path of ['#gift=demo', '?utm_source=x#gift=demo', '#invites', '?open=1', 'notes/']) {
+  for (const path of ['#gift=demo', '?utm_source=x#gift=demo', '#invites']) {
     assert.equal(await open(app + path), app + path)
     assert.equal((await clicks()).at(-1).properties.handoff, undefined)
+  }
+  for (const path of ['?open=1', 'notes/']) {
+    const opened = new URL(await open(app + path))
+    const { handoff, visitor } = (await clicks()).at(-1).properties
+    assert.equal(opened.hash, `#fn_visit=${handoff}.${visitor}`)
+    assert.equal(
+      opened.pathname + opened.search,
+      new URL(app + path).pathname + new URL(app + path).search,
+    )
   }
   const total = (await clicks()).length
   await link.evaluate((a, url) => {

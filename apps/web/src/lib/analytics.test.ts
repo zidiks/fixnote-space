@@ -270,4 +270,107 @@ describe('optional app metrics', () => {
     vi.advanceTimersByTime(2000)
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it('captures sanitized technical errors with PostHog chunk IDs only when opted in, and deduplicates', () => {
+    analytics.configureAnalytics('desktop', true)
+    analytics.captureError('call', new Error('Before consent'))
+    vi.advanceTimersByTime(1000)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    analytics.chooseAnalytics('allow')
+    const chunkId = '0197e6db-9a73-7b91-9e80-4e1b7158db5c'
+    ;(globalThis as { _posthogChunkIds?: Record<string, string> })._posthogChunkIds = {
+      'Error\n    at https://app.fixnote.space/assets/call-abc123.js:1:10': chunkId,
+    }
+    try {
+      const err = new TypeError(
+        'Failed for alice@example.com at C:\\Users\\alice\\notes\\doc.md Bearer secretTok123 https://app.fixnote.space/?token=xyz 12345678-1234-4123-8123-123456789abc',
+      )
+      err.stack = [
+        'TypeError: boom',
+        '    at startCall (https://app.fixnote.space/assets/call-abc123.js?v=1:1:4201)',
+        '    at onClick (https://app.fixnote.space/assets/index-def456.js:2:120)',
+      ].join('\n')
+      analytics.captureError('call', err, {
+        handled: true,
+        screen: 'note',
+        fingerprint: 'call:start_failed',
+      })
+      // Duplicate within 60s must be dropped.
+      analytics.captureError('call', err, {
+        handled: true,
+        screen: 'note',
+        fingerprint: 'call:start_failed',
+      })
+      vi.advanceTimersByTime(1000)
+
+      const first = bodies()[0]
+      expect(first?.errors).toHaveLength(1)
+      const report = first?.errors?.[0]
+      expect(report?.type).toBe('TypeError')
+      expect(report?.area).toBe('call')
+      expect(report?.fingerprint).toBe('call:start_failed')
+      expect(report?.message).not.toMatch(/alice|secretTok123|token=xyz|12345678-1234/)
+      expect(report?.message).toContain('<email>')
+      expect(report?.message).toContain('<user-dir>')
+      expect(report?.message).toContain('Bearer <redacted>')
+      expect(report?.message).toContain('<id>')
+      // Frames are reversed so throwing frame (`startCall`) is last, matching PostHog convention.
+      expect(report?.frames?.at(-1)).toMatchObject({
+        function: 'startCall',
+        filename: 'https://app.fixnote.space/assets/call-abc123.js',
+        lineno: 1,
+        colno: 4201,
+        chunk_id: chunkId,
+        in_app: true,
+      })
+    } finally {
+      delete (globalThis as { _posthogChunkIds?: Record<string, string> })._posthogChunkIds
+    }
+  })
+
+  it('adopts the landing visitor ID as journey for new consenting users so one PostHog Person spans site and app', () => {
+    const handoff = crypto.randomUUID()
+    const visitor = crypto.randomUUID()
+    const replaceState = vi.fn()
+    vi.stubGlobal('location', {
+      hash: `#fn_visit=${handoff}.${visitor}`,
+      pathname: '/',
+      search: '?dev',
+    })
+    vi.stubGlobal('history', { state: null, replaceState })
+
+    analytics.configureAnalytics('web', true)
+    analytics.takeLandingHandoff()
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/?dev')
+    // Not stored until user actually consents.
+    expect(store.get('fixnote.journey.v2')).toBeUndefined()
+
+    analytics.chooseAnalytics('allow')
+    vi.advanceTimersByTime(1000)
+    const first = bodies()[0]
+    expect(first?.journey).toBe(visitor)
+    expect(first?.events).toEqual([
+      { name: 'session_started', seq: 1 },
+      { name: 'landing_arrived', seq: 2, handoff },
+    ])
+  })
+
+  it('attaches account alias on subsequent batches after account_linked without persisting it', async () => {
+    const alias = crypto.randomUUID()
+    const block = 90 * 86400000
+    const period = Math.floor(Date.now() / block)
+    analytics.setAnalyticsAccount(async () => ({ alias, period }))
+    analytics.configureAnalytics('desktop', true)
+    analytics.chooseAnalytics('allow')
+    analytics.track('call_started')
+    await vi.advanceTimersByTimeAsync(1000)
+    analytics.track('call_completed')
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(bodies()[0]?.account).toBe(alias)
+    expect(bodies()[1]?.account).toBe(alias)
+    expect(bodies()[1]?.os).toBeDefined()
+    expect(JSON.stringify([...store])).not.toContain(alias)
+  })
 })

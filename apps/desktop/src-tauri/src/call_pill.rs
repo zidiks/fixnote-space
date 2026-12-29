@@ -16,6 +16,55 @@ const MARGIN: f64 = 16.0;
 const PAD_RIGHT: f64 = 24.0;
 const PAD_TOP: f64 = 16.0;
 
+#[cfg(target_os = "macos")]
+mod app_nap {
+    use objc2::msg_send;
+    use objc2::rc::{autoreleasepool, Retained};
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+
+    /// `NSActivityUserInitiated`: disables macOS App Nap and idle system sleep while a call runs.
+    const ACTIVITY_USER_INITIATED: u64 = 0x00FF_FFFF;
+
+    pub struct Guard(*mut AnyObject);
+
+    // SAFETY: Apple documents `NSProcessInfo` activity tokens as thread-safe; the retained token
+    // is created once and only handed back to `endActivity:` on drop.
+    unsafe impl Send for Guard {}
+
+    impl Guard {
+        pub fn begin(reason: &str) -> Option<Self> {
+            autoreleasepool(|_| unsafe {
+                let cls = AnyClass::get(c"NSProcessInfo")?;
+                let info: Option<Retained<AnyObject>> = msg_send![cls, processInfo];
+                let info = info?;
+                let reason = NSString::from_str(reason);
+                let token: Option<Retained<AnyObject>> = msg_send![
+                    &*info,
+                    beginActivityWithOptions: ACTIVITY_USER_INITIATED,
+                    reason: &*reason
+                ];
+                token.map(|t| Self(Retained::into_raw(t)))
+            })
+        }
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            autoreleasepool(|_| unsafe {
+                let token = Retained::from_raw(self.0);
+                if let Some(cls) = AnyClass::get(c"NSProcessInfo") {
+                    let info: Option<Retained<AnyObject>> = msg_send![cls, processInfo];
+                    if let (Some(info), Some(t)) = (info, token.as_ref()) {
+                        let _: () = msg_send![&*info, endActivity: &**t];
+                    }
+                }
+                drop(token);
+            });
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct CallPillState(Mutex<Inner>);
 
@@ -25,6 +74,7 @@ pub struct PillSnapshot {
     pub active: bool,
     pub started_at: u64,
     pub status: String,
+    pub left: u32,
     pub theme: String,
 }
 
@@ -34,7 +84,10 @@ struct Inner {
     dismissed: bool,
     started_at: u64,
     status: String,
+    left: u32,
     theme: String,
+    #[cfg(target_os = "macos")]
+    activity: Option<app_nap::Guard>,
 }
 
 impl Inner {
@@ -43,9 +96,17 @@ impl Inner {
             active: self.active,
             started_at: self.started_at,
             status: self.status.clone(),
+            left: self.left,
             theme: self.theme.clone(),
         }
     }
+}
+
+/// True while a call is recording, transcribing, or summarizing (even after system audio stops).
+pub fn is_active(app: &AppHandle) -> bool {
+    app.try_state::<CallPillState>()
+        .and_then(|s| s.0.lock().ok().map(|g| g.active))
+        .unwrap_or(false)
 }
 
 fn main_is_hidden(app: &AppHandle) -> bool {
@@ -150,12 +211,13 @@ pub async fn call_pill_update(
     active: bool,
     started_at: u64,
     status: String,
+    left: Option<u32>,
     theme: String,
 ) {
     let Some(state) = app.try_state::<CallPillState>() else {
         return;
     };
-    let snap = {
+    let (was_active, snap) = {
         let mut guard = match state.0.lock() {
             Ok(g) => g,
             Err(_) => return,
@@ -164,12 +226,32 @@ pub async fn call_pill_update(
         guard.active = active;
         guard.started_at = started_at;
         guard.status = status;
+        guard.left = left.unwrap_or(0);
         guard.theme = theme;
         if !active || !was_active {
             guard.dismissed = false;
         }
-        guard.snapshot()
+        #[cfg(target_os = "macos")]
+        {
+            if active && guard.activity.is_none() {
+                guard.activity = app_nap::Guard::begin("Recording and transcribing call");
+            } else if !active {
+                guard.activity = None;
+            }
+        }
+        (was_active, guard.snapshot())
     };
+
+    // Never keep WebView2 in low-memory mode while a call is running (even if started from tray).
+    if active && !was_active {
+        if let Some(main) = app.get_webview_window("main") {
+            crate::webview::set_low_memory(&main, false);
+        }
+    } else if !active && was_active && main_is_hidden(&app) {
+        if let Some(main) = app.get_webview_window("main") {
+            crate::webview::set_low_memory(&main, true);
+        }
+    }
 
     if !active {
         if let Some(win) = app.get_webview_window(LABEL) {

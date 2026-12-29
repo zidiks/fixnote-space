@@ -10,7 +10,7 @@ import { fetchFile, hubUrl } from './files'
 import { GIGAAM_FILES, GigaAm } from './gigaam'
 import type { SpeechRequest, SpeechResponse } from './protocol'
 import { SileroVad, trimToSpeech } from './vad'
-import { DEFAULT_LANGUAGES, transcribe as whisperTranscribe } from './whisper'
+import { transcribe as whisperTranscribe } from './whisper'
 
 declare const self: DedicatedWorkerGlobalScope
 
@@ -40,6 +40,8 @@ let gigaam: Promise<GigaAm> | null = null
 let vad: Promise<SileroVad> | null = null
 let lastUsedAsr = 0
 let lastUsedGigaam = 0
+let activeWhisperDevice: Device | undefined
+let keepAlive = false
 let evictingAsr: Promise<void> | null = null
 let evictingGigaam: Promise<void> | null = null
 let inFlight = 0
@@ -138,19 +140,21 @@ function clearSecondaryTimer() {
 
 function scheduleSecondaryEviction() {
   clearSecondaryTimer()
-  if (inFlight > 0 || !asr || !gigaam) return
+  // During an active call (especially bilingual RU+EN), keep both models resident to avoid
+  // reloading 225–589 MB weights every 2 minutes when speakers alternate languages.
+  if (keepAlive || inFlight > 0 || !asr || !gigaam) return
   const evictAsr = lastUsedAsr <= lastUsedGigaam
   const lastUsed = evictAsr ? lastUsedAsr : lastUsedGigaam
   const delay = Math.max(0, lastUsed + SECONDARY_IDLE_MS - Date.now())
   secondaryTimer = setTimeout(() => {
     secondaryTimer = null
-    if (inFlight > 0 || !asr || !gigaam) return
+    if (keepAlive || inFlight > 0 || !asr || !gigaam) return
     if (lastUsedAsr <= lastUsedGigaam) void evictWhisper()
     else void evictGigaam()
   }, delay)
 }
 
-function loadWhisper(id: string) {
+function loadWhisper(id: string, forceWasm = false) {
   lastUsedAsr = Date.now()
   if (asr?.id === id) return asr.loaded
   const previous = asr
@@ -160,14 +164,18 @@ function loadWhisper(id: string) {
     if (pendingEvict) await pendingEvict
     if (previous) await previous.loaded.then(({ model }) => model.dispose()).catch(() => {})
     await runtime
-    if (await hasWebGpu()) {
+    if (!forceWasm && (await hasWebGpu())) {
       try {
-        return await create(id, 'webgpu')
+        const res = await create(id, 'webgpu')
+        activeWhisperDevice = 'webgpu'
+        return res
       } catch {
         // Driver or adapter trouble: the CPU path is slower but works everywhere.
       }
     }
-    return create(id, 'wasm')
+    const res = await create(id, 'wasm')
+    activeWhisperDevice = 'wasm'
+    return res
   })()
   const current = { id, loaded }
   asr = current
@@ -254,15 +262,17 @@ async function whisper(
   prefer?: string,
   skip?: string,
 ) {
-  const { model } = await loadWhisper(req.whisper)
+  const { model, device } = await loadWhisper(req.whisper, Boolean(req.forceWasm))
+  activeWhisperDevice = device
   const r = await whisperTranscribe(
     model,
     audio,
     language,
-    req.languages ?? DEFAULT_LANGUAGES,
+    req.languages ?? [],
     prefer,
     req.prompt,
     skip,
+    Boolean(req.multilingual),
   )
   return { ...r, model: req.whisper }
 }
@@ -307,8 +317,15 @@ async function route(req: Transcribe): Promise<{ text: string; language: string;
   if (expected === 'ru') {
     const ru = await russian(audio)
     if (ru && (req.language || !doubtful(ru))) return { ...ru, language: 'ru' }
-    // Unsure: Whisper detects; if it hears Russian too, GigaAM's text stays.
-    const other = await whisper(req, audio, ru ? undefined : 'ru', 'ru', ru ? 'ru' : undefined)
+    // Unsure: Whisper detects; in multilingual call mode do not bias back to Russian once GigaAM
+    // already doubted it, so rapid RU -> EN/ES switches are recognized cleanly.
+    const other = await whisper(
+      req,
+      audio,
+      ru ? undefined : 'ru',
+      req.multilingual && ru ? undefined : 'ru',
+      ru ? 'ru' : undefined,
+    )
     if (ru && other.language === 'ru') return { ...ru, language: 'ru' }
     return other
   }
@@ -322,6 +339,11 @@ async function handleMessage(event: MessageEvent<SpeechRequest>) {
   clearSecondaryTimer()
   inFlight++
   try {
+    if (req.op === 'keepAlive') {
+      keepAlive = req.active
+      self.postMessage({ kind: 'result', id: req.id, ok: true } satisfies SpeechResponse)
+      return
+    }
     if (req.op === 'evict') {
       if (req.model === RUSSIAN_SPEECH_MODEL.id) {
         await evictGigaam()
@@ -347,7 +369,7 @@ async function handleMessage(event: MessageEvent<SpeechRequest>) {
         return
       }
       const [{ device }] = await Promise.all([
-        loadWhisper(req.model),
+        loadWhisper(req.model, Boolean(req.forceWasm)),
         loadVad(report).catch(() => null),
       ])
       self.postMessage({ kind: 'result', id: req.id, ok: true, device } satisfies SpeechResponse)
@@ -363,11 +385,15 @@ async function handleMessage(event: MessageEvent<SpeechRequest>) {
       ...(r.model ? { model: r.model } : {}),
     } satisfies SpeechResponse)
   } catch (err) {
+    // Any ONNX/WASM/WebGPU error can poison transformers.js's module-level inference chain or the
+    // shared WASM instance: tell the client to terminate and respawn a fresh worker.
     self.postMessage({
       kind: 'result',
       id: req.id,
       ok: false,
       error: err instanceof Error ? err.message : String(err),
+      poisoned: true,
+      ...(activeWhisperDevice ? { device: activeWhisperDevice } : {}),
     } satisfies SpeechResponse)
   } finally {
     inFlight--

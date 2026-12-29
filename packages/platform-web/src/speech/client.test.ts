@@ -4,8 +4,11 @@ import type { SpeechRequest, SpeechResponse } from './protocol'
 
 class MockWorker {
   static instances: MockWorker[] = []
+  static nextFailure: { error: string; poisoned?: boolean; device?: 'webgpu' | 'wasm' } | null =
+    null
   onmessage: ((e: MessageEvent<SpeechResponse>) => void) | null = null
   onerror: ((e: ErrorEvent) => void) | null = null
+  onmessageerror: (() => void) | null = null
   readonly posted: { data: SpeechRequest; transfer?: Transferable[] }[] = []
   terminated = false
 
@@ -17,9 +20,23 @@ class MockWorker {
     this.posted.push({ data, ...(transfer ? { transfer } : {}) })
     queueMicrotask(() => {
       if (this.terminated) return
+      if (data.op === 'transcribe' && MockWorker.nextFailure) {
+        const failure = MockWorker.nextFailure
+        MockWorker.nextFailure = null
+        this.onmessage?.({
+          data: { kind: 'result', id: data.id, ok: false, ...failure },
+        } as MessageEvent<SpeechResponse>)
+        return
+      }
       if (data.op === 'transcribe') {
         this.onmessage?.({
-          data: { kind: 'result', id: data.id, ok: true, text: 'hello', language: 'en' },
+          data: {
+            kind: 'result',
+            id: data.id,
+            ok: true,
+            text: 'hello',
+            language: data.prefer ?? 'en',
+          },
         } as MessageEvent<SpeechResponse>)
       } else {
         this.onmessage?.({
@@ -37,6 +54,7 @@ class MockWorker {
 describe('createSpeechTranscriber', () => {
   beforeEach(() => {
     MockWorker.instances = []
+    MockWorker.nextFailure = null
     vi.useFakeTimers()
     vi.stubGlobal('Worker', MockWorker)
   })
@@ -71,6 +89,41 @@ describe('createSpeechTranscriber', () => {
     vi.advanceTimersByTime(8 * 60_000 - 1)
     expect(worker?.terminated).toBe(false)
     vi.advanceTimersByTime(1)
+    expect(worker?.terminated).toBe(true)
+  })
+
+  it('restarts a poisoned worker on WASM fallback and automatically retries the chunk', async () => {
+    MockWorker.nextFailure = {
+      error: 'WebGPU device lost',
+      poisoned: true,
+      device: 'webgpu',
+    }
+    const transcriber = createSpeechTranscriber()
+    const pcm = new Float32Array([0.2, -0.1, 0.3, -0.2])
+    const res = await transcriber.transcribe(pcm, { prefer: 'en', multilingual: true })
+
+    expect(res.text).toBe('hello')
+    expect(MockWorker.instances).toHaveLength(2)
+    expect(MockWorker.instances[0]?.terminated).toBe(true)
+    expect(MockWorker.instances[1]?.terminated).toBe(false)
+    const retryReq = MockWorker.instances[1]?.posted.find((p) => p.data.op === 'transcribe')?.data
+    expect(retryReq?.op === 'transcribe' && retryReq.forceWasm).toBe(true)
+    expect(retryReq?.op === 'transcribe' && retryReq.multilingual).toBe(true)
+  })
+
+  it('keeps the worker alive across idle windows while setKeepAlive(true) is active', async () => {
+    const transcriber = createSpeechTranscriber()
+    transcriber.setKeepAlive?.(true)
+    await transcriber.transcribe(new Float32Array([0.1, 0.2]), {
+      prefer: 'ru',
+      multilingual: true,
+    })
+    const worker = MockWorker.instances[0]
+    vi.advanceTimersByTime(15 * 60_000)
+    expect(worker?.terminated).toBe(false)
+
+    transcriber.setKeepAlive?.(false)
+    vi.advanceTimersByTime(8 * 60_000)
     expect(worker?.terminated).toBe(true)
   })
 })

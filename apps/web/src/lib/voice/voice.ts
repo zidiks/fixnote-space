@@ -11,7 +11,7 @@ import { i18n } from '@fixnote/i18n'
 import { toast } from 'sonner'
 import { create } from 'zustand'
 import { useUi } from '../../app/store'
-import { track } from '../analytics'
+import { captureError, track } from '../analytics'
 import { useCall } from './call'
 import { MAX_RECORDING_MS, MicrophoneError, Recorder } from './recorder'
 
@@ -253,7 +253,12 @@ export async function toggleVoice(target: VoiceTarget = 'auto') {
     )
   } catch (err) {
     // Permission prompts can resolve after cancellation. That attempt already has an outcome.
-    if (recorder === rec) track('voice_failed')
+    if (recorder === rec) {
+      track('voice_failed')
+      if (!(err instanceof MicrophoneError && err.reason === 'denied')) {
+        captureError('voice', err, { handled: true, fingerprint: 'voice:start_failed' })
+      }
+    }
     rec.cancel()
     piecesNow.cancel()
     recorder = null
@@ -335,6 +340,7 @@ export async function stopVoice() {
     track(transcript ? 'voice_completed' : 'voice_failed')
   } catch (err) {
     track('voice_failed')
+    captureError('voice', err, { handled: true, fingerprint: 'voice:transcribe_failed' })
     set({ status: 'idle', download: null })
     toast.error(
       i18n.t('voice.failed', { message: err instanceof Error ? err.message : String(err) }),

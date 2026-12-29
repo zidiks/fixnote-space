@@ -696,6 +696,10 @@ const es: LocaleResource = {
     soundLost: 'Se perdió el sonido del ordenador. El micrófono sigue grabando.',
     busyVoice: 'Termina o cancela primero la nota de voz.',
     hideWidget: 'Ocultar widget en esta llamada',
+    limitReached: 'Se alcanzó el límite de 4 horas — guardando la llamada.',
+    recovered: 'Se recuperó la transcripción de una llamada sin terminar.',
+    transcribeError: 'Error en el reconocimiento de voz: pueden faltar partes de la llamada.',
+    parseFailed: 'el modelo devolvió un resumen ilegible',
   },
   voice: {
     message: 'Mensaje de voz',
