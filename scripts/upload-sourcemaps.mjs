@@ -77,11 +77,14 @@ const cliEnv = {
 }
 
 function runCli(cliArgs) {
-  const bin = process.platform === 'win32' ? 'npx.cmd' : 'npx'
-  const res = spawnSync(bin, ['--yes', '@posthog/cli', ...cliArgs], {
-    stdio: 'inherit',
-    env: cliEnv,
-  })
+  const fullArgs = ['--yes', '@posthog/cli', ...cliArgs]
+  const res =
+    process.platform === 'win32'
+      ? spawnSync('cmd.exe', ['/d', '/s', '/c', 'npx', ...fullArgs], {
+          stdio: 'inherit',
+          env: cliEnv,
+        })
+      : spawnSync('npx', fullArgs, { stdio: 'inherit', env: cliEnv })
   if (res.error) throw res.error
   if (res.status !== 0) {
     throw new Error(`@posthog/cli ${cliArgs.join(' ')} exited with code ${res.status}`)
