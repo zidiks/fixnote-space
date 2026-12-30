@@ -1,4 +1,53 @@
-import { sanitizeErrorMessage, sanitizeStackFilename, validBatch } from '../_shared/app-metrics.ts'
+import {
+  type AppBrowser,
+  type AppDeviceType,
+  type AppOs,
+  isUuidV7,
+  sanitizeErrorMessage,
+  sanitizeStackFilename,
+  validBatch,
+} from '../_shared/app-metrics.ts'
+
+const POSTHOG_OS: Record<AppOs, string | undefined> = {
+  macos: 'Mac OS X',
+  windows: 'Windows',
+  linux: 'Linux',
+  ios: 'iOS',
+  android: 'Android',
+  unknown: undefined,
+}
+
+const POSTHOG_DEVICE: Record<AppDeviceType, string> = {
+  desktop: 'Desktop',
+  mobile: 'Mobile',
+  tablet: 'Tablet',
+}
+
+const POSTHOG_BROWSER: Record<AppBrowser, string> = {
+  chrome: 'Chrome',
+  safari: 'Safari',
+  firefox: 'Firefox',
+  edge: 'Microsoft Edge',
+  webkit: 'WebKit',
+  webview2: 'WebView2',
+  other: 'Other',
+}
+
+function screenContext(
+  platform: 'web' | 'desktop',
+  screen?: string,
+  section?: string,
+): Record<string, string> {
+  const host = platform === 'desktop' ? 'desktop.fixnote.space' : 'app.fixnote.space'
+  const screenName = section ? `settings/${section}` : screen || undefined
+  const pathname = section ? `/settings/${section}` : screen ? `/${screen}` : '/'
+  return {
+    $host: host,
+    $pathname: pathname,
+    $current_url: `https://${host}${pathname}`,
+    ...(screenName ? { $screen_name: screenName } : {}),
+  }
+}
 
 const origins = new Set([
   'https://app.fixnote.space',
@@ -81,20 +130,77 @@ export function createHandler({ token, project, send = fetch, now = Date.now }: 
     counts[slot] += size
     events += size
 
-    const { session, platform, version, locale, journey, os, account, site_visitor } = data
+    const {
+      session,
+      platform,
+      version,
+      locale,
+      journey,
+      os,
+      device_type,
+      browser,
+      plan,
+      theme,
+      layout,
+      viewport_w,
+      viewport_h,
+      account,
+      site_visitor,
+    } = data
     const deviceId = `user_${journey}`
     let activeAccount = account
-    const personSet: Record<string, unknown> = {
+    const lib = platform === 'desktop' ? 'fixnote-desktop' : 'fixnote-web'
+    const phOs = os ? POSTHOG_OS[os] : undefined
+    const phDevice = device_type
+      ? POSTHOG_DEVICE[device_type]
+      : platform === 'desktop'
+        ? 'Desktop'
+        : undefined
+    const phBrowser = browser ? POSTHOG_BROWSER[browser] : undefined
+    const sessionIdProp = isUuidV7(session) ? { $session_id: session } : {}
+    const commonMeta: Record<string, unknown> = {
+      $lib: lib,
+      $lib_version: version,
+      $app_version: version,
+      $locale: locale,
+      ...(phOs ? { $os: phOs } : {}),
+      ...(phDevice ? { $device_type: phDevice } : {}),
+      ...(phBrowser ? { $browser: phBrowser } : {}),
+      ...(viewport_w !== undefined ? { $viewport_width: viewport_w } : {}),
+      ...(viewport_h !== undefined ? { $viewport_height: viewport_h } : {}),
+      ...sessionIdProp,
+      event_source: 'fixnote_app',
+      session,
+      journey,
       platform,
       version,
       locale,
       ...(os ? { os } : {}),
+      ...(plan ? { plan } : {}),
+      ...(theme ? { app_theme: theme } : {}),
+      ...(layout ? { app_layout: layout } : {}),
+    }
+    const personSet: Record<string, unknown> = {
+      platform,
+      version,
+      $app_version: version,
+      locale,
+      $locale: locale,
+      ...(os ? { os } : {}),
+      ...(phOs ? { $os: phOs } : {}),
+      ...(phDevice ? { $device_type: phDevice } : {}),
+      ...(phBrowser ? { $browser: phBrowser } : {}),
+      ...(plan ? { plan } : {}),
+      ...(theme ? { app_theme: theme } : {}),
+      ...(layout ? { app_layout: layout } : {}),
     }
     const personSetOnce: Record<string, unknown> = {
       initial_platform: platform,
       initial_version: version,
       initial_locale: locale,
       ...(os ? { initial_os: os } : {}),
+      ...(phOs ? { $initial_os: phOs } : {}),
+      ...(phDevice ? { $initial_device_type: phDevice } : {}),
     }
 
     const batch: Array<{
@@ -145,8 +251,10 @@ export function createHandler({ token, project, send = fetch, now = Date.now }: 
       }
 
       const distinctId = activeAccount ? `acct_${activeAccount}` : deviceId
+      // Emit each allowlisted action as its own PostHog event name (e.g. `note_created`,
+      // `call_started`, `screen_viewed`) while preserving `properties.action` for legacy queries.
       batch.push({
-        event: 'fixnote_app_v1',
+        event: name,
         timestamp: new Date(tsMs).toISOString(),
         properties: {
           distinct_id: distinctId,
@@ -156,13 +264,9 @@ export function createHandler({ token, project, send = fetch, now = Date.now }: 
           ...(index === 0 || name === 'session_started'
             ? { $set: personSet, $set_once: personSetOnce }
             : {}),
+          ...commonMeta,
+          ...screenContext(platform, item.screen, item.section),
           action: name,
-          session,
-          journey,
-          platform,
-          version,
-          locale,
-          ...(os ? { os } : {}),
           ...fields,
         },
       })
@@ -192,6 +296,8 @@ export function createHandler({ token, project, send = fetch, now = Date.now }: 
           ...(data.events.length === 0 && index === 0
             ? { $set: personSet, $set_once: personSetOnce }
             : {}),
+          ...commonMeta,
+          ...screenContext(platform, err.screen),
           $exception_level: 'error',
           $exception_list: [
             {
@@ -205,12 +311,6 @@ export function createHandler({ token, project, send = fetch, now = Date.now }: 
           ...(err.fingerprint ? { $exception_fingerprint: err.fingerprint } : {}),
           area: err.area,
           ...(err.screen ? { screen: err.screen } : {}),
-          session,
-          journey,
-          platform,
-          version,
-          locale,
-          ...(os ? { os } : {}),
         },
       })
     }

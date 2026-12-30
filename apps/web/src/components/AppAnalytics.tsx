@@ -6,6 +6,7 @@ import {
   configureAnalytics,
   listenForAnalyticsChanges,
   setAnalyticsAccount,
+  setAnalyticsMeta,
   track,
   useAnalytics,
   useAnalyticsEnabled,
@@ -13,6 +14,7 @@ import {
 } from '../lib/analytics'
 import { useLlm } from '../lib/assistant/llm'
 import { useGift } from '../lib/gifts'
+import { usePlan } from '../lib/plan'
 import { usePlatform } from '../lib/platform'
 import { supabase } from '../lib/supabase'
 import { AnalyticsChoice } from './AnalyticsChoice'
@@ -29,7 +31,25 @@ export function AppAnalytics() {
   const [ready, setReady] = useState(false)
   const screen = useUi((s) => s.route.kind)
   const section = useUi((s) => s.settings)
+  const theme = useUi((s) => s.theme)
+  const layout = useUi((s) => s.layout)
+  const planInfo = usePlan((s) => s.info)
   const previous = useRef<string | null>(null)
+
+  useEffect(() => {
+    const plan = !planInfo
+      ? 'signed_out'
+      : planInfo.status === 'trialing'
+        ? 'trial'
+        : planInfo.plan === 'pro'
+          ? 'pro'
+          : 'free'
+    setAnalyticsMeta({
+      plan,
+      theme,
+      ...(layout ? { layout } : {}),
+    })
+  }, [planInfo, theme, layout])
 
   useEffect(() => {
     const update = () => {

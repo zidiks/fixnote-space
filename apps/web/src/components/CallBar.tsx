@@ -1,13 +1,13 @@
 import { useTranslation } from '@fixnote/i18n'
-import { Button, ConfirmDialog, Spinner } from '@fixnote/ui'
-import { Check, PhoneCall, X } from 'lucide-react'
+import { Button, Spinner } from '@fixnote/ui'
+import { Check, PhoneCall } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useUi } from '../app/store'
 import { useRepo } from '../lib/db'
 import { listedFolderId } from '../lib/layout'
 import { usePlatform } from '../lib/platform'
 import { useInvalidateNotes, writableFolder } from '../lib/queries'
-import { cancelCall, recoverCallDraft, setCallDeps, stopCall, useCall } from '../lib/voice/call'
+import { recoverCallDraft, setCallDeps, stopCall, useCall } from '../lib/voice/call'
 import { speechWords } from '../lib/voice/vocabulary'
 import { useVoice } from '../lib/voice/voice'
 
@@ -48,7 +48,6 @@ export function CallBar() {
   const left = useCall((s) => s.left)
   const theme = useUi((s) => s.theme)
   const [now, setNow] = useState(Date.now())
-  const [confirm, setConfirm] = useState(false)
 
   // Mirror recording state to the floating always-on-top call pill when Fixnote is minimized/hidden.
   useEffect(() => {
@@ -104,6 +103,7 @@ export function CallBar() {
 
   useEffect(() => {
     if (status !== 'recording') return
+    setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(timer)
   }, [status])
@@ -132,15 +132,6 @@ export function CallBar() {
           </span>
           <Button
             size="sm"
-            variant="ghost"
-            className="rounded-full"
-            onClick={() => setConfirm(true)}
-          >
-            <X />
-            {t('call.cancel')}
-          </Button>
-          <Button
-            size="sm"
             variant="brand"
             className="rounded-full"
             onClick={() => void stopCall()}
@@ -148,19 +139,6 @@ export function CallBar() {
             <Check />
             {t('call.stop')}
           </Button>
-          <ConfirmDialog
-            open={confirm}
-            onOpenChange={setConfirm}
-            title={t('call.cancelTitle')}
-            description={t('call.cancelBody')}
-            confirmLabel={t('call.cancel')}
-            cancelLabel={t('common.cancel')}
-            destructive
-            onConfirm={() => {
-              setConfirm(false)
-              cancelCall()
-            }}
-          />
         </>
       ) : (
         <span className="flex items-center gap-2 py-1.5 pr-3 pl-1.5 text-muted-foreground">

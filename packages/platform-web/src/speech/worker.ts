@@ -33,6 +33,8 @@ type Loaded = { model: AutomaticSpeechRecognitionPipeline; device: Device }
 
 /** When both Whisper and GigaAM are resident, evict the less-recently-used one after this idle window. */
 const SECONDARY_IDLE_MS = 2 * 60_000
+/** Longer grace window during active calls: keeps bilingual RU+EN hot while shedding unused ~225–589 MB weights on long monolingual calls. */
+const SECONDARY_CALL_IDLE_MS = 10 * 60_000
 
 /** The Whisper model in memory; one at a time (the other one is freed when the person switches). */
 let asr: { id: string; loaded: Promise<Loaded> } | null = null
@@ -140,15 +142,20 @@ function clearSecondaryTimer() {
 
 function scheduleSecondaryEviction() {
   clearSecondaryTimer()
-  // During an active call (especially bilingual RU+EN), keep both models resident to avoid
-  // reloading 225–589 MB weights every 2 minutes when speakers alternate languages.
-  if (keepAlive || inFlight > 0 || !asr || !gigaam) return
+  if (inFlight > 0 || !asr || !gigaam) return
+  const windowMs = keepAlive ? SECONDARY_CALL_IDLE_MS : SECONDARY_IDLE_MS
   const evictAsr = lastUsedAsr <= lastUsedGigaam
   const lastUsed = evictAsr ? lastUsedAsr : lastUsedGigaam
-  const delay = Math.max(0, lastUsed + SECONDARY_IDLE_MS - Date.now())
+  const delay = Math.max(0, lastUsed + windowMs - Date.now())
   secondaryTimer = setTimeout(() => {
     secondaryTimer = null
-    if (keepAlive || inFlight > 0 || !asr || !gigaam) return
+    if (inFlight > 0 || !asr || !gigaam) return
+    const activeWindow = keepAlive ? SECONDARY_CALL_IDLE_MS : SECONDARY_IDLE_MS
+    const lru = lastUsedAsr <= lastUsedGigaam ? lastUsedAsr : lastUsedGigaam
+    if (Date.now() - lru < activeWindow) {
+      scheduleSecondaryEviction()
+      return
+    }
     if (lastUsedAsr <= lastUsedGigaam) void evictWhisper()
     else void evictGigaam()
   }, delay)
@@ -165,16 +172,18 @@ function loadWhisper(id: string, forceWasm = false) {
     if (previous) await previous.loaded.then(({ model }) => model.dispose()).catch(() => {})
     await runtime
     if (!forceWasm && (await hasWebGpu())) {
+      activeWhisperDevice = 'webgpu'
+      self.postMessage({ kind: 'device', device: 'webgpu' } satisfies SpeechResponse)
       try {
         const res = await create(id, 'webgpu')
-        activeWhisperDevice = 'webgpu'
         return res
       } catch {
         // Driver or adapter trouble: the CPU path is slower but works everywhere.
       }
     }
-    const res = await create(id, 'wasm')
     activeWhisperDevice = 'wasm'
+    self.postMessage({ kind: 'device', device: 'wasm' } satisfies SpeechResponse)
+    const res = await create(id, 'wasm')
     return res
   })()
   const current = { id, loaded }

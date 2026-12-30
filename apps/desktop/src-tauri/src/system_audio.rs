@@ -315,7 +315,7 @@ impl Downsampler {
         }
         // Keep only the history the next outputs need.
         if self.buf.len() > 8192 {
-            let keep = self.pos.floor() as usize - self.half;
+            let keep = (self.pos.floor() as usize).saturating_sub(self.half);
             self.buf.drain(..keep);
             self.pos -= keep as f64;
         }
@@ -415,23 +415,27 @@ impl<F: Fn(SystemAudioEvent)> Pump<F> {
         }
     }
 
-    fn audio(&mut self, samples: Vec<f32>) {
+    fn audio(&mut self, samples: &[f32]) {
         let gap = self.elapsed_samples().saturating_sub(samples.len());
         let pad = self.timeline.pause_for(gap);
         self.pad(pad);
         self.timeline.audio();
         self.last_audio = Instant::now();
-        self.batch.extend(samples);
+        self.batch.extend_from_slice(samples);
         if self.batch.len() >= BATCH {
             self.flush();
         }
     }
 
     /// Nothing plays: let the pause be heard now, not when sound comes back.
+    /// Avoids flushing tiny partial batches during normal inter-callback gaps (< `MIN_PAUSE`).
     fn idle(&mut self) {
-        let pad = self.timeline.pause_for(self.elapsed_samples());
+        let elapsed = self.elapsed_samples();
+        let pad = self.timeline.pause_for(elapsed);
         self.pad(pad);
-        self.flush();
+        if pad > 0 || elapsed >= MIN_PAUSE {
+            self.flush();
+        }
     }
 
     fn flush(&mut self) {
@@ -563,7 +567,7 @@ mod imp {
         while !session.is_stopped() {
             let mut failure = None;
             match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(Msg::Audio(samples)) => pump.audio(samples),
+                Ok(Msg::Audio(samples)) => pump.audio(&samples),
                 Ok(Msg::Failed(message)) => failure = Some(message),
                 Err(RecvTimeoutError::Timeout) => pump.idle(),
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -716,6 +720,7 @@ mod imp {
     const SYSTEM_OBJECT: ObjectId = 1;
     const SCOPE_GLOBAL: u32 = fourcc(b"glob");
     const DEFAULT_OUTPUT_DEVICE: u32 = fourcc(b"dOut");
+    const DEVICE_IS_ALIVE: u32 = fourcc(b"livn");
     const TAP_FORMAT: u32 = fourcc(b"tfmt");
     const TRANSLATE_PID_TO_PROCESS: u32 = fourcc(b"ppid");
     const FORMAT_LINEAR_PCM: u32 = fourcc(b"lpcm");
@@ -796,6 +801,27 @@ mod imp {
         (status == 0 && device != 0).then_some(device)
     }
 
+    fn device_is_alive(device: ObjectId) -> Option<bool> {
+        let address = PropertyAddress {
+            selector: DEVICE_IS_ALIVE,
+            scope: SCOPE_GLOBAL,
+            element: 0,
+        };
+        let mut alive: u32 = 0;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        let status = unsafe {
+            AudioObjectGetPropertyData(
+                device,
+                &address,
+                0,
+                std::ptr::null(),
+                &mut size,
+                std::ptr::addr_of_mut!(alive).cast(),
+            )
+        };
+        (status == 0).then_some(alive != 0)
+    }
+
     fn read_tap_sample_rate(tap: ObjectId) -> Option<u32> {
         let mut format = StreamDescription::default();
         let address = PropertyAddress {
@@ -817,8 +843,11 @@ mod imp {
         if status != 0 {
             return None;
         }
-        (format.sample_rate >= 8_000.0 && format.sample_rate <= 384_000.0)
-            .then_some(format.sample_rate.round() as u32)
+        Some(if (8_000.0..=384_000.0).contains(&format.sample_rate) {
+            format.sample_rate.round() as u32
+        } else {
+            48_000
+        })
     }
 
     /// What the real-time audio callback needs; boxed so its address stays put for Core Audio.
@@ -864,11 +893,22 @@ mod imp {
                     let _ = ctx.ring.push((sum / frame.len() as f32).clamp(-1.0, 1.0));
                 }
             }
-        } else if let Some(frames) = active_buffers.iter().map(|b| b.len()).min() {
-            let divisor = active_buffers.len().max(1) as f32;
-            for i in 0..frames {
-                let sum: f32 = active_buffers.iter().map(|b| b[i]).sum();
-                let _ = ctx.ring.push((sum / divisor).clamp(-1.0, 1.0));
+        } else {
+            let mut non_empty: [&[f32]; 16] = [&[]; 16];
+            let mut n = 0;
+            for &b in active_buffers {
+                if !b.is_empty() {
+                    non_empty[n] = b;
+                    n += 1;
+                }
+            }
+            let valid = &non_empty[..n];
+            if let Some(frames) = valid.iter().map(|b| b.len()).min() {
+                let divisor = valid.len().max(1) as f32;
+                for i in 0..frames {
+                    let sum: f32 = valid.iter().map(|b| b[i]).sum();
+                    let _ = ctx.ring.push((sum / divisor).clamp(-1.0, 1.0));
+                }
             }
         }
         0
@@ -1097,20 +1137,21 @@ mod imp {
                     down.push(sample, &mut out);
                 }
                 if !out.is_empty() {
-                    pump.audio(std::mem::take(&mut out));
+                    pump.audio(&out);
                 }
             } else {
                 std::thread::sleep(Duration::from_millis(15));
                 pump.idle();
             }
 
-            // Follow default output device or sample-rate changes (Bluetooth HFP/A2DP, AirPods,
-            // USB docks) by cleanly rebuilding the tap and Downsampler.
+            // Follow default output device, tap invalidation, or sample-rate changes (Bluetooth
+            // HFP/A2DP, AirPods, USB docks, coreaudiod restarts) by rebuilding the tap.
             if checked.elapsed() > Duration::from_secs(2) {
                 checked = Instant::now();
                 let needs_reopen = capture.as_ref().is_some_and(|cap| {
                     default_output_device() != cap.output_device
-                        || read_tap_sample_rate(cap.tap).is_some_and(|r| r != cap.sample_rate)
+                        || read_tap_sample_rate(cap.tap) != Some(cap.sample_rate)
+                        || device_is_alive(cap.device) == Some(false)
                 });
                 if needs_reopen {
                     pump.flush();
@@ -1143,7 +1184,7 @@ mod imp {
                     down.push(sample, &mut out);
                 }
                 if !out.is_empty() {
-                    pump.audio(out);
+                    pump.audio(&out);
                 }
             }
         }
@@ -1296,9 +1337,12 @@ mod tests {
                 sent.borrow_mut().push(data);
             }
         });
-        pump.audio(vec![0.1; 800]);
+        pump.audio(&[0.1; 800]);
         assert!(sent.borrow().is_empty());
-        pump.audio(vec![0.1; 800]);
+        // Brief inter-callback idle (< MIN_PAUSE) must not flush a tiny partial batch.
+        pump.idle();
+        assert!(sent.borrow().is_empty());
+        pump.audio(&[0.1; 800]);
         assert_eq!(sent.borrow().len(), 1);
         pump.pad(BATCH * 3);
         assert_eq!(sent.borrow().len(), 4);

@@ -56,15 +56,15 @@ async function cloudflare<T>(query: string, variables: Record<string, unknown>):
 
 const VISITS = `query ($account: string!, $site: string!, $from: Time!, $to: Time!) {
   viewer { accounts(filter: { accountTag: $account }) {
-    total: rumPageloadEventsAdaptiveGroups(limit: 1,
+    total: rumPageloadEventsAdaptiveGroups(limit: 100,
       filter: { siteTag: $site, datetime_geq: $from, datetime_lt: $to }) {
       count sum { visits }
     }
-    referrers: rumPageloadEventsAdaptiveGroups(limit: 5, orderBy: [sum_visits_DESC],
+    referrers: rumPageloadEventsAdaptiveGroups(limit: 10, orderBy: [sum_visits_DESC],
       filter: { siteTag: $site, datetime_geq: $from, datetime_lt: $to }) {
       sum { visits } dimensions { refererHost }
     }
-    countries: rumPageloadEventsAdaptiveGroups(limit: 5, orderBy: [sum_visits_DESC],
+    countries: rumPageloadEventsAdaptiveGroups(limit: 10, orderBy: [sum_visits_DESC],
       filter: { siteTag: $site, datetime_geq: $from, datetime_lt: $to }) {
       sum { visits } dimensions { countryName }
     }
@@ -130,9 +130,20 @@ async function site(day: string): Promise<SiteStats | null> {
     throw new Error(`site: ${String(visits.reason)}; ${String(clicks.reason)}`)
   }
   const account = visits.status === 'fulfilled' ? visits.value.viewer.accounts[0] : undefined
-  const total = account?.total[0]
-  const rows = (list: VisitRow[] | undefined, key: 'refererHost' | 'countryName') =>
-    (list ?? []).map((r): [string, number] => [r.dimensions?.[key] ?? '', r.sum.visits])
+  const totalVisits = (account?.total ?? []).reduce((sum, r) => sum + (r.sum?.visits ?? 0), 0)
+  const totalPageviews = (account?.total ?? []).reduce((sum, r) => sum + (r.count ?? 0), 0)
+  const selfHosts = new Set([cf.host, `www.${cf.host}`])
+  const referrers = (account?.referrers ?? [])
+    .map((r): [string, number] => [r.dimensions?.refererHost ?? '', r.sum?.visits ?? 0])
+    .filter(([host, n]) => n > 0 && !selfHosts.has(host))
+  const countries = (account?.countries ?? [])
+    .map((r): [string, number] => [r.dimensions?.countryName ?? '', r.sum?.visits ?? 0])
+    .filter(([name, n]) => Boolean(name) && n > 0)
+  // Cloudflare ABR sampling can return 0 on the ungrouped total while grouped slices still carry
+  // visits; take the highest consistent non-zero signal instead of reporting a bogus 0.
+  const countriesSum = countries.reduce((sum, [, n]) => sum + n, 0)
+  const referrersSum = referrers.reduce((sum, [, n]) => sum + n, 0)
+  const reconciledVisits = Math.max(totalVisits, countriesSum, referrersSum)
   let downloads: Record<string, number> | null = null
   if (clicks.status === 'fulfilled') {
     downloads = {}
@@ -142,10 +153,10 @@ async function site(day: string): Promise<SiteStats | null> {
     }
   }
   return {
-    visits: account ? (total?.sum.visits ?? 0) : null,
-    pageviews: account ? (total?.count ?? 0) : null,
-    referrers: rows(account?.referrers, 'refererHost'),
-    countries: rows(account?.countries, 'countryName'),
+    visits: account ? reconciledVisits : null,
+    pageviews: account ? totalPageviews : null,
+    referrers,
+    countries,
     downloads,
   }
 }

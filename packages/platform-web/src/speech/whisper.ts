@@ -102,12 +102,21 @@ type WhisperModel = {
 }
 
 function disposeOutputs(outputs: Record<string, unknown>, skip?: unknown): void {
-  for (const value of Object.values(outputs)) {
-    if (!value || value === skip || typeof value !== 'object') continue
+  const seen = new Set<unknown>()
+  const visit = (value: unknown) => {
+    if (!value || value === skip || typeof value !== 'object' || seen.has(value)) return
+    seen.add(value)
     if ('dispose' in value && typeof (value as { dispose?: unknown }).dispose === 'function') {
-      ;(value as { dispose: () => void }).dispose()
+      void (value as { dispose: () => unknown }).dispose()
+      return
     }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item)
+      return
+    }
+    for (const nested of Object.values(value)) visit(nested)
   }
+  for (const value of Object.values(outputs)) visit(value)
 }
 
 /**

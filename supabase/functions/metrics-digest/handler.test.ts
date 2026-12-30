@@ -374,3 +374,38 @@ Deno.test('overview includes tiny and zero cohorts, totals card transactions acr
   assertEquals([result.ai_requests, result.notes_new], [undefined, undefined])
   assertEquals(overviewCounts({ ...stats, card_payments: [] }, null).card_payments_count, 0)
 })
+
+Deno.test('reconciles Cloudflare 0-visit ABR sampling with series/countries/PostHog and prefers exact Worker downloads', async () => {
+  const { d, photos } = deps({
+    site: async () => ({
+      visits: 0,
+      pageviews: 0,
+      referrers: [
+        ['chatgpt.com', 10],
+        ['fixnote.space', 0],
+      ],
+      countries: [['IE', 10]],
+      downloads: { windows: 4, 'mac-arm': 10 },
+    }),
+    siteSeries: async () => [
+      { day: '2026-11-14', visits: 10, downloads: 2 },
+      { day: '2026-11-15', visits: 20, downloads: 3 },
+      { day: '2026-11-16', visits: 10, downloads: 14 },
+    ],
+    engagement: async () => ({
+      views: 4,
+      active: 25,
+      pricing: 1,
+      engaged: 3,
+      siteVisitors: 8,
+      installerDownloads: { windows: 1, 'mac-arm': 2, 'mac-intel': 0 },
+    }),
+  })
+  assertEquals((await handle(post(), d)).status, 200)
+  const caption = photos[0]?.caption ?? ''
+  assertStringIncludes(caption, '🌐 Сайт: 10 визитов')
+  assertStringIncludes(caption, '3 скачать (30.0% · Win 1 / Mac 2)')
+  assertEquals(caption.includes(': 0 визитов'), false)
+  assertEquals(caption.includes('(-100%)'), false)
+  assertEquals(caption.includes('fixnote.space 0'), false)
+})

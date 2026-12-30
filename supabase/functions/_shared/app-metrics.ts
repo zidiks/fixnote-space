@@ -117,6 +117,24 @@ export const repeatable = [
 ] as const satisfies readonly Action[]
 export const osValues = ['macos', 'windows', 'linux', 'ios', 'android', 'unknown'] as const
 export type AppOs = (typeof osValues)[number]
+export const deviceTypeValues = ['desktop', 'mobile', 'tablet'] as const
+export type AppDeviceType = (typeof deviceTypeValues)[number]
+export const browserValues = [
+  'chrome',
+  'safari',
+  'firefox',
+  'edge',
+  'webkit',
+  'webview2',
+  'other',
+] as const
+export type AppBrowser = (typeof browserValues)[number]
+export const planValues = ['signed_out', 'free', 'trial', 'pro'] as const
+export type AppPlan = (typeof planValues)[number]
+export const themeValues = ['light', 'dark', 'system'] as const
+export type AppTheme = (typeof themeValues)[number]
+export const layoutValues = ['assistant', 'notes'] as const
+export type AppLayout = (typeof layoutValues)[number]
 export const errorAreas = [
   'unhandled',
   'rejection',
@@ -191,6 +209,13 @@ export type Batch = {
   platform: 'web' | 'desktop'
   version: string
   os?: AppOs
+  device_type?: AppDeviceType
+  browser?: AppBrowser
+  plan?: AppPlan
+  theme?: AppTheme
+  layout?: AppLayout
+  viewport_w?: number
+  viewport_h?: number
   account?: string
   site_visitor?: string
   events: Metric[]
@@ -269,6 +294,36 @@ export function isRandomId(value: unknown): value is string {
     typeof value === 'string' &&
     /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
   )
+}
+
+export function isUuidV7(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
+  )
+}
+
+/** Accepts RFC 9562 UUIDv7 (required by PostHog `$session_id`) and legacy UUIDv4 sessions. */
+export function isSessionId(value: unknown): value is string {
+  return isUuidV7(value) || isRandomId(value)
+}
+
+/** Generates an RFC 9562 UUIDv7 whose 48-bit timestamp prefix satisfies PostHog `$session_id`. */
+export function makeUuidV7(nowMs = Date.now()): string {
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  const ts = Math.max(0, Math.floor(nowMs))
+  bytes[0] = Math.floor(ts / 2 ** 40) & 0xff
+  bytes[1] = Math.floor(ts / 2 ** 32) & 0xff
+  bytes[2] = (ts >>> 24) & 0xff
+  bytes[3] = (ts >>> 16) & 0xff
+  bytes[4] = (ts >>> 8) & 0xff
+  bytes[5] = ts & 0xff
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
+  let hex = ''
+  for (let i = 0; i < 16; i++) hex += (bytes[i] ?? 0).toString(16).padStart(2, '0')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -393,17 +448,28 @@ const batchKeys = new Set([
   'platform',
   'version',
   'os',
+  'device_type',
+  'browser',
+  'plan',
+  'theme',
+  'layout',
+  'viewport_w',
+  'viewport_h',
   'account',
   'site_visitor',
   'events',
   'errors',
 ])
 
+function safeViewport(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 200 && value <= 8000
+}
+
 export function validBatch(value: unknown): value is Batch {
   if (!record(value)) return false
   if (!Object.keys(value).every((k) => batchKeys.has(k))) return false
   if (
-    !isRandomId(value.session) ||
+    !isSessionId(value.session) ||
     !isRandomId(value.journey) ||
     value.session === value.journey ||
     typeof value.version !== 'string' ||
@@ -413,6 +479,13 @@ export function validBatch(value: unknown): value is Batch {
   )
     return false
   if (value.os !== undefined && !oneOf(value.os, osValues)) return false
+  if (value.device_type !== undefined && !oneOf(value.device_type, deviceTypeValues)) return false
+  if (value.browser !== undefined && !oneOf(value.browser, browserValues)) return false
+  if (value.plan !== undefined && !oneOf(value.plan, planValues)) return false
+  if (value.theme !== undefined && !oneOf(value.theme, themeValues)) return false
+  if (value.layout !== undefined && !oneOf(value.layout, layoutValues)) return false
+  if (value.viewport_w !== undefined && !safeViewport(value.viewport_w)) return false
+  if (value.viewport_h !== undefined && !safeViewport(value.viewport_h)) return false
   if (
     value.account !== undefined &&
     (!isRandomId(value.account) ||

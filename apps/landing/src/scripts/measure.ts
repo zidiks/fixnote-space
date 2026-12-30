@@ -2,17 +2,46 @@
 // site visits and consented app sessions share one pseudonymous PostHog profile.
 export function measure(path: string) {
   const WINDOW_MS = 90 * 86400000
+  const MAX_SESSION_MS = 23 * 3600000
   const VISITOR_KEY = 'fixnote.visitor.v1'
+  const SESSION_KEY = 'fixnote.visit.v2'
   const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+  const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+  const uuidv7 = (nowMs = Date.now()) => {
+    const bytes = new Uint8Array(16)
+    crypto.getRandomValues(bytes)
+    const ts = Math.max(0, Math.floor(nowMs))
+    bytes[0] = Math.floor(ts / 2 ** 40) & 0xff
+    bytes[1] = Math.floor(ts / 2 ** 32) & 0xff
+    bytes[2] = (ts >>> 24) & 0xff
+    bytes[3] = (ts >>> 16) & 0xff
+    bytes[4] = (ts >>> 8) & 0xff
+    bytes[5] = ts & 0xff
+    bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x70
+    bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80
+    let hex = ''
+    for (let i = 0; i < 16; i++) hex += (bytes[i] ?? 0).toString(16).padStart(2, '0')
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  }
   let started = false
   const enable = () => {
     if (started || document.documentElement.dataset.measure !== 'yes') return
     started = true
     const id = () => crypto.randomUUID()
-    let session: string = id()
+    const nowMs = Date.now()
+    let session: string = uuidv7(nowMs - 2000)
     try {
-      session = sessionStorage.getItem('fixnote.visit') || session
-      sessionStorage.setItem('fixnote.visit', session)
+      const [savedTs, savedSession] = (sessionStorage.getItem(SESSION_KEY) ?? '').split(':')
+      if (
+        savedSession &&
+        UUID_V7.test(savedSession) &&
+        Number.isFinite(Number(savedTs)) &&
+        nowMs - Number(savedTs) < MAX_SESSION_MS
+      ) {
+        session = savedSession
+      } else {
+        sessionStorage.setItem(SESSION_KEY, `${nowMs}:${session}`)
+      }
     } catch {
       /* Storage denied: one page only. */
     }

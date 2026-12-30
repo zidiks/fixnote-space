@@ -1,7 +1,7 @@
 // Private PostHog dashboards. The default prints the full manifest and never contacts the network.
 // Sequence, not network arrival, orders actions inside each short-lived consenting session.
 const app =
-  "FROM events WHERE event='fixnote_app_v1' AND properties.version!='0.0.0' AND timestamp>=now()-INTERVAL 30 DAY"
+  "FROM events WHERE (event='fixnote_app_v1' OR properties.event_source='fixnote_app') AND properties.version!='0.0.0' AND timestamp>=now()-INTERVAL 30 DAY"
 const action = 'properties.action'
 const platform = 'properties.platform'
 const segment =
@@ -151,7 +151,8 @@ const dashboards = {
 
 const span = 'timestamp >= now() - INTERVAL 90 DAY'
 const events =
-  "FROM events WHERE event='fixnote_app_v1' AND properties.version!='0.0.0' AND " + span
+  "FROM events WHERE (event='fixnote_app_v1' OR properties.event_source='fixnote_app') AND properties.version!='0.0.0' AND " +
+  span
 const rows = `SELECT timestamp AS ts,${sidExpr} AS sid, properties.journey AS device,
  properties.platform AS client,properties.action AS act, toInt(properties.seq) AS pos,
  coalesce(properties.screen,properties.section,properties.step,properties.repeated,'') AS detail,

@@ -356,11 +356,12 @@ describe('optional app metrics', () => {
     ])
   })
 
-  it('attaches account alias on subsequent batches after account_linked without persisting it', async () => {
+  it('attaches account alias, UUIDv7 session, and bounded app metadata without persisting account alias', async () => {
     const alias = crypto.randomUUID()
     const block = 90 * 86400000
     const period = Math.floor(Date.now() / block)
     analytics.setAnalyticsAccount(async () => ({ alias, period }))
+    analytics.setAnalyticsMeta({ plan: 'pro', theme: 'dark', layout: 'notes' })
     analytics.configureAnalytics('desktop', true)
     analytics.chooseAnalytics('allow')
     analytics.track('call_started')
@@ -369,8 +370,16 @@ describe('optional app metrics', () => {
     await vi.advanceTimersByTimeAsync(1000)
 
     expect(bodies()[0]?.account).toBe(alias)
+    expect(bodies()[0]?.session).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
     expect(bodies()[1]?.account).toBe(alias)
     expect(bodies()[1]?.os).toBeDefined()
+    expect(bodies()[1]?.device_type).toBe('desktop')
+    expect(bodies()[1]?.plan).toBe('pro')
+    expect(bodies()[1]?.theme).toBe('dark')
+    expect(bodies()[1]?.layout).toBe('notes')
     expect(JSON.stringify([...store])).not.toContain(alias)
+    analytics.setAnalyticsMeta({})
   })
 })

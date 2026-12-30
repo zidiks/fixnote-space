@@ -95,6 +95,10 @@ export interface Engagement {
   active: number
   pricing: number
   engaged: number
+  /** Consented unique site visitors from PostHog `$pageview` (unsampled floor when Cloudflare RUM samples 0). */
+  siteVisitors?: number
+  /** Exact server-side 302 installer downloads from the landing Worker (`installer_download`). */
+  installerDownloads?: Record<string, number>
 }
 export interface DigestDeps {
   /** Validates a single-use `x-cron-ticket` header via `consume_cron_ticket` (optional in tests). */
@@ -203,6 +207,40 @@ export function mergeSeries(product: ProductSeriesPoint[], site: SiteSeriesPoint
   })
 }
 
+/**
+ * Reconciles Cloudflare RUM (1:10 adaptive sampling on small traffic can drop a day to 0 while
+ * hourly series, country slices, or PostHog saw real visitors) and prefers exact Worker-counted
+ * installer downloads when available.
+ */
+export function reconcileSite(
+  day: string,
+  site: SiteStats | null,
+  trend: readonly TrendPoint[],
+  engagement: Engagement | null,
+): SiteStats | null {
+  const seriesVisits = trend.find((p) => p.day === day)?.visits ?? null
+  const phVisitors = engagement?.siteVisitors ?? null
+  const workerDownloads = engagement?.installerDownloads ?? null
+  if (!site && !workerDownloads && !(phVisitors && phVisitors > 0)) return null
+  const countriesSum = (site?.countries ?? []).reduce((s, [, n]) => s + Math.max(0, n), 0)
+  const referrersSum = (site?.referrers ?? []).reduce((s, [, n]) => s + Math.max(0, n), 0)
+  const candidates = [
+    site?.visits,
+    seriesVisits,
+    phVisitors,
+    countriesSum || null,
+    referrersSum || null,
+  ].filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+  const visits = candidates.length ? Math.max(...candidates) : null
+  return {
+    visits,
+    pageviews: site?.pageviews ?? null,
+    referrers: (site?.referrers ?? []).filter(([, n]) => n > 0),
+    countries: (site?.countries ?? []).filter(([name, n]) => Boolean(name) && n > 0),
+    downloads: workerDownloads ?? site?.downloads ?? null,
+  }
+}
+
 async function sendReport(
   deps: DigestDeps,
   day: string,
@@ -223,7 +261,23 @@ async function sendReport(
   ])
 
   const trend = mergeSeries(productSeries, siteSeries)
-  const summary = formatDigest(day, stats, site, null, { ...options, trend, authOtp, engagement })
+  const effectiveSite = reconcileSite(day, site, trend, engagement)
+  // Keep the chart's final day aligned with the reconciled caption numbers so the graph and text
+  // never contradict each other (e.g. 10 on the chart and 0 in the caption).
+  const lastTrend = trend.find((p) => p.day === day)
+  if (lastTrend && effectiveSite) {
+    if (effectiveSite.visits !== null) lastTrend.visits = effectiveSite.visits
+    if (effectiveSite.downloads) {
+      const totalDl = Object.values(effectiveSite.downloads).reduce((a, b) => a + b, 0)
+      lastTrend.downloads = totalDl
+    }
+  }
+  const summary = formatDigest(day, stats, effectiveSite, null, {
+    ...options,
+    trend,
+    authOtp,
+    engagement,
+  })
 
   let photoSent = false
   if (deps.sendPhoto && deps.renderChart && trend.length >= 2 && summary.length <= MAX_CAPTION) {

@@ -252,12 +252,14 @@ export class Recorder {
         ...(opts.raw ? { raw: true } : {}),
       })
       this.chunks = []
-      if (opts.onEnded) {
-        const notifyEnded = () => {
-          if (this.ended || !this.stream) return
-          this.ended = true
-          opts.onEnded?.()
-        }
+      const notifyEnded = opts.onEnded
+        ? () => {
+            if (this.ended || !this.stream) return
+            this.ended = true
+            opts.onEnded?.()
+          }
+        : null
+      if (notifyEnded) {
         for (const track of this.stream.getAudioTracks()) track.onended = notifyEnded
       }
       if (opts.keep !== false) {
@@ -281,11 +283,27 @@ export class Recorder {
           void audio.resume().catch(() => undefined)
         }
       }
-      // Periodic recovery if WKWebView/Safari left the AudioContext suspended/interrupted after an
-      // OS audio route blip without firing a second statechange event.
+      let lastAudioProcessAt = Date.now()
+      // Periodic recovery if WKWebView/Safari left the AudioContext suspended/interrupted or
+      // silently stalled ScriptProcessorNode / ended tracks without firing a second event.
       this.resumeCheck = setInterval(() => {
-        if (this.audio === audio && audio.state !== 'running' && audio.state !== 'closed') {
+        if (this.audio !== audio || audio.state === 'closed') return
+        const tracks = this.stream?.getAudioTracks() ?? []
+        if (tracks.length > 0 && tracks.every((t) => t.readyState === 'ended')) {
+          notifyEnded?.()
+          return
+        }
+        if (audio.state !== 'running') {
           void audio.resume().catch(() => undefined)
+          return
+        }
+        if (onPiece) {
+          const stalledMs = Date.now() - lastAudioProcessAt
+          if (stalledMs >= 30_000) {
+            notifyEnded?.()
+          } else if (stalledMs >= 15_000) {
+            void audio.resume().catch(() => undefined)
+          }
         }
       }, 10_000)
       const analyser = audio.createAnalyser()
@@ -311,7 +329,9 @@ export class Recorder {
         node.connect(mute)
         mute.connect(audio.destination)
         const resampler = new Resampler(audio.sampleRate, RATE)
+        lastAudioProcessAt = Date.now()
         node.onaudioprocess = (e) => {
+          lastAudioProcessAt = Date.now()
           const input = e.inputBuffer.getChannelData(0)
           let sum = 0
           for (const v of input) sum += v * v

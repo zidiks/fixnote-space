@@ -6,6 +6,8 @@ class MockWorker {
   static instances: MockWorker[] = []
   static nextFailure: { error: string; poisoned?: boolean; device?: 'webgpu' | 'wasm' } | null =
     null
+  static nextHang = false
+  static nextCrashOnWebGpu = false
   onmessage: ((e: MessageEvent<SpeechResponse>) => void) | null = null
   onerror: ((e: ErrorEvent) => void) | null = null
   onmessageerror: (() => void) | null = null
@@ -20,6 +22,21 @@ class MockWorker {
     this.posted.push({ data, ...(transfer ? { transfer } : {}) })
     queueMicrotask(() => {
       if (this.terminated) return
+      if (data.op === 'transcribe' && MockWorker.nextHang) {
+        MockWorker.nextHang = false
+        this.onmessage?.({
+          data: { kind: 'device', device: 'webgpu' },
+        } as MessageEvent<SpeechResponse>)
+        return
+      }
+      if (data.op === 'transcribe' && MockWorker.nextCrashOnWebGpu) {
+        MockWorker.nextCrashOnWebGpu = false
+        this.onmessage?.({
+          data: { kind: 'device', device: 'webgpu' },
+        } as MessageEvent<SpeechResponse>)
+        this.onerror?.({ message: 'GPU process crashed' } as ErrorEvent)
+        return
+      }
       if (data.op === 'transcribe' && MockWorker.nextFailure) {
         const failure = MockWorker.nextFailure
         MockWorker.nextFailure = null
@@ -55,6 +72,8 @@ describe('createSpeechTranscriber', () => {
   beforeEach(() => {
     MockWorker.instances = []
     MockWorker.nextFailure = null
+    MockWorker.nextHang = false
+    MockWorker.nextCrashOnWebGpu = false
     vi.useFakeTimers()
     vi.stubGlobal('Worker', MockWorker)
   })
@@ -125,5 +144,51 @@ describe('createSpeechTranscriber', () => {
     transcriber.setKeepAlive?.(false)
     vi.advanceTimersByTime(8 * 60_000)
     expect(worker?.terminated).toBe(true)
+  })
+
+  it('recovers from a hung WebGPU worker after timeout and falls back to WASM', async () => {
+    MockWorker.nextHang = true
+    const transcriber = createSpeechTranscriber()
+    const promise = transcriber.transcribe(new Float32Array([0.1, -0.2]), {
+      prefer: 'en',
+      multilingual: true,
+    })
+
+    // Advance microtask so worker receives device:'webgpu' and hangs.
+    await Promise.resolve()
+    expect(MockWorker.instances).toHaveLength(1)
+    expect(MockWorker.instances[0]?.terminated).toBe(false)
+
+    // Progress ticks reset the inactivity watchdog so slow downloads do not time out.
+    vi.advanceTimersByTime(60_000)
+    MockWorker.instances[0]?.onmessage?.({
+      data: { kind: 'progress', progress: 0.5 },
+    } as MessageEvent<SpeechResponse>)
+    vi.advanceTimersByTime(60_000)
+    expect(MockWorker.instances[0]?.terminated).toBe(false)
+
+    // Full 90s without progress triggers timeout, terminates worker, and retries with forceWasm.
+    vi.advanceTimersByTime(30_000)
+    const res = await promise
+    expect(res.text).toBe('hello')
+    expect(MockWorker.instances).toHaveLength(2)
+    expect(MockWorker.instances[0]?.terminated).toBe(true)
+    const retryReq = MockWorker.instances[1]?.posted.find((p) => p.data.op === 'transcribe')?.data
+    expect(retryReq?.op === 'transcribe' && retryReq.forceWasm).toBe(true)
+  })
+
+  it('falls back to WASM when an uncaught worker crash happens while WebGPU is active', async () => {
+    MockWorker.nextCrashOnWebGpu = true
+    const transcriber = createSpeechTranscriber()
+    const res = await transcriber.transcribe(new Float32Array([0.1, -0.2]), {
+      prefer: 'en',
+      multilingual: true,
+    })
+
+    expect(res.text).toBe('hello')
+    expect(MockWorker.instances).toHaveLength(2)
+    expect(MockWorker.instances[0]?.terminated).toBe(true)
+    const retryReq = MockWorker.instances[1]?.posted.find((p) => p.data.op === 'transcribe')?.data
+    expect(retryReq?.op === 'transcribe' && retryReq.forceWasm).toBe(true)
   })
 })

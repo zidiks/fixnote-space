@@ -12,6 +12,8 @@ type Result = Extract<SpeechResponse, { kind: 'result'; ok: true }>
 const SAMPLE_RATE = 16_000
 const IDLE_VISIBLE_MS = 8 * 60_000
 const IDLE_HIDDEN_MS = 60_000
+/** Max silence from the worker during a transcription call (reset on download progress) before treating it as hung. */
+const TRANSCRIBE_TIMEOUT_MS = 90_000
 
 /** Decodes any recording the browser can play (webm/opus, ogg, mp3, wav) to 16 kHz mono. */
 export async function decodeAudio(audio: Blob): Promise<Float32Array> {
@@ -89,10 +91,41 @@ export function createSpeechTranscriber(): Transcriber {
   let epoch = 0
   let keepAlive = false
   let forceWasm = false
-  const pending = new Map<number, { resolve: (v: Result) => void; reject: (e: Error) => void }>()
+  let activeDevice: 'webgpu' | 'wasm' | undefined
+  let transcribeWatchdog: ReturnType<typeof setTimeout> | null = null
+  const pending = new Map<
+    number,
+    { op: SpeechBody['op']; resolve: (v: Result) => void; reject: (e: Error) => void }
+  >()
   const listeners = new Set<ProgressListener>()
   const loads = new Map<string, Promise<void>>()
   let model = storedModel() ?? defaultModel()
+
+  const clearWatchdog = () => {
+    if (transcribeWatchdog !== null) {
+      clearTimeout(transcribeWatchdog)
+      transcribeWatchdog = null
+    }
+  }
+
+  const hasPendingTranscribe = () => {
+    for (const p of pending.values()) {
+      if (p.op === 'transcribe') return true
+    }
+    return false
+  }
+
+  const armWatchdog = () => {
+    clearWatchdog()
+    if (!hasPendingTranscribe()) return
+    transcribeWatchdog = setTimeout(() => {
+      transcribeWatchdog = null
+      if (!hasPendingTranscribe()) return
+      const device = activeDevice
+      if (device === 'webgpu') forceWasm = true
+      fail(new SpeechWorkerError('Speech worker timed out', true, device))
+    }, TRANSCRIBE_TIMEOUT_MS)
+  }
 
   const idle = createIdleTimer({
     visibleMs: IDLE_VISIBLE_MS,
@@ -102,8 +135,10 @@ export function createSpeechTranscriber(): Transcriber {
   })
 
   const killWorker = () => {
+    clearWatchdog()
     worker?.terminate()
     worker = null
+    activeDevice = undefined
     loads.clear()
   }
 
@@ -118,7 +153,12 @@ export function createSpeechTranscriber(): Transcriber {
       if (worker !== w) return
       const msg = e.data
       if (msg.kind === 'progress') {
+        if (hasPendingTranscribe()) armWatchdog()
         for (const l of listeners) l(msg.progress)
+        return
+      }
+      if (msg.kind === 'device') {
+        activeDevice = msg.device
         return
       }
       if (msg.kind === 'evicted') {
@@ -129,30 +169,38 @@ export function createSpeechTranscriber(): Transcriber {
       if (!p) return
       pending.delete(msg.id)
       if (msg.ok) {
+        if (msg.device) activeDevice = msg.device
+        armWatchdog()
         p.resolve(msg)
         return
       }
-      const err = new SpeechWorkerError(msg.error, msg.poisoned, msg.device)
+      const device = msg.device ?? activeDevice
+      const err = new SpeechWorkerError(msg.error, msg.poisoned, device)
       if (msg.poisoned) {
         // WebGPU context loss (common in backgrounded macOS WKWebView) or ONNX poison:
         // fall back to CPU/WASM and terminate the worker so the next call starts clean.
-        if (msg.device === 'webgpu') forceWasm = true
+        if (device === 'webgpu') forceWasm = true
         const rest = [...pending.values()]
         pending.clear()
         killWorker()
         p.reject(err)
         for (const other of rest) other.reject(err)
       } else {
+        armWatchdog()
         p.reject(err)
       }
     }
     w.onerror = (e) => {
       if (worker !== w) return
-      fail(new SpeechWorkerError(e.message || 'Speech worker failed', true))
+      const device = activeDevice
+      if (device === 'webgpu') forceWasm = true
+      fail(new SpeechWorkerError(e.message || 'Speech worker failed', true, device))
     }
     w.onmessageerror = () => {
       if (worker !== w) return
-      fail(new SpeechWorkerError('Speech worker stopped responding', true))
+      const device = activeDevice
+      if (device === 'webgpu') forceWasm = true
+      fail(new SpeechWorkerError('Speech worker stopped responding', true, device))
     }
     if (keepAlive) {
       w.postMessage({ id: nextId++, op: 'keepAlive', active: true })
@@ -172,7 +220,8 @@ export function createSpeechTranscriber(): Transcriber {
   const call = (body: SpeechBody, transfer: Transferable[] = []) =>
     new Promise<Result>((resolve, reject) => {
       const id = nextId++
-      pending.set(id, { resolve, reject })
+      pending.set(id, { op: body.op, resolve, reject })
+      if (body.op === 'transcribe') armWatchdog()
       start().postMessage({ ...body, id }, transfer)
     })
 

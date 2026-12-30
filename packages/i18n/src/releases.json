@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.2.48",
+    "date": "2026-12-30",
+    "summary": {
+      "ru": "Ещё надёжнее запись длинных звонков и защита от случайной отмены записи.",
+      "en": "Even more reliable long call recordings and protection against accidentally discarding a call.",
+      "es": "Grabaciones de llamadas largas aún más fiables y protección contra el descarte accidental."
+    },
+    "notes": {
+      "ru": [
+        "Убрали кнопку «Не сохранять» с панели активной встречи — теперь невозможно случайно потерять запись, ненужную заметку всегда можно удалить позже.",
+        "Исправили переподключение системного аудио на macOS и микрофона при обрыве, а также подвисание распознавания речи во время долгих созвонов — запись и расшифровка больше не обрываются на первых минутах."
+      ],
+      "en": [
+        "Removed the Discard button from the active call bar so you can't accidentally lose a recording — you can always delete a note later.",
+        "Fixed macOS system audio tap recovery, microphone stall reconnects, and speech worker stalls during long calls so transcription no longer stops mid-call."
+      ],
+      "es": [
+        "Quitamos el botón «Descartar» de la barra de llamada activa para evitar perder una grabación por accidente; siempre puedes eliminar la nota después.",
+        "Corregimos la recuperación del audio del sistema en macOS, las reconexiones del micrófono y los bloqueos del reconocimiento de voz en llamadas largas."
+      ]
+    }
+  },
+  {
     "version": "0.2.47",
     "date": "2026-12-30",
     "summary": {

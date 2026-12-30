@@ -43,7 +43,13 @@ const installers = new Map([
 
 // 302 is reserved for likely user-initiated downloads on the site. Other browsers
 // still get the installer, but their 307 responses stay out of the site digest.
-function installer(request: Request, file: string) {
+function installer(
+  request: Request,
+  platform: string,
+  file: string,
+  env: Env,
+  ctx: ExecutionContext,
+) {
   const h = request.headers
   const headers = new Headers({ 'Cache-Control': 'private, no-store' })
   const ua = h.get('user-agent')?.trim()
@@ -74,6 +80,38 @@ function installer(request: Request, file: string) {
     !AUTOMATION_RE.test(ua) &&
     (!chrome || Number(chrome[1]) >= 90) &&
     (safari || h.get('sec-fetch-user') === '?1')
+  if (fromSite) {
+    const apiKey = env.POSTHOG_API_KEY?.trim()
+    if (apiKey) {
+      const cf = (request as Request & { cf?: { country?: string; continent?: string } }).cf
+      const host = (env.POSTHOG_HOST?.trim() || 'https://eu.i.posthog.com').replace(/\/$/, '')
+      const payload = JSON.stringify({
+        api_key: apiKey,
+        event: 'installer_download',
+        distinct_id: 'fixnote-installer-v1',
+        properties: {
+          $process_person_profile: false,
+          $geoip_disable: true,
+          $ip: null,
+          $lib: 'fixnote-worker',
+          $host: 'fixnote.space',
+          $pathname: `/download/${platform}`,
+          $current_url: `https://fixnote.space/download/${platform}`,
+          platform,
+          visitor_country: cf?.country || 'unknown',
+          visitor_continent: cf?.continent || 'unknown',
+        },
+        timestamp: new Date().toISOString(),
+      })
+      ctx.waitUntil?.(
+        fetch(`${host}/capture/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        }).catch(() => undefined),
+      )
+    }
+  }
   headers.set(
     'Location',
     'https://github.com/zidiks/fixnote-space/releases/latest/download/' + file,
@@ -97,7 +135,13 @@ function isAllowedOrigin(request: Request): boolean {
 }
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+const uuidv7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const handoffId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const DEVICE_TYPE: Record<string, string> = {
+  desktop: 'Desktop',
+  mobile: 'Mobile',
+  tablet: 'Tablet',
+}
 const sections = [
   'intro',
   'experience',
@@ -126,7 +170,9 @@ function sanitizeProperties(event: string, raw: unknown) {
   if (visitor === null) return null
   const result: Record<string, unknown> = {
     session: p.session,
+    ...(uuidv7.test(p.session as string) ? { $session_id: p.session } : {}),
     view: p.view,
+    $host: 'fixnote.space',
     $pathname: p.path,
     $current_url: 'https://fixnote.space' + p.path,
   }
@@ -145,9 +191,22 @@ function sanitizeProperties(event: string, raw: unknown) {
     if (valid(key, re)) result[key] = p[key]
   }
   copy('lang', /^(en|ru|es)$/)
+  if (typeof result.lang === 'string') result.$locale = result.lang
   copy('device', /^(mobile|tablet|desktop)$/)
+  if (typeof result.device === 'string' && DEVICE_TYPE[result.device]) {
+    result.$device_type = DEVICE_TYPE[result.device]
+  }
   for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) copy(key, /^[a-z0-9_-]{1,48}$/i)
-  if (event === '$pageview') copy('source', /^[a-z0-9.-]{1,100}$/i)
+  if (event === '$pageview') {
+    copy('source', /^[a-z0-9.-]{1,100}$/i)
+    if (
+      typeof result.source === 'string' &&
+      result.source !== 'direct' &&
+      result.source !== 'internal'
+    ) {
+      result.$referring_domain = result.source
+    }
+  }
   if (event === 'pricing_toggle') copy('plan', /^(monthly|yearly)$/)
   if (event === 'download_click') copy('platform', /^(windows|mac-arm|mac-intel)$/)
   if (event.endsWith('_click') || event === 'open_web_app') copy('cta_id', /^[a-z0-9_-]{1,40}$/i)
@@ -263,7 +322,10 @@ export default {
     const url = new URL(request.url)
     if (url.pathname === '/e') return handleEvent(request, env, ctx)
     const file = installers.get(url.pathname)
-    if (file) return Promise.resolve(installer(request, file))
+    if (file) {
+      const platform = url.pathname.replace('/download/', '')
+      return Promise.resolve(installer(request, platform, file, env, ctx))
+    }
     return env.ASSETS.fetch(request)
   },
 }

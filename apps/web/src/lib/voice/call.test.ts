@@ -11,7 +11,12 @@ vi.mock('../assistant/llm', () => ({
 vi.mock('../plan', () => ({ aiRefusalText: () => 'refused' }))
 vi.mock('@fixnote/i18n', () => ({ i18n: { language: 'en', t: (k: string) => k } }))
 
-import { CallTranscripts, filterVocabularyForLanguage, predominantLanguage } from './call'
+import {
+  CallTranscripts,
+  filterVocabularyForLanguage,
+  predominantLanguage,
+  transcriptTruncationDiagnostic,
+} from './call'
 
 describe('multilingual call helpers', () => {
   it('filters Cyrillic workspace vocabulary when transcribing non-Cyrillic speech', () => {
@@ -145,5 +150,40 @@ describe('CallTranscripts', () => {
     await ct.done()
     // Warned once when the failure streak hit 3 chunks.
     expect(onError).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('transcriptTruncationDiagnostic', () => {
+  it('flags long calls whose transcript stops early while ignoring short or complete calls', () => {
+    // 115-min call whose transcript stopped at 3 min
+    const diag = transcriptTruncationDiagnostic(
+      115 * 60_000,
+      [
+        { speaker: 'them', startMs: 159_000, endMs: 164_000, text: 'hello' },
+        { speaker: 'me', startMs: 164_000, endMs: 176_000, text: 'world' },
+      ],
+      { me: 3, them: 4 },
+    )
+    expect(diag).toBe(
+      'Transcript ended early: last piece at 3m of 115m (pieces me=1 them=1, queued me=3 them=4)',
+    )
+
+    // Complete 34-min call (last piece at 32m): no alert
+    expect(
+      transcriptTruncationDiagnostic(
+        34 * 60_000,
+        [{ speaker: 'me', startMs: 1_900_000, endMs: 1_920_000, text: 'bye' }],
+        { me: 20, them: 25 },
+      ),
+    ).toBeNull()
+
+    // Short 6-min call: ignored
+    expect(
+      transcriptTruncationDiagnostic(
+        6 * 60_000,
+        [{ speaker: 'me', startMs: 10_000, endMs: 20_000, text: 'quick check' }],
+        { me: 1, them: 0 },
+      ),
+    ).toBeNull()
   })
 })

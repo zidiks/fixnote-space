@@ -18,6 +18,7 @@ const server = await createServer({
 })
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const uuidv7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 async function profile(origin, locale = 'en-US') {
   const context = await browser.newContext({
@@ -184,7 +185,7 @@ async function exercise(origin, declineFirst) {
   await wait('first opt-in batch', () => batches.length > 0)
   const first = batches[0]
   assert.match(first.journey, uuid)
-  assert.match(first.session, uuid)
+  assert.match(first.session, uuidv7)
   assert.notEqual(first.journey, first.session)
   assert.notEqual(first.journey, handoff)
   assert.ok((await stored('fixnote.journey.v2')).includes(first.journey))
@@ -203,7 +204,7 @@ async function exercise(origin, declineFirst) {
     await wait('returning session', () => batches.some((b) => b.session !== first.session))
     const returned = batches.at(-1)
     assert.equal(returned.journey, first.journey)
-    assert.match(returned.session, uuid)
+    assert.match(returned.session, uuidv7)
     assert.notEqual(returned.session, first.session)
     assert.deepEqual(
       arrivals().map((e) => e.handoff),

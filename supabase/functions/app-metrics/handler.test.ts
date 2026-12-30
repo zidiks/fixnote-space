@@ -4,9 +4,16 @@ const web = 'https://app.fixnote.space'
 const settings = { project: '381138', token: 'phc_mock' }
 const input = {
   journey: 'f53d2733-641f-4f66-9c95-8c37ac864015',
-  session: 'bcde4321-1234-41ab-a000-123456789abc',
+  session: '019b5835-9400-71ab-a000-123456789abc',
   platform: 'web',
   os: 'macos',
+  device_type: 'desktop',
+  browser: 'chrome',
+  plan: 'trial',
+  theme: 'dark',
+  layout: 'assistant',
+  viewport_w: 1400,
+  viewport_h: 900,
   version: '1.20.3',
   locale: 'ru',
   events: [
@@ -96,20 +103,45 @@ Deno.test('app-metrics: creates person profiles by journey, strips request metad
   assert(api_key === settings.token && batch.length === 3)
   for (const [index, original] of input.events.entries()) {
     const { timestamp, properties: p, event } = batch[index]
-    assert(event === 'fixnote_app_v1')
+    assert(event === original.name)
     assert(Date.parse(timestamp) === Date.UTC(2026, 11, 26) - 2 + index)
     assert(p.distinct_id === `user_${input.journey}`)
-    assert(p.session === input.session && p.journey === input.journey)
+    assert(p.session === input.session && p.$session_id === input.session)
+    assert(p.journey === input.journey && p.event_source === 'fixnote_app')
     assert(p.$process_person_profile === true && p.$geoip_disable === true && p.$ip === null)
     assert(p.action === original.name && p.seq === original.seq && !('name' in p))
+    assert(
+      p.$lib === 'fixnote-web' &&
+        p.$lib_version === input.version &&
+        p.$app_version === input.version,
+    )
+    assert(p.$os === 'Mac OS X' && p.$device_type === 'Desktop' && p.$browser === 'Chrome')
+    assert(p.$current_url === 'https://app.fixnote.space/' && p.$host === 'app.fixnote.space')
+    assert(p.$viewport_width === 1400 && p.$viewport_height === 900)
+    assert(p.plan === 'trial' && p.app_theme === 'dark' && p.app_layout === 'assistant')
     assert(
       p.locale === 'ru' && p.platform === 'web' && p.os === 'macos' && p.version === input.version,
     )
   }
-  assert(batch[0].properties.$set.os === 'macos')
+  assert(batch[0].properties.$set.$os === 'Mac OS X' && batch[0].properties.$set.plan === 'trial')
   assert(batch[0].properties.creative === 'ny27_b' && batch[2].properties.duration === '1_3s')
-  const desktop = JSON.stringify({ ...input, platform: 'desktop' })
-  assert((await handle(request(desktop, { Origin: 'tauri://localhost' }))).status === 204)
+  // Legacy UUIDv4 sessions from older clients stay accepted without populating `$session_id`.
+  const legacyDesktop = JSON.stringify({
+    journey: input.journey,
+    session: 'bcde4321-1234-41ab-a000-123456789abc',
+    platform: 'desktop',
+    os: 'macos',
+    version: '0.2.47',
+    locale: 'ru',
+    events: [{ name: 'screen_viewed', seq: 1, screen: 'note' }],
+  })
+  assert((await handle(request(legacyDesktop, { Origin: 'tauri://localhost' }))).status === 204)
+  const legacyPayload = JSON.parse(await calls[1].text()).batch[0]
+  assert(legacyPayload.event === 'screen_viewed')
+  assert(legacyPayload.properties.$lib === 'fixnote-desktop')
+  assert(legacyPayload.properties.$screen_name === 'note')
+  assert(legacyPayload.properties.$current_url === 'https://desktop.fixnote.space/note')
+  assert(legacyPayload.properties.$session_id === undefined)
 })
 
 Deno.test('app-metrics: emits $identify for account_linked and merges optional site_visitor', async () => {
@@ -137,8 +169,8 @@ Deno.test('app-metrics: emits $identify for account_linked and merges optional s
   assert(batch[1].event === '$identify')
   assert(batch[1].properties.distinct_id === `acct_${alias}`)
   assert(batch[1].properties.$anon_distinct_id === `user_${siteVisitor}`)
-  assert(batch[2].event === 'fixnote_app_v1' && batch[2].properties.distinct_id === `acct_${alias}`)
-  assert(batch[3].event === 'fixnote_app_v1' && batch[3].properties.action === 'call_started')
+  assert(batch[2].event === 'account_linked' && batch[2].properties.distinct_id === `acct_${alias}`)
+  assert(batch[3].event === 'call_started' && batch[3].properties.action === 'call_started')
   assert(batch[3].properties.distinct_id === `acct_${alias}`)
 })
 

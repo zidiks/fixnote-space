@@ -87,6 +87,8 @@ const MAX_CALL_MS = 4 * 3600_000
 const MAX_QUEUED_PIECES = 120
 const DRAFT_KEY = 'fixnote.call-draft'
 const DRAFT_THROTTLE_MS = 5000
+/** Cap audio-meter Zustand updates (~16 Hz) so 120 Hz displays don't thrash CallBar renders. */
+const LEVEL_THROTTLE_MS = 60
 const CYRILLIC = /\p{Script=Cyrillic}/u
 const CYRILLIC_LANGS = new Set(['ru', 'uk', 'be', 'kk', 'bg', 'sr'])
 
@@ -242,6 +244,28 @@ export async function recoverCallDraft() {
   }
 }
 
+/**
+ * Returns a privacy-safe diagnostic string when a long call (>= 10 min) ended with its transcript
+ * stopping early (< 50% of call duration and > 5 min before the end), so PostHog Error Tracking
+ * surfaces silent capture/transcription cutoffs without ever sending transcript text.
+ */
+export function transcriptTruncationDiagnostic(
+  durationMs: number,
+  pieces: readonly CallPiece[],
+  queued: { me: number; them: number },
+): string | null {
+  if (durationMs < 10 * 60_000) return null
+  const lastEndMs = pieces.reduce((max, p) => Math.max(max, p.endMs), 0)
+  if (durationMs - lastEndMs <= 5 * 60_000 || lastEndMs >= durationMs * 0.5) return null
+  let mePieces = 0
+  let themPieces = 0
+  for (const p of pieces) {
+    if (p.speaker === 'me') mePieces++
+    else themPieces++
+  }
+  return `Transcript ended early: last piece at ${Math.round(lastEndMs / 60_000)}m of ${Math.round(durationMs / 60_000)}m (pieces me=${mePieces} them=${themPieces}, queued me=${queued.me} them=${queued.them})`
+}
+
 interface QueuedPiece {
   speaker: Speaker
   pcm: Float32Array
@@ -256,6 +280,7 @@ interface QueuedPiece {
  */
 export class CallTranscripts {
   readonly pieces: CallPiece[] = []
+  readonly queued = { me: 0, them: 0 }
   private queue: QueuedPiece[] = []
   private active = false
   private draining: Promise<void> = Promise.resolve()
@@ -263,6 +288,7 @@ export class CallTranscripts {
   private speakerLang: Partial<Record<Speaker, string>> = {}
   private consecutiveErrors = 0
   private warnedError = false
+  private warnedOverflow = false
 
   constructor(
     private readonly transcriber: () => Promise<Transcriber>,
@@ -271,14 +297,20 @@ export class CallTranscripts {
     private readonly hooks: {
       onPiece?: (pieces: readonly CallPiece[]) => void
       onError?: (err: unknown) => void
+      onOverflow?: () => void
     } = {},
   ) {}
 
   add(speaker: Speaker, pcm: Float32Array, endMs: number) {
     if (this.cancelled) return
+    this.queued[speaker]++
     const startMs = Math.max(0, endMs - (pcm.length / RATE) * 1000)
     if (this.queue.length >= MAX_QUEUED_PIECES) {
       this.queue.shift()
+      if (!this.warnedOverflow) {
+        this.warnedOverflow = true
+        this.hooks.onOverflow?.()
+      }
     }
     this.queue.push({ speaker, pcm, startMs, endMs })
     if (useCall.getState().status === 'transcribing') set({ left: this.left })
@@ -436,6 +468,14 @@ export async function startCall() {
           toast.error(i18n.t('call.transcribeError'), { duration: 10_000 })
         }
       },
+      onOverflow: () => {
+        if (session === current) {
+          captureError('call', new Error('Call transcription queue overflowed'), {
+            handled: true,
+            fingerprint: 'call:queue_overflow',
+          })
+        }
+      },
     },
   )
   const mic = new Recorder()
@@ -455,7 +495,9 @@ export async function startCall() {
   set({ status: 'recording', startedAt, me: 0, them: 0, left: 0 })
   setTranscriberKeepAlive(d, true)
 
-  const reconnectDelays = [1000, 2000, 4000]
+  const reconnectDelays = [1000, 2000, 4000, 8000, 10_000]
+  let lastMeLevelAt = 0
+  let lastThemLevelAt = 0
   const startMic = (attempt = 0): Promise<void> =>
     // Passive raw mic capture (`raw: true`): disables browser/OS AEC, NS, and AGC so Fixnote
     // never activates macOS VoiceProcessingIO ducking/beamforming conflicts or Windows WASAPI
@@ -463,7 +505,11 @@ export async function startCall() {
     // Lower VAD threshold + capped noise floor handle un-AGC'd microphones cleanly.
     current.mic.start(
       (level) => {
-        if (session === current && !current.stopping) set({ me: level })
+        const now = Date.now()
+        if (session === current && !current.stopping && now - lastMeLevelAt >= LEVEL_THROTTLE_MS) {
+          lastMeLevelAt = now
+          set({ me: level })
+        }
       },
       (pcm) => transcripts.add('me', pcm, since()),
       {
@@ -514,7 +560,11 @@ export async function startCall() {
         (pcm) => {
           if (session !== current) return
           const level = rms(pcm)
-          if (!current.stopping) set({ them: Math.min(1, level * 8) })
+          const now = Date.now()
+          if (!current.stopping && now - lastThemLevelAt >= LEVEL_THROTTLE_MS) {
+            lastThemLevelAt = now
+            set({ them: Math.min(1, level * 8) })
+          }
           heard += pcm.length
           const piece = them.push(pcm, level, (heard / RATE) * 1000)
           if (piece) transcripts.add('them', piece, since())
@@ -624,6 +674,17 @@ export async function stopCall() {
   set({ status: 'transcribing', me: 0, them: 0, left: current.transcripts.left })
   try {
     const rawPieces = await current.transcripts.done()
+    const truncation = transcriptTruncationDiagnostic(
+      durationMs,
+      rawPieces,
+      current.transcripts.queued,
+    )
+    if (truncation) {
+      captureError('call', new Error(truncation), {
+        handled: true,
+        fingerprint: 'call:transcript_truncated',
+      })
+    }
     const pieces = dropEcho(rawPieces)
     const turns = callTurns(pieces)
     if (!turns.length) {

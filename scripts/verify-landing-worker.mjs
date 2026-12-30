@@ -186,3 +186,54 @@ test('direct, automated and speculative requests still redirect but never count'
     302,
   )
 })
+
+test('UUIDv7 landing sessions map to $session_id and 302 downloads emit unsampled installer_download', async (t) => {
+  const sent = []
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    sent.push(JSON.parse(options.body))
+    return new Response()
+  })
+  const session = '019b5835-9400-71ab-a000-123456789abc'
+  const view = crypto.randomUUID()
+  const req = new Request('https://fixnote.space/e', {
+    method: 'POST',
+    headers: { origin: 'https://fixnote.space', 'user-agent': 'Example browser' },
+    body: JSON.stringify({
+      event: '$pageview',
+      properties: {
+        session,
+        view,
+        path: '/',
+        lang: 'ru',
+        device: 'desktop',
+        source: 'chatgpt.com',
+      },
+    }),
+  })
+  req.cf = { country: 'US', continent: 'NA' }
+  await worker.fetch(req, { POSTHOG_API_KEY: 'test' }, { waitUntil() {} })
+  assert.equal(sent[0].properties.$session_id, session)
+  assert.equal(sent[0].properties.$device_type, 'Desktop')
+  assert.equal(sent[0].properties.$referring_domain, 'chatgpt.com')
+  assert.equal(sent[0].properties.$host, 'fixnote.space')
+
+  const dl = new Request('https://fixnote.space/download/mac-arm', {
+    method: 'GET',
+    headers: click,
+  })
+  dl.cf = { country: 'DE', continent: 'EU' }
+  const res = await worker.fetch(
+    dl,
+    { POSTHOG_API_KEY: 'test', ASSETS: { fetch: async () => new Response('asset') } },
+    {
+      waitUntil(p) {
+        return p
+      },
+    },
+  )
+  assert.equal(res.status, 302)
+  assert.equal(sent[1].event, 'installer_download')
+  assert.equal(sent[1].properties.platform, 'mac-arm')
+  assert.equal(sent[1].properties.visitor_country, 'DE')
+  assert.equal(sent[1].properties.$process_person_profile, false)
+})

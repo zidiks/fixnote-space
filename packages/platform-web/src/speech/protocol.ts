@@ -46,3 +46,4 @@ export type SpeechResponse =
     }
   | { kind: 'progress'; progress: number }
   | { kind: 'evicted'; model: string }
+  | { kind: 'device'; device: 'webgpu' | 'wasm' }

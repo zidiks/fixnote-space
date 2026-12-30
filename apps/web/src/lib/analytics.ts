@@ -2,7 +2,12 @@ import { currentLanguage, releases } from '@fixnote/i18n'
 import { create } from 'zustand'
 import {
   type Action,
+  type AppBrowser,
+  type AppDeviceType,
+  type AppLayout,
   type AppOs,
+  type AppPlan,
+  type AppTheme,
   type Batch,
   batchLimit,
   type ErrorArea,
@@ -12,6 +17,7 @@ import {
   type Fields,
   isRandomId,
   type Metric,
+  makeUuidV7,
   maxErrorFrames,
   repeatable,
   sanitizeErrorMessage,
@@ -27,6 +33,8 @@ const choiceKey = 'fixnote.usage.v2'
 const promptKey = `${choiceKey}.shown`
 const journeyKey = 'fixnote.journey.v2'
 const idleMs = 30 * 60 * 1000
+/** PostHog `$session_id` sessions must finish within 24h of the UUIDv7 start timestamp. */
+const maxSessionMs = 23 * 60 * 60 * 1000
 const errorDedupeMs = 60 * 1000
 const errorRateLimit = 10
 const version = releases[0]?.version ?? '0.0.0'
@@ -52,6 +60,45 @@ function detectOs(): AppOs {
 }
 
 const os: AppOs = detectOs()
+
+function detectDeviceType(kind: Batch['platform']): AppDeviceType {
+  if (kind === 'desktop') return 'desktop'
+  if (os === 'ios' || os === 'android') {
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return 'tablet'
+    return 'mobile'
+  }
+  if (typeof window !== 'undefined' && window.innerWidth > 0) {
+    if (window.innerWidth < 640) return 'mobile'
+    if (window.innerWidth < 1024) return 'tablet'
+  }
+  return 'desktop'
+}
+
+function detectBrowser(kind: Batch['platform']): AppBrowser {
+  if (kind === 'desktop') {
+    if (os === 'windows') return 'webview2'
+    if (os === 'macos' || os === 'linux') return 'webkit'
+    return 'other'
+  }
+  if (typeof navigator === 'undefined') return 'other'
+  const ua = (navigator.userAgent ?? '').toLowerCase()
+  if (ua.includes('edg/')) return 'edge'
+  if (ua.includes('firefox/') || ua.includes('fxios/')) return 'firefox'
+  if (ua.includes('chrome/') || ua.includes('crios/') || ua.includes('chromium/')) return 'chrome'
+  if (ua.includes('safari/')) return 'safari'
+  return 'other'
+}
+
+function bucketViewport(): { viewport_w?: number; viewport_h?: number } {
+  if (typeof window === 'undefined') return {}
+  const round = (n: number) => Math.round(n / 100) * 100
+  const w = round(window.innerWidth || 0)
+  const h = round(window.innerHeight || 0)
+  return {
+    ...(w >= 200 && w <= 8000 ? { viewport_w: w } : {}),
+    ...(h >= 200 && h <= 8000 ? { viewport_h: h } : {}),
+  }
+}
 
 type Choice = 'allow' | 'decline' | 'unknown'
 type State = { choice: Choice; available: boolean; enabled: boolean }
@@ -114,9 +161,11 @@ const operations = [
 
 let platform: Batch['platform'] = 'web'
 let session = ''
+let sessionStartedAt = 0
 let journey = ''
 let period = -1
 let accountAlias = ''
+let appMeta: { plan?: AppPlan; theme?: AppTheme; layout?: AppLayout } = {}
 let pendingSiteVisitor: string | undefined
 let arrival:
   | {
@@ -219,6 +268,19 @@ function linkIfReady() {
     })
 }
 
+/** Updates non-PII bounded app context (plan tier, theme, layout) attached to outgoing batches. */
+export function setAnalyticsMeta(next: {
+  plan?: AppPlan | undefined
+  theme?: AppTheme | undefined
+  layout?: AppLayout | undefined
+}) {
+  appMeta = {
+    ...(next.plan ? { plan: next.plan } : {}),
+    ...(next.theme ? { theme: next.theme } : {}),
+    ...(next.layout ? { layout: next.layout } : {}),
+  }
+}
+
 /** The authenticated lookup is separate from the event transport. It accepts no account parameter. */
 export function setAnalyticsAccount(request: LinkRequest | null) {
   if (requestLink && !request) {
@@ -304,6 +366,7 @@ function clearSession() {
   errorWindowStart = 0
   errorWindowCount = 0
   session = ''
+  sessionStartedAt = 0
   context = {}
   seq = 0
   last = 0
@@ -371,6 +434,12 @@ function flush() {
     journey,
     platform,
     os,
+    device_type: detectDeviceType(platform),
+    browser: detectBrowser(platform),
+    ...bucketViewport(),
+    ...(appMeta.plan ? { plan: appMeta.plan } : {}),
+    ...(appMeta.theme ? { theme: appMeta.theme } : {}),
+    ...(appMeta.layout ? { layout: appMeta.layout } : {}),
     version,
     locale: currentLanguage(),
     ...(includeAccount ? { account: includeAccount } : {}),
@@ -419,12 +488,15 @@ function startIfNeeded(now: number) {
     resetJourney()
     resumeJourney(current)
   }
-  if (session && now - last >= idleMs) {
+  if (session && (now - last >= idleMs || now - sessionStartedAt >= maxSessionMs)) {
     flush()
     clearSession()
   }
   if (!session) {
-    session = crypto.randomUUID()
+    // Shift UUIDv7 timestamp back 2 s so small client/server clock skew still satisfies PostHog's
+    // `$session_id` rule (session timestamp <= first event timestamp).
+    session = makeUuidV7(now - 2000)
+    sessionStartedAt = now
     enqueue('session_started', {})
   }
   last = now
