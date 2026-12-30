@@ -1,18 +1,26 @@
 import { useTranslation } from '@fixnote/i18n'
 import { appInfo } from '@fixnote/platform-tauri'
 import { Button, cn, Kbd, Logo, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CloudAlert, CloudOff, HardDrive, LayoutDashboard, RefreshCw } from 'lucide-react'
 import { useRef } from 'react'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
 import { useTidy } from '../lib/assistant/tidy'
-import { useLayout, useListRoute } from '../lib/layout'
+import { useRepo } from '../lib/db'
+import { listFilter, useLayout, useListRoute } from '../lib/layout'
 import { usePlatform } from '../lib/platform'
-import { useCounts, useOpenDaily, usePendingSkillProposalCount } from '../lib/queries'
+import {
+  prefetchNoteList,
+  useCounts,
+  useOpenDaily,
+  usePendingSkillProposalCount,
+  usePrefetchIntent,
+} from '../lib/queries'
 import { useScrollFadeTop } from '../lib/scroll'
 import { useShortcutLabel } from '../lib/shortcuts'
+import { startOfDay } from '../lib/time'
 import { ProCard } from './ProCard'
 import { SidebarFolders } from './SidebarFolders'
 import {
@@ -35,23 +43,27 @@ function NavItem({
   active,
   count,
   onClick,
+  onWarm,
 }: {
   icon: React.ComponentType<{ className: string }>
   label: string
   active?: boolean
   count?: number
   onClick: () => void
+  onWarm?: () => void
 }) {
+  const prefetch = usePrefetchIntent(onWarm)
   return (
     <button
       type="button"
       onClick={onClick}
+      {...prefetch}
       aria-current={active ? 'page' : undefined}
       data-active={active ? 'true' : undefined}
       className={cn(
-        'relative z-[1] flex h-9.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-apple)] hover:bg-sidebar-accent/70 active:scale-[0.988] motion-reduce:transition-none motion-reduce:active:scale-100',
+        'relative z-[1] flex h-9.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,color,transform] duration-75 ease-[var(--ease-apple)] hover:bg-sidebar-accent/70 active:scale-[0.988] motion-reduce:transition-none motion-reduce:active:scale-100',
         active && 'font-medium text-foreground',
-        active && !SLIDING_INDICATOR && 'bg-sidebar-accent',
+        active && (SLIDING_INDICATOR ? 'hover:bg-transparent' : 'bg-sidebar-accent'),
       )}
     >
       <Icon className="size-4 opacity-70" />
@@ -72,6 +84,9 @@ export function Sidebar({
 }) {
   const { t } = useTranslation()
   const platform = usePlatform()
+  const qc = useQueryClient()
+  const repo = useRepo()
+  const sort = useUi((s) => s.noteSort)
   const navRef = useRef<HTMLElement>(null)
   const navGroup = useRef<HTMLDivElement>(null)
   useScrollFadeTop(navRef)
@@ -215,12 +230,18 @@ export function Sidebar({
             count={counts?.all}
             active={homeActive}
             onClick={() => navigate({ kind: 'home' })}
+            onWarm={() =>
+              prefetchNoteList(qc, repo, listFilter({ kind: 'home' }, startOfDay()), sort, true)
+            }
           />
           <NavItem
             icon={CalendarDays}
             label={t('sidebar.daily')}
             active={todayActive}
             onClick={today}
+            onWarm={() =>
+              prefetchNoteList(qc, repo, listFilter({ kind: 'today' }, startOfDay()), sort, false)
+            }
           />
           <NavItem
             icon={Link2}
@@ -228,6 +249,9 @@ export function Sidebar({
             count={counts?.links}
             active={linksActive}
             onClick={() => navigate({ kind: 'links' })}
+            onWarm={() =>
+              prefetchNoteList(qc, repo, listFilter({ kind: 'links' }, startOfDay()), sort, true)
+            }
           />
           <NavItem
             icon={SkillIcon}
@@ -235,6 +259,9 @@ export function Sidebar({
             count={pendingSkills > 0 ? pendingSkills : counts?.skills}
             active={skillsActive}
             onClick={() => navigate({ kind: 'skills' })}
+            onWarm={() =>
+              prefetchNoteList(qc, repo, listFilter({ kind: 'skills' }, startOfDay()), sort, true)
+            }
           />
           {layout === 'notes' ? (
             <NavItem

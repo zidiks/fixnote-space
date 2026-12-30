@@ -5,16 +5,7 @@ import { parseShareLocation } from '@fixnote/core'
 import { i18n, initI18n } from '@fixnote/i18n'
 import { Component, type ReactNode, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-
-function loadExtraFonts() {
-  void Promise.all([
-    import('@fontsource-variable/geist'),
-    import('@fontsource-variable/geist-mono'),
-    import('@fontsource-variable/golos-text'),
-    import('@fontsource-variable/literata'),
-    import('@fontsource-variable/literata/wght-italic.css'),
-  ])
-}
+import { loadFontsForMode } from './lib/fonts'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -94,7 +85,7 @@ async function boot() {
     shared ||
     (!callPill && billing !== 'success' && billing !== 'cancel' && !devCard && consent === null)
   ) {
-    loadExtraFonts()
+    loadFontsForMode(document.documentElement.dataset.font)
   }
   const page = callPill
     ? await import('./components/CallPillWindow').then(({ CallPillWindow }) => <CallPillWindow />)

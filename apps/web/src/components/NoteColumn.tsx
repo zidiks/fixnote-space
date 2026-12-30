@@ -32,6 +32,7 @@ import { SectionOwnershipChips } from './SectionOwnershipChips'
 import { SelectionBar } from './SelectionBar'
 import { CalendarDays, FolderIcon, House, Link2, PinIcon, Search, SquarePen } from './SidebarIcons'
 import { NewSkillDialog, SkillOutboxDialog, tryImportSkillFile } from './SkillDialogs'
+import { SlidingIndicator } from './SlidingIndicator'
 import { Snippet } from './Spotlight'
 import { VirtualList } from './VirtualList'
 
@@ -63,6 +64,7 @@ export function NoteColumn({
   const reading = useUi((s) => s.fontMode === 'reading')
   const columnRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const listBoxRef = useRef<HTMLDivElement>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
   const [newLinkOpen, setNewLinkOpen] = useState(false)
   const [newSkillOpen, setNewSkillOpen] = useState(false)
@@ -313,7 +315,13 @@ export function NoteColumn({
         </div>
       </header>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-0 pb-24">
-        <div className="relative">
+        <div ref={listBoxRef} className="relative">
+          <SlidingIndicator
+            container={listBoxRef}
+            activeKey={activeId ?? false}
+            observeMutations
+            className="rounded-lg bg-accent"
+          />
           {query ? (
             <SearchResults
               query={query}

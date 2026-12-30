@@ -42,7 +42,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
@@ -65,6 +65,7 @@ import {
   useSavedNote,
   useSetPinned,
 } from '../lib/queries'
+import { isResizing } from '../lib/resize'
 import { useScrollFadeTop } from '../lib/scroll'
 import { writeSkillMeta } from '../lib/shared/projector'
 import { useShortcutLabel } from '../lib/shortcuts'
@@ -158,6 +159,10 @@ export function NoteView({ id }: { id: string }) {
   const [privacyRevision, setPrivacyRevision] = useState(0)
   const [findPortal, setFindPortal] = useState<HTMLDivElement | null>(null)
   const [scrollContainer, setScrollContainer] = useState<HTMLDivElement | null>(null)
+  const bodyWrapRef = useRef<HTMLDivElement>(null)
+  const titleWrapRef = useRef<HTMLSpanElement>(null)
+  const bodyAnimRef = useRef<Animation | null>(null)
+  const titleAnimRef = useRef<Animation | null>(null)
   useScrollFadeTop(scrollContainer, displayedId)
   const editor = useRef<NoteEditorHandle>(null)
   const handoffRef = useRef<EditorHandoff | null>(null)
@@ -181,6 +186,36 @@ export function NoteView({ id }: { id: string }) {
     setNewFolder(false)
     setConnectProject(false)
     setPrivacyRevision(0)
+  }, [displayedId])
+
+  // Replay the GPU-composited Apple spring glide when switching notes on the warmed editor
+  // (zero React unmount, cancels cleanly on rapid clicking, honors reduced motion & resize).
+  const prevAnimatedId = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const prev = prevAnimatedId.current
+    prevAnimatedId.current = displayedId
+    if (!prev || prev === displayedId || isResizing()) return
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+      return
+    const bodyEl = bodyWrapRef.current
+    if (bodyEl && typeof bodyEl.animate === 'function') {
+      bodyAnimRef.current?.cancel()
+      bodyAnimRef.current = bodyEl.animate(
+        [
+          { opacity: 0.72, transform: 'translate3d(0, 4px, 0)' },
+          { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+        ],
+        { duration: 175, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      )
+    }
+    const titleEl = titleWrapRef.current
+    if (titleEl && typeof titleEl.animate === 'function') {
+      titleAnimRef.current?.cancel()
+      titleAnimRef.current = titleEl.animate([{ opacity: 0.45 }, { opacity: 1 }], {
+        duration: 135,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      })
+    }
   }, [displayedId])
   // A shared note is always edited live with the people it is shared with.
   const shared = useSharedLive(
@@ -266,7 +301,7 @@ export function NoteView({ id }: { id: string }) {
               <span className="truncate">{folder?.name ?? t('common.noFolder')}</span>
             </button>
             <ChevronRight className="size-3.5 shrink-0 opacity-50" />
-            <span className="min-w-0 truncate text-foreground">
+            <span ref={titleWrapRef} className="min-w-0 truncate text-foreground">
               {n.title || t('common.untitled')}
             </span>
           </div>
@@ -551,7 +586,10 @@ export function NoteView({ id }: { id: string }) {
       />
 
       <div ref={setScrollContainer} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="fx-view-enter mx-auto w-full max-w-3xl px-6 pb-32 sm:px-10">
+        <div
+          ref={bodyWrapRef}
+          className="fx-view-enter mx-auto w-full max-w-3xl px-6 pb-32 sm:px-10"
+        >
           {n.type === 'daily' && n.dailyDate ? <DailyBar note={n} /> : null}
           <ConflictBanner note={n} />
           {(() => {

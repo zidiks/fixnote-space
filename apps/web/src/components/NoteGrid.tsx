@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { type NoteView, useUi } from '../app/store'
 import { useNoteList } from '../lib/note-list'
-import type { DateGroup } from '../lib/time'
+import { type DateGroup, formatMonthLong } from '../lib/time'
 import { NoteCard, NoteLine, NoteRow } from './NoteCard'
 import { SelectionBar } from './SelectionBar'
 import { ClockIcon } from './SidebarIcons'
@@ -34,12 +34,7 @@ export function useGroupLabel() {
   const { t, i18n } = useTranslation()
   return (g: DateGroup) => {
     if (g.kind === 'year') return String(g.year)
-    if (g.kind === 'monthOf') {
-      const name = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: 'long' }).format(
-        new Date(g.year, g.month, 1),
-      )
-      return name.charAt(0).toLocaleUpperCase(i18n.resolvedLanguage) + name.slice(1)
-    }
+    if (g.kind === 'monthOf') return formatMonthLong(g.year, g.month, i18n.resolvedLanguage)
     return t(`home.groups.${g.kind}`)
   }
 }

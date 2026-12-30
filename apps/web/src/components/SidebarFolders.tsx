@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@fixnote/ui'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   CornerDownRight,
   FolderPlus,
@@ -45,7 +46,12 @@ import {
 } from '../lib/folder-drag'
 import { useListRoute } from '../lib/layout'
 import { draggedNoteIds, isNoteDrag, moveNotes } from '../lib/note-drag'
-import { useFolderMutations, useFolders, useInvalidateNotes } from '../lib/queries'
+import {
+  prefetchNoteList,
+  useFolderMutations,
+  useFolders,
+  useInvalidateNotes,
+} from '../lib/queries'
 import { endSelection } from '../lib/selection'
 import { FolderShareDialog } from './FolderShareDialog'
 import { ChevronRight, FolderIcon, NewFolder, SharedFolder } from './SidebarIcons'
@@ -112,6 +118,25 @@ function NameInput({
 
 export function SidebarFolders() {
   const { t } = useTranslation()
+  const qc = useQueryClient()
+  const sort = useUi((s) => s.noteSort)
+  const hoverWarmTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(hoverWarmTimer.current), [])
+  const warmFolderNow = (id: string) => {
+    clearTimeout(hoverWarmTimer.current)
+    prefetchNoteList(qc, repo, { folderId: id, kind: 'notes' }, sort, true)
+  }
+  const scheduleWarmFolder = (id: string) => {
+    clearTimeout(hoverWarmTimer.current)
+    hoverWarmTimer.current = setTimeout(() => {
+      hoverWarmTimer.current = undefined
+      prefetchNoteList(qc, repo, { folderId: id, kind: 'notes' }, sort, true)
+    }, 75)
+  }
+  const cancelWarmFolder = () => {
+    clearTimeout(hoverWarmTimer.current)
+    hoverWarmTimer.current = undefined
+  }
   const folders = useFolders().data ?? EMPTY_FOLDERS
   const { create, rename, reorder, move, remove } = useFolderMutations()
   // The folder listed: on screen, or (notes layout) beside the open note.
@@ -513,7 +538,7 @@ export function SidebarFolders() {
           >
             <div
               className={cn(
-                'group flex h-full items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform,opacity,box-shadow] duration-150 ease-[var(--ease-apple)] hover:bg-sidebar-accent/70 active:scale-[0.988] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
+                'group flex h-full items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform,opacity,box-shadow] duration-75 ease-[var(--ease-apple)] hover:bg-sidebar-accent/70 active:scale-[0.988] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
                 active && !isNestTarget && 'bg-sidebar-accent font-medium text-foreground',
                 (dropOn === f.id || isNestTarget) &&
                   'bg-brand/12 text-foreground ring-1 ring-brand/55 ring-inset',
@@ -527,6 +552,10 @@ export function SidebarFolders() {
               <button
                 type="button"
                 onClick={() => navigate({ kind: 'folder', id: f.id })}
+                onPointerEnter={() => scheduleWarmFolder(f.id)}
+                onPointerLeave={cancelWarmFolder}
+                onPointerDown={() => warmFolderNow(f.id)}
+                onFocus={() => warmFolderNow(f.id)}
                 onDoubleClick={() => renameable(f) && setRenaming(f.id)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 py-1 text-left pointer-coarse:py-2"
               >

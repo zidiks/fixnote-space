@@ -38,11 +38,18 @@ import { acquireAttachmentUrl, releaseAttachmentUrl } from '../lib/attachments'
 import { useCommentAlerts } from '../lib/comments/store'
 import { useDb } from '../lib/db'
 import { platform } from '../lib/platform'
-import { useDeleteWithUndo, useFolders, useMoveNote, useSetPinned } from '../lib/queries'
+import {
+  useDeleteWithUndo,
+  useFolderMap,
+  useFolders,
+  useMoveNote,
+  useSetPinned,
+} from '../lib/queries'
 import { useNotePress } from '../lib/selection'
 import { formatCardDate } from '../lib/time'
 import { CheckSquareIcon, FolderIcon } from './SidebarIcons'
 import { exportSkillMarkdown } from './SkillDialogs'
+import { SLIDING_INDICATOR } from './SlidingIndicator'
 
 const LOCAL_IMG_SRC = /^(data:image\/|blob:)/i
 
@@ -270,10 +277,10 @@ function useMarks(
   opts?: { quietIcons?: boolean; hideShared?: boolean; hidePin?: boolean; hideComments?: boolean },
 ) {
   const { t } = useTranslation()
-  const folders = useFolders().data ?? []
+  const folderMap = useFolderMap()
   const subfolder =
     inFolder && note.folderId && note.folderId !== inFolder
-      ? folders.find((f) => f.id === note.folderId)?.name
+      ? folderMap.get(note.folderId)?.name
       : undefined
   const quiet = opts?.quietIcons
   return (
@@ -410,7 +417,7 @@ function NoteRowView({ note, inFolder, date = 'edited' }: ItemProps) {
         type="button"
         {...press.props}
         className={cn(
-          'flex w-full gap-4 px-4 py-3 text-left transition-[background-color,transform] duration-120 ease-out hover:bg-accent active:scale-[0.996] motion-reduce:transition-none motion-reduce:active:scale-100',
+          'flex w-full gap-4 px-4 py-3 text-left transition-[background-color,transform] duration-75 ease-out hover:bg-accent active:scale-[0.996] motion-reduce:transition-none motion-reduce:active:scale-100',
           itemClass,
         )}
       >
@@ -462,7 +469,7 @@ function NoteLineView({ note, inFolder, date = 'edited' }: ItemProps) {
         type="button"
         {...press.props}
         className={cn(
-          'flex h-10 w-full items-center gap-2.5 px-3 text-left text-sm transition-[background-color,transform] duration-120 ease-out hover:bg-accent active:scale-[0.996] motion-reduce:transition-none motion-reduce:active:scale-100',
+          'flex h-10 w-full items-center gap-2.5 px-3 text-left text-sm transition-[background-color,transform] duration-75 ease-out hover:bg-accent active:scale-[0.996] motion-reduce:transition-none motion-reduce:active:scale-100',
           itemClass,
         )}
       >
@@ -508,7 +515,7 @@ function NoteSnippetView({
   onOpen,
 }: ItemProps & { active?: boolean; excerpt?: React.ReactNode; onOpen?: () => void }) {
   const { t } = useTranslation()
-  const folders = useFolders().data ?? []
+  const folderMap = useFolderMap()
   const unreadComments = useCommentAlerts((s) =>
     note.sharedId ? s.bySharedId[note.sharedId] : undefined,
   )
@@ -521,10 +528,7 @@ function NoteSnippetView({
   const press = useNotePress(note, onOpen)
   const text = excerpt ?? note.excerpt
   const hasSubfolder = Boolean(
-    inFolder &&
-      note.folderId &&
-      note.folderId !== inFolder &&
-      folders.some((f) => f.id === note.folderId),
+    inFolder && note.folderId && note.folderId !== inFolder && folderMap.has(note.folderId),
   )
   const hasMeta = Boolean(
     note.type === 'daily' || note.skill || note.url || hasSubfolder || note.tasks,
@@ -538,7 +542,10 @@ function NoteSnippetView({
         aria-current={active ? 'page' : undefined}
         data-active={active ? 'true' : undefined}
         className={cn(
-          'relative flex w-full gap-3 rounded-lg px-4 pt-3 pb-3.5 text-left transition-[background-color,transform] duration-150 ease-[var(--ease-apple)] hover:bg-accent active:scale-[0.988] aria-[current=page]:bg-accent data-[selected]:bg-brand/10 motion-reduce:transition-none motion-reduce:active:scale-100',
+          'relative flex w-full gap-3 rounded-lg px-4 pt-3 pb-3.5 text-left transition-[background-color,transform] duration-75 ease-[var(--ease-apple)] hover:bg-accent/70 active:scale-[0.988] data-[selected]:bg-brand/10 motion-reduce:transition-none motion-reduce:active:scale-100',
+          SLIDING_INDICATOR
+            ? 'aria-[current=page]:hover:bg-transparent'
+            : 'aria-[current=page]:bg-accent',
           itemClass,
         )}
       >

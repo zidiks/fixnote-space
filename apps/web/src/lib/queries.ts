@@ -1,4 +1,5 @@
 import {
+  type Folder,
   type Note,
   type NoteCursor,
   type NoteFilter,
@@ -44,6 +45,77 @@ export const keys = {
 }
 
 const PAGE = 30
+
+/**
+ * Hover-intent + pointerdown prefetch: sweeping the cursor rapidly across 20 folders/cards fires
+ * 0 SQLite queries, pausing ≥75ms warms it silently, and pressing the button (`pointerdown`, ~70ms
+ * before `click`) always warms the exact clicked target before navigation starts.
+ */
+const PREFETCH_HOVER_MS = 75
+
+export function usePrefetchIntent(warm: (() => void) | undefined) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const warmRef = useRef(warm)
+  warmRef.current = warm
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  return {
+    onPointerEnter: () => {
+      if (!warmRef.current) return
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => {
+        timer.current = undefined
+        warmRef.current?.()
+      }, PREFETCH_HOVER_MS)
+    },
+    onPointerLeave: () => {
+      clearTimeout(timer.current)
+      timer.current = undefined
+    },
+    onPointerDown: () => {
+      clearTimeout(timer.current)
+      timer.current = undefined
+      warmRef.current?.()
+    },
+    onFocus: () => {
+      warmRef.current?.()
+    },
+  }
+}
+
+/** Warms a folder/section's first page + pinned query on sidebar hover so clicking switches in 0ms. */
+export function prefetchNoteList(
+  qc: QueryClient,
+  repo: NotesRepo,
+  filter: NoteFilter,
+  sort: NoteSort,
+  pinnedFirst = true,
+) {
+  const listFilter = pinnedFirst ? { ...filter, pinned: false } : filter
+  const listKey = [...keys.list(listFilter), sort]
+  if (qc.getQueryData(listKey) === undefined) {
+    void qc.prefetchInfiniteQuery({
+      queryKey: listKey,
+      queryFn: ({ pageParam }) =>
+        repo.listNotes({ filter: listFilter, sort, cursor: pageParam, limit: PAGE }),
+      initialPageParam: null as NoteCursor | null,
+      staleTime: 30_000,
+    })
+  }
+  if (pinnedFirst) {
+    const pinnedFilter = { ...filter, pinned: true }
+    const pinnedKey = [...keys.list(pinnedFilter), sort]
+    if (qc.getQueryData(pinnedKey) === undefined) {
+      void qc.prefetchQuery({
+        queryKey: pinnedKey,
+        queryFn: async () =>
+          (await repo.listNotes({ filter: pinnedFilter, sort, limit: 200 })).items,
+        staleTime: 30_000,
+      })
+    }
+  }
+}
 
 export function useNotesInfinite(filter: NoteFilter, sort: NoteSort = 'edited') {
   const repo = useRepo()
@@ -209,6 +281,18 @@ export function useSkillRevisions(noteId: string | null) {
   })
 }
 
+const EMPTY_FOLDER_MAP = new Map<string, Folder>()
+const folderMapCache = new WeakMap<readonly Folder[], Map<string, Folder>>()
+
+function indexFolders(folders: readonly Folder[]): Map<string, Folder> {
+  const cached = folderMapCache.get(folders)
+  if (cached) return cached
+  const map = new Map<string, Folder>()
+  for (const f of folders) map.set(f.id, f)
+  folderMapCache.set(folders, map)
+  return map
+}
+
 export function useFolders() {
   const repo = useRepo()
   return useQuery({
@@ -216,6 +300,12 @@ export function useFolders() {
     queryFn: () => repo.navigation(),
     select: (data) => data.folders,
   })
+}
+
+/** O(1) folder lookup map cached per folders array reference (avoids linear scans in every NoteCard). */
+export function useFolderMap(): Map<string, Folder> {
+  const folders = useFolders().data
+  return folders ? indexFolders(folders) : EMPTY_FOLDER_MAP
 }
 
 /** One search until the field is cleared or dismissed. Only count a settled, visible empty state. */

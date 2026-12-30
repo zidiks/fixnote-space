@@ -82,6 +82,13 @@
   a {
     -webkit-user-drag: none;
   }
+  button,
+  [role="button"],
+  [role="menuitem"],
+  [role="option"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
 
   /*
    * Phones: the app fills what is visible, above the on-screen keyboard (--vv-* from
@@ -1642,8 +1649,7 @@ html[data-apple="true"] .fixnote-editor.ProseMirror {
 }
 .fixnote-editor .fixnote-app-topbar[hidden],
 .fixnote-editor .fixnote-app-card[hidden],
-.fixnote-editor .fixnote-app-placeholder[hidden],
-.fixnote-editor .fixnote-app-resize-layer[hidden] {
+.fixnote-editor .fixnote-app-placeholder[hidden] {
   display: none;
 }
 .fixnote-editor .fixnote-app-title {
@@ -1728,73 +1734,6 @@ html[data-apple="true"] .fixnote-editor.ProseMirror {
   border: 0;
   background: transparent;
   overflow: hidden;
-}
-.fixnote-editor .fixnote-app-card.is-resizing .fixnote-app-frame {
-  pointer-events: none;
-}
-.fixnote-editor .fixnote-app-resize-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 150ms var(--ease-apple);
-}
-.fixnote-editor .fixnote-app-wrap:hover .fixnote-app-resize-layer,
-.fixnote-editor .fixnote-app-card.is-resizing .fixnote-app-resize-layer {
-  opacity: 1;
-}
-.fixnote-editor .fixnote-app-resize-bar {
-  position: absolute;
-  left: 50%;
-  bottom: 4px;
-  width: 38px;
-  height: 4px;
-  transform: translateX(-50%);
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-foreground) 55%, transparent);
-  cursor: ns-resize;
-  pointer-events: auto;
-  transition: background-color 120ms ease;
-}
-.fixnote-editor .fixnote-app-resize-bar::after {
-  content: "";
-  position: absolute;
-  inset: -10px -16px -6px;
-}
-.fixnote-editor .fixnote-app-resize-bar:hover,
-.fixnote-editor .fixnote-app-card.is-resizing .fixnote-app-resize-bar {
-  background: color-mix(in oklch, var(--color-foreground) 80%, transparent);
-}
-.fixnote-editor .fixnote-app-corner {
-  position: absolute;
-  bottom: 3px;
-  width: 13px;
-  height: 13px;
-  pointer-events: auto;
-  border-bottom: 2.5px solid color-mix(in oklch, var(--color-foreground) 55%, transparent);
-  transition: border-color 120ms ease;
-}
-.fixnote-editor .fixnote-app-corner::after {
-  content: "";
-  position: absolute;
-  inset: -8px;
-}
-.fixnote-editor .fixnote-app-corner-bl {
-  left: 3px;
-  border-left: 2.5px solid color-mix(in oklch, var(--color-foreground) 55%, transparent);
-  border-radius: 0 0 0 4px;
-  cursor: nesw-resize;
-}
-.fixnote-editor .fixnote-app-corner-br {
-  right: 3px;
-  border-right: 2.5px solid color-mix(in oklch, var(--color-foreground) 55%, transparent);
-  border-radius: 0 0 4px 0;
-  cursor: nwse-resize;
-}
-.fixnote-editor .fixnote-app-corner:hover,
-.fixnote-editor .fixnote-app-card.is-resizing .fixnote-app-corner {
-  border-color: color-mix(in oklch, var(--color-foreground) 85%, transparent);
 }
 .fixnote-editor .fixnote-app-placeholder {
   display: flex;

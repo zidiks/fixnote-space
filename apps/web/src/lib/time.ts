@@ -16,6 +16,7 @@ let cached:
       time: Intl.DateTimeFormat
       date: Intl.DateTimeFormat
       year: Intl.DateTimeFormat
+      monthLong: Intl.DateTimeFormat
     }
   | undefined
 function formatters(lang: string | undefined) {
@@ -26,6 +27,7 @@ function formatters(lang: string | undefined) {
       time: new Intl.DateTimeFormat(lang, { timeStyle: 'short' }),
       date: new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }),
       year: new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric' }),
+      monthLong: new Intl.DateTimeFormat(lang, { month: 'long' }),
     }
   return cached
 }
@@ -85,6 +87,12 @@ export function formatCardDate(ts: number, lang: string | undefined, now = new D
   const f = formatters(lang)
   if (sameDay) return f.time.format(d)
   return (d.getFullYear() === now.getFullYear() ? f.date : f.year).format(d)
+}
+
+/** Capitalized localized month name using the cached Intl formatter (0 allocations per section). */
+export function formatMonthLong(year: number, month: number, lang: string | undefined): string {
+  const name = formatters(lang).monthLong.format(new Date(year, month, 1))
+  return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1)
 }
 
 export function startOfDay(d = new Date()): number {

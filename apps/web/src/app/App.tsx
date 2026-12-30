@@ -39,6 +39,7 @@ import { AssistantProvider } from '../lib/assistant/provider'
 import { DbProvider, useDb } from '../lib/db'
 import { askExtension, parseExtensionLink, takeExtensionParam } from '../lib/extension-connect'
 import { useExternalChanges } from '../lib/external-changes'
+import { loadFontsForMode } from '../lib/fonts'
 import { receiveGift, takeGift, useGift } from '../lib/gifts'
 import { isInvitesLink, takeInvitesParam } from '../lib/invites-link'
 import { kvStore } from '../lib/kv'
@@ -369,7 +370,23 @@ function AppShell() {
   // The app is on screen: the desktop window may appear (it waits hidden until now).
   useEffect(() => appShown(), [])
 
-  useEffect(() => applyFontMode(fontMode), [fontMode])
+  // Prewarm the lazy NoteView + Tiptap chunk during idle so the very first note click opens with 0ms chunk lag.
+  useEffect(() => {
+    const warm = () => {
+      void import('../components/NoteView')
+    }
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(warm, { timeout: 1200 })
+      return () => cancelIdleCallback(id)
+    }
+    const timer = setTimeout(warm, 350)
+    return () => clearTimeout(timer)
+  }, [])
+
+  useEffect(() => {
+    applyFontMode(fontMode)
+    loadFontsForMode(fontMode)
+  }, [fontMode])
 
   useEffect(() => {
     applyTheme(theme)
@@ -523,7 +540,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <PlatformProvider>
-        <TooltipProvider>
+        <TooltipProvider delayDuration={400} skipDelayDuration={250}>
           <DbProvider>
             <AccountProvider>
               <AssistantProvider>

@@ -219,7 +219,6 @@ export function createAppBlockNodeView(
   let lastExecutable = ''
   let lastThemeMode: AppThemeMode = 'auto'
   let pendingAutoHeight: number | null = null
-  let manualResizing = false
   let stateTimer: ReturnType<typeof setTimeout> | undefined
   let lastToastAt = 0
   let destroyed = false
@@ -321,77 +320,7 @@ export function createAppBlockNodeView(
     errorBar.append(fixBtn)
   }
 
-  // Bottom + corner Notion-style resize handles (drag height, double-click resets to auto).
-  const resizeHandles = document.createElement('div')
-  resizeHandles.className = 'fixnote-app-resize-layer'
-  const bottomBar = document.createElement('div')
-  bottomBar.className = 'fixnote-app-resize-bar'
-  bottomBar.title = i18n.t('appBlock.resizeHint')
-  const cornerBl = document.createElement('div')
-  cornerBl.className = 'fixnote-app-corner fixnote-app-corner-bl'
-  cornerBl.title = i18n.t('appBlock.resizeHint')
-  const cornerBr = document.createElement('div')
-  cornerBr.className = 'fixnote-app-corner fixnote-app-corner-br'
-  cornerBr.title = i18n.t('appBlock.resizeHint')
-  resizeHandles.append(bottomBar, cornerBl, cornerBr)
-
-  const bindHeightResize = (handle: HTMLElement) => {
-    handle.addEventListener('dblclick', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (!editor.isEditable) return
-      updateBlock({ height: null })
-      if (iframeEl?.contentWindow && iframeToken) {
-        iframeEl.contentWindow.postMessage(
-          { type: 'fixnote:resize-request', token: iframeToken },
-          '*',
-        )
-      }
-      mountIframe(true)
-    })
-    handle.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !editor.isEditable || !iframeEl) return
-      e.preventDefault()
-      e.stopPropagation()
-      handle.setPointerCapture(e.pointerId)
-      const startY = e.clientY
-      const startH = iframeEl.getBoundingClientRect().height || 240
-      let nextH = Math.round(startH)
-      let raf = 0
-      manualResizing = true
-      card.classList.add('is-resizing')
-      const onMove = (ev: PointerEvent) => {
-        nextH = Math.round(
-          Math.max(APP_MIN_HEIGHT, Math.min(APP_MAX_HEIGHT, startH + (ev.clientY - startY))),
-        )
-        if (!raf) {
-          raf = requestAnimationFrame(() => {
-            raf = 0
-            if (iframeEl) iframeEl.style.height = `${nextH}px`
-          })
-        }
-      }
-      const onUp = () => {
-        if (raf) cancelAnimationFrame(raf)
-        manualResizing = false
-        card.classList.remove('is-resizing')
-        handle.removeEventListener('pointermove', onMove)
-        handle.removeEventListener('pointerup', onUp)
-        handle.removeEventListener('pointercancel', onUp)
-        if (Math.abs(nextH - startH) >= 4) {
-          updateBlock({ height: nextH })
-        }
-      }
-      handle.addEventListener('pointermove', onMove)
-      handle.addEventListener('pointerup', onUp)
-      handle.addEventListener('pointercancel', onUp)
-    })
-  }
-  bindHeightResize(bottomBar)
-  bindHeightResize(cornerBl)
-  bindHeightResize(cornerBr)
-
-  card.append(previewPane, errorBar, resizeHandles)
+  card.append(previewPane, errorBar)
 
   // ── Empty placeholder bar ("Create or upload HTML", Notion image 4) ────
   const placeholder = document.createElement('button')
@@ -637,7 +566,6 @@ export function createAppBlockNodeView(
     placeholder.hidden = !empty
     titleEl.textContent = meta.title.trim() || i18n.t('appBlock.untitled')
     expandBtn.hidden = !consented
-    resizeHandles.hidden = !editor.isEditable || !consented || empty
   }
 
   const renderConsentGate = (bytes: number) => {
@@ -778,7 +706,7 @@ export function createAppBlockNodeView(
 
   // Apply buffered auto-height once window or column resize settles (zero reflow mid-drag).
   const unsubResizeSettled = onResizeSettled(() => {
-    if (destroyed || manualResizing || pendingAutoHeight === null || !iframeEl) return
+    if (destroyed || pendingAutoHeight === null || !iframeEl) return
     const { meta } = readNodeData(current)
     const h = pendingAutoHeight
     pendingAutoHeight = null
@@ -794,7 +722,7 @@ export function createAppBlockNodeView(
     if (!msg) return
     switch (msg.type) {
       case 'fixnote:resize': {
-        if (manualResizing || readNodeData(current).meta.height !== null) return
+        if (readNodeData(current).meta.height !== null) return
         const h = Math.max(APP_MIN_HEIGHT, Math.min(APP_MAX_HEIGHT, Math.round(msg.height)))
         if (isResizing()) {
           pendingAutoHeight = h
@@ -925,7 +853,7 @@ export function createAppBlockNodeView(
       const target = event.target instanceof Element ? event.target : null
       return Boolean(
         target?.closest(
-          '.fixnote-app-topbar, .fixnote-app-gate, .fixnote-app-error, .fixnote-app-placeholder, .fixnote-app-resize-layer',
+          '.fixnote-app-topbar, .fixnote-app-gate, .fixnote-app-error, .fixnote-app-placeholder',
         ),
       )
     },

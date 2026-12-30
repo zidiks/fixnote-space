@@ -3,28 +3,25 @@
     "version": "0.2.50",
     "date": "2026-12-30",
     "summary": {
-      "ru": "Мгновенное переключение заметок, ещё более плавный скролл и ресайз, обновлённые Mermaid-диаграммы и HTML-виджеты.",
-      "en": "Instant note switching, smoother scrolling and resizing, plus Notion-inspired Mermaid diagrams and HTML widgets.",
-      "es": "Cambio instantáneo de notas, desplazamiento y redimensionado más fluidos, y diagramas Mermaid y widgets HTML renovados."
+      "ru": "Мгновенное переключение заметок с плавной анимацией, быстрый скролл и ресайз, обновлённые Mermaid-диаграммы.",
+      "en": "Instant note switching with smooth spring transitions, faster scrolling and resizing, plus Notion-style Mermaid diagrams.",
+      "es": "Cambio instantáneo de notas con transiciones suaves, desplazamiento y redimensionado más rápidos, y diagramas Mermaid renovados."
     },
     "notes": {
       "ru": [
-        "Переключение между заметками теперь происходит мгновенно: редактор переиспользуется без пересоздания, а карточки прогреваются в кэш при наведении и просмотре соседних заметок.",
+        "Переключение между заметками и папками теперь происходит мгновенно: редактор переиспользуется без пересоздания с плавной Apple-анимацией перехода, а карточки, папки и соседние заметки прогреваются заранее.",
         "Скролл стал быстрее и получил мягкую верхнюю фейдаут-маску на «Обзоре» и всех остальных экранах, а ресайз окна и колонок откладывает перерисовку тяжёлых блоков и оглавления до завершения перетаскивания.",
-        "Обновили визуал Mermaid-диаграмм: чистая карточка без шума при наборе текста, всплывающая пилюля-тулбар при наведении, бесшовный Split-режим с подсветкой синтаксиса и боковые ручки ширины.",
-        "Переработали интерактивные HTML-виджеты: добавили окно создания с загрузкой .html, перетаскиванием и 6 AI-пресетами (Слайды, Дашборд, Отчёт, Объяснение, Прототип, Игра), минималистичную шапку и удобные ручки изменения высоты."
+        "Обновили визуал Mermaid-диаграмм: чистая карточка без шума при наборе текста, всплывающая пилюля-тулбар при наведении, бесшовный Split-режим с подсветкой синтаксиса и боковые ручки ширины."
       ],
       "en": [
-        "Switching between notes is now near-instant: the solo editor stays warm across switches while hovered and neighboring notes prefetch from local storage.",
-        "Scrolling is faster everywhere with a soft top fade mask on Overview and all list panes, and window/column resizing defers heavy widget and outline recalculations until drag settles.",
-        "Refined Mermaid diagram blocks with a clean chromeless canvas while typing, a floating hover pill toolbar, seamless Split view with syntax highlighting, and side width handles.",
-        "Redesigned interactive HTML widgets with a creator modal (.html upload/drop + 6 AI presets: Slides, Dashboard, Report, Explainer, Prototype, Game), minimal external topbar, and drag-to-resize height handles."
+        "Switching between notes and folders is now near-instant with a smooth spring glide: the solo editor stays warm across switches while hovered folders, cards, and neighboring notes prefetch from local storage.",
+        "Scrolling is faster everywhere with a soft top fade mask on Overview and all list panes, and window/column resizing defers heavy block and outline recalculations until drag settles.",
+        "Refined Mermaid diagram blocks with a clean chromeless canvas while typing, a floating hover pill toolbar, seamless Split view with syntax highlighting, and side width handles."
       ],
       "es": [
-        "Cambiar de nota ahora es casi instantáneo: el editor se reutiliza sin reconstruirse y las notas cercanas o señaladas se precargan en caché.",
+        "Cambiar entre notas y carpetas ahora es casi instantáneo con una transición suave: el editor se reutiliza sin reconstruirse mientras carpetas y notas cercanas se precargan en caché.",
         "El desplazamiento es más rápido y añade un desvanecido superior suave en Resumen y demás vistas, mientras el redimensionado aplaza bloques pesados y el esquema hasta soltar.",
-        "Renovamos los diagramas Mermaid con un lienzo limpio sin ruido al escribir, barra flotante al pasar el cursor, vista Split con resaltado y tiradores laterales de ancho.",
-        "Rediseñamos los widgets HTML interactivos con un modal de creación (subida/arrastre .html y 6 plantillas de IA), cabecera externa mínima y tiradores para ajustar la altura."
+        "Renovamos los diagramas Mermaid con un lienzo limpio sin ruido al escribir, barra flotante al pasar el cursor, vista Split con resaltado y tiradores laterales de ancho."
       ]
     }
   },

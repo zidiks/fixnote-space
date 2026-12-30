@@ -6,7 +6,7 @@ import { create } from 'zustand'
 import { useUi } from '../app/store'
 import { useRepo } from './db'
 import { startNoteDrag } from './note-drag'
-import { prefetchNote } from './queries'
+import { prefetchNote, usePrefetchIntent } from './queries'
 import { isTouch } from './touch'
 
 /**
@@ -60,6 +60,7 @@ export function useNotePress(note: NoteSummary, onOpen?: () => void) {
   const pressed = useRef(false)
 
   const warm = () => prefetchNote(qc, repo, note.id)
+  const prefetch = usePrefetchIntent(warm)
 
   const cancel = () => {
     clearTimeout(timer.current)
@@ -75,8 +76,8 @@ export function useNotePress(note: NoteSummary, onOpen?: () => void) {
     // What the Delete key removes (`delete-key.ts`).
     'data-note-id': note.id,
     draggable: draggable || undefined,
-    onPointerEnter: warm,
-    onFocus: warm,
+    onPointerEnter: prefetch.onPointerEnter,
+    onFocus: prefetch.onFocus,
     onDragStart: (e: React.DragEvent) => {
       if (!draggable) return
       cancel()
@@ -85,7 +86,7 @@ export function useNotePress(note: NoteSummary, onOpen?: () => void) {
     },
     onPointerDown: (e: React.PointerEvent) => {
       if (e.button !== 0) return
-      warm()
+      prefetch.onPointerDown()
       pressed.current = false
       start.current = { x: e.clientX, y: e.clientY }
       // Touch: the long press is ours, not the right-click menu's (Radix opens it on a long touch).
@@ -103,7 +104,10 @@ export function useNotePress(note: NoteSummary, onOpen?: () => void) {
       if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > MOVE_PX) cancel()
     },
     onPointerUp: cancel,
-    onPointerLeave: cancel,
+    onPointerLeave: () => {
+      prefetch.onPointerLeave()
+      cancel()
+    },
     onPointerCancel: cancel,
     onContextMenu: (e: React.MouseEvent) => {
       // A long touch also fires contextmenu on Android: it picked the note already.
