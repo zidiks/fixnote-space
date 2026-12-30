@@ -42,23 +42,29 @@ export function VirtualList<T>({
     if (!parent) return
     setScroll(parent)
     const scroller = parent
+    let frame = 0
     const measure = () => {
-      if (root.current)
-        setMargin(
-          Math.round(
-            root.current.getBoundingClientRect().top -
-              scroller.getBoundingClientRect().top +
-              scroller.scrollTop,
-          ),
-        )
+      frame = 0
+      if (!root.current) return
+      const next = Math.round(
+        root.current.getBoundingClientRect().top -
+          scroller.getBoundingClientRect().top +
+          scroller.scrollTop,
+      )
+      setMargin((prev) => (prev === next ? prev : next))
+    }
+    const scheduleMeasure = () => {
+      if (frame) return
+      frame = requestAnimationFrame(measure)
     }
     measure()
-    const resize = new ResizeObserver(measure)
+    const resize = new ResizeObserver(scheduleMeasure)
     resize.observe(scroller)
     // Navigation entries above the list can appear without changing either observed size.
-    const children = new MutationObserver(measure)
+    const children = new MutationObserver(scheduleMeasure)
     children.observe(scroller, { childList: true })
     return () => {
+      cancelAnimationFrame(frame)
       resize.disconnect()
       children.disconnect()
     }
@@ -170,10 +176,16 @@ export function useCardColumns() {
     window.innerWidth >= 1024 ? 3 : window.innerWidth >= 640 ? 2 : 1,
   )
   useLayoutEffect(() => {
-    const update = () =>
-      setColumns(window.innerWidth >= 1024 ? 3 : window.innerWidth >= 640 ? 2 : 1)
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
+    const mqLg = window.matchMedia('(min-width: 1024px)')
+    const mqSm = window.matchMedia('(min-width: 640px)')
+    const update = () => setColumns(mqLg.matches ? 3 : mqSm.matches ? 2 : 1)
+    update()
+    mqLg.addEventListener('change', update)
+    mqSm.addEventListener('change', update)
+    return () => {
+      mqLg.removeEventListener('change', update)
+      mqSm.removeEventListener('change', update)
+    }
   }, [])
   return columns
 }

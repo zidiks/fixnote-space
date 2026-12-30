@@ -252,11 +252,23 @@ export function NoteOutline({
   // Track NoteView container width so the rail hides cleanly in narrow panes (Notes 2-col, Chat open, mobile).
   useEffect(() => {
     if (!portal) return
-    const update = () => setWideEnough(portal.clientWidth >= MIN_CONTAINER_WIDTH)
-    update()
-    const ro = new ResizeObserver(update)
+    let frame = 0
+    let latestWidth = portal.clientWidth
+    setWideEnough(latestWidth >= MIN_CONTAINER_WIDTH)
+    const ro = new ResizeObserver((entries) => {
+      const nextWidth = entries[0]?.contentRect.width ?? portal.clientWidth
+      latestWidth = nextWidth
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        setWideEnough(latestWidth >= MIN_CONTAINER_WIDTH)
+      })
+    })
     ro.observe(portal)
-    return () => ro.disconnect()
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+    }
   }, [portal])
 
   // Keep headings synced with document edits (debounced so typing stays silky smooth).
@@ -332,9 +344,7 @@ export function NoteOutline({
     scrollContainer.addEventListener('scrollend', onScrollEnd, { passive: true })
     scrollContainer.addEventListener('wheel', cancelJumpLock, { passive: true })
     scrollContainer.addEventListener('touchstart', cancelJumpLock, { passive: true })
-    const ro = new ResizeObserver(() => {
-      if (!jumpLock.current) computeActive()
-    })
+    const ro = new ResizeObserver(onScroll)
     ro.observe(scrollContainer)
     return () => {
       scrollContainer.removeEventListener('scroll', onScroll)

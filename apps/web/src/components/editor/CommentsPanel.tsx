@@ -19,8 +19,8 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { docking, useUi } from '../../app/store'
 import { colorFor, initials, onColor } from '../../lib/collab/people'
+import { useDocking } from '../../lib/layout'
 import { formatRelative } from '../../lib/time'
 import { type AnchorRect, type CapturedAnchor, findScrollParent } from './comments-highlight'
 
@@ -604,11 +604,7 @@ export function CommentsLayer({
   const { t, i18n } = useTranslation()
   const [tab, setTab] = useState<'open' | 'resolved'>('open')
   const [replyingId, setReplyingId] = useState<string | null>(null)
-  const narrow = useUi((s) => s.narrow)
-  const width = useUi((s) => s.width)
-  const layout = useUi((s) => s.layout)
-  const listWidth = useUi((s) => s.listWidth)
-  const overlay = docking({ narrow, width, layout, listWidth, chatOpen: true }).chatOverlay
+  const { chatOverlay: overlay } = useDocking()
 
   const openThreads = useMemo(() => threads.filter((th) => th.status === 'open'), [threads])
   const resolvedThreads = useMemo(() => threads.filter((th) => th.status === 'resolved'), [threads])

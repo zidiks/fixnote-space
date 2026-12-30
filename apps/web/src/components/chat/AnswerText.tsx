@@ -1,11 +1,25 @@
 import type { StoredCitation } from '@fixnote/core'
-import { type CSSProperties, Fragment, memo, type ReactNode } from 'react'
+import { useTranslation } from '@fixnote/i18n'
+import { Check, Copy, Maximize2 } from 'lucide-react'
+import {
+  type CSSProperties,
+  Fragment,
+  memo,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { RevealClock } from '../../lib/reveal'
+import { readFixnoteTheme, subscribeFixnoteTheme } from '../editor/app-sandbox'
+import { openMermaidLightbox } from '../editor/mermaid-block'
+import { isMermaidLanguage, mountMermaidSvg, renderMermaidSvg } from '../editor/mermaid-render'
 
 /**
- * A small, safe Markdown subset for assistant answers: paragraphs, lists, headings, **bold**,
- * *italic*, `code`, and [n] citations as buttons. Everything becomes React elements; model output
- * never reaches innerHTML.
+ * A small, safe Markdown subset for assistant answers: paragraphs, lists, headings, fenced code
+ * blocks (including live Mermaid diagrams), **bold**, *italic*, `code`, and [n] citations as
+ * buttons. Everything becomes React elements (and sanitized SVG DOM for Mermaid); model output
+ * never reaches raw innerHTML.
  *
  * While an answer types itself in (`clock`), each word is a span keyed by where it starts in the
  * answer and fades in when it is shown; a word that re-mounts (a paragraph turning into a list,
@@ -97,6 +111,33 @@ function inline(text: string, start: number, ctx: Ctx): ReactNode[] {
 }
 
 const LIST_MARK = /^\s*(?:[-*•]|\d+[.)])\s+/
+const FENCE_RE = /^```([^\n`]*)\r?\n([\s\S]*?)\r?\n```[ \t]*$/gm
+
+type Segment =
+  | { kind: 'prose'; src: string; at: number }
+  | { kind: 'code'; lang: string; code: string; at: number }
+
+function splitFences(text: string): Segment[] {
+  const out: Segment[] = []
+  let last = 0
+  for (const m of text.matchAll(FENCE_RE)) {
+    const at = m.index ?? 0
+    if (at > last) {
+      out.push({ kind: 'prose', src: text.slice(last, at), at: last })
+    }
+    out.push({
+      kind: 'code',
+      lang: (m[1] ?? '').trim(),
+      code: m[2] ?? '',
+      at,
+    })
+    last = at + m[0].length
+  }
+  if (last < text.length || out.length === 0) {
+    out.push({ kind: 'prose', src: text.slice(last), at: last })
+  }
+  return out
+}
 
 /** Splits `text` at `sep`, keeping where each piece starts. */
 function pieces(text: string, sep: RegExp, start: number): { src: string; at: number }[] {
@@ -110,6 +151,113 @@ function pieces(text: string, sep: RegExp, start: number): { src: string; at: nu
   out.push({ src: text.slice(last), at: start + last })
   return out
 }
+
+const ChatMermaidBlock = memo(function ChatMermaidBlock({ code }: { code: string }) {
+  const { t } = useTranslation()
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const [svg, setSvg] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [themeMode, setThemeMode] = useState(() => readFixnoteTheme().mode)
+
+  useEffect(() => subscribeFixnoteTheme((snap) => setThemeMode(snap.mode)), [])
+
+  useEffect(() => {
+    let alive = true
+    void renderMermaidSvg(code, themeMode).then((res) => {
+      if (!alive) return
+      if (res.ok) {
+        setSvg(res.svg)
+        setError(null)
+        if (canvasRef.current) mountMermaidSvg(canvasRef.current, res.svg, { fitWidth: true })
+      } else {
+        setSvg(null)
+        setError(res.error || t('mermaid.syntaxError'))
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [code, themeMode, t])
+
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-2.5 py-1 text-[11px] text-muted-foreground">
+        <span className="font-medium">{t('mermaid.label')}</span>
+        <div className="flex items-center gap-0.5">
+          {svg ? (
+            <button
+              type="button"
+              onClick={() => openMermaidLightbox(svg, code)}
+              title={t('mermaid.expand')}
+              aria-label={t('mermaid.expand')}
+              className="flex size-6 items-center justify-center rounded-md hover:bg-accent hover:text-foreground"
+            >
+              <Maximize2 className="size-3" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard
+                .writeText(code)
+                .then(() => {
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1500)
+                })
+                .catch(() => undefined)
+            }}
+            title={t('mermaid.copyCode')}
+            aria-label={t('mermaid.copyCode')}
+            className="flex size-6 items-center justify-center rounded-md hover:bg-accent hover:text-foreground"
+          >
+            {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+          </button>
+        </div>
+      </div>
+      {error ? (
+        <pre className="overflow-x-auto p-2.5 font-mono text-xs leading-relaxed text-foreground">
+          <code>{code}</code>
+        </pre>
+      ) : (
+        <div ref={canvasRef} className="flex justify-center overflow-x-auto p-3" />
+      )}
+    </div>
+  )
+})
+
+const ChatCodeBlock = memo(function ChatCodeBlock({ lang, code }: { lang: string; code: string }) {
+  const { t } = useTranslation()
+  const [copied, setCopied] = useState(false)
+  if (isMermaidLanguage(lang)) return <ChatMermaidBlock code={code} />
+  return (
+    <div className="overflow-hidden rounded-lg border bg-muted/60">
+      <div className="flex items-center justify-between gap-2 px-2.5 pt-1.5 text-[11px] text-muted-foreground">
+        <span className="font-mono lowercase">{lang || 'code'}</span>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(code)
+              .then(() => {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              })
+              .catch(() => undefined)
+          }}
+          title={t('menu.copy')}
+          aria-label={t('menu.copy')}
+          className="flex size-6 items-center justify-center rounded-md hover:bg-accent hover:text-foreground"
+        >
+          {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+        </button>
+      </div>
+      <pre className="overflow-x-auto px-3 pt-1 pb-2.5 font-mono text-xs leading-relaxed">
+        <code>{code}</code>
+      </pre>
+    </div>
+  )
+})
 
 const Block = memo(function Block({
   src,
@@ -186,21 +334,35 @@ export function AnswerText({
   /** Shows a caret after the last word. */
   typing?: boolean
 }) {
-  const blocks = pieces(text, /\n\s*\n/g, 0)
+  const segments = splitFences(text)
   return (
     <div data-selectable className="space-y-2 text-[14px] leading-relaxed">
-      {blocks.map((b, bi) => (
-        <Block
-          // biome-ignore lint/suspicious/noArrayIndexKey: blocks only grow at the end
-          key={bi}
-          src={b.src}
-          at={b.at}
-          citations={citations}
-          onCite={onCite}
-          clock={clock}
-          tail={typing && bi === blocks.length - 1 ? <Caret /> : undefined}
-        />
-      ))}
+      {segments.map((seg, si) => {
+        const isLastSeg = si === segments.length - 1
+        if (seg.kind === 'code') {
+          return (
+            <Fragment key={`code-${seg.at}`}>
+              <ChatCodeBlock lang={seg.lang} code={seg.code} />
+              {typing && isLastSeg ? <Caret /> : null}
+            </Fragment>
+          )
+        }
+        const blocks = pieces(seg.src, /\n\s*\n/g, seg.at).filter(
+          (b, idx, arr) => b.src.trim() || (isLastSeg && idx === arr.length - 1 && typing),
+        )
+        return blocks.map((b, bi) => (
+          <Block
+            // biome-ignore lint/suspicious/noArrayIndexKey: blocks only grow at the end
+            key={`prose-${seg.at}-${bi}`}
+            src={b.src}
+            at={b.at}
+            citations={citations}
+            onCite={onCite}
+            clock={clock}
+            tail={typing && isLastSeg && bi === blocks.length - 1 ? <Caret /> : undefined}
+          />
+        ))
+      })}
     </div>
   )
 }

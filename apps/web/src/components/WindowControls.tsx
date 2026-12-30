@@ -10,15 +10,25 @@ export function WindowControls({ controls }: { controls: Controls }) {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
     let alive = true
-    const sync = () => void controls.isMaximized().then((m) => alive && setMaximized(m))
+    const sync = () =>
+      void controls
+        .isMaximized()
+        .then((m) => alive && setMaximized((prev) => (prev === m ? prev : m)))
+    // Debounce resize notifications so dragging the window border doesn't flood native Win32 IPC.
+    const onResized = () => {
+      clearTimeout(timer)
+      timer = setTimeout(sync, 100)
+    }
     sync()
-    void controls.onResized(sync).then((u) => {
+    void controls.onResized(onResized).then((u) => {
       if (alive) unlisten = u
       else u()
     })
     return () => {
       alive = false
+      clearTimeout(timer)
       unlisten?.()
     }
   }, [controls])
@@ -41,7 +51,13 @@ export function WindowControls({ controls }: { controls: Controls }) {
       <button
         type="button"
         className={btn}
-        onClick={() => void controls.toggleMaximize()}
+        onClick={() =>
+          void controls
+            .toggleMaximize()
+            .then(() =>
+              controls.isMaximized().then((m) => setMaximized((prev) => (prev === m ? prev : m))),
+            )
+        }
         aria-label={maximized ? t('window.restore') : t('window.maximize')}
       >
         {maximized ? (

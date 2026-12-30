@@ -529,7 +529,7 @@ export function NoteView({ id }: { id: string }) {
         }}
         className={cn('min-h-0 flex-1 overflow-y-auto', bodyScrolled && 'fx-scroll-fade-top')}
       >
-        <div className="mx-auto w-full max-w-3xl px-6 pb-32 sm:px-10">
+        <div className="fx-view-enter mx-auto w-full max-w-3xl px-6 pb-32 sm:px-10">
           {n.type === 'daily' && n.dailyDate ? <DailyBar note={n} /> : null}
           <ConflictBanner note={n} />
           {(() => {

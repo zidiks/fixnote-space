@@ -43,6 +43,7 @@ import { receiveGift, takeGift, useGift } from '../lib/gifts'
 import { isInvitesLink, takeInvitesParam } from '../lib/invites-link'
 import { kvStore } from '../lib/kv'
 import { currentListRoute, listKey, useDocking, useLayout, useOpenNoteId } from '../lib/layout'
+import { useAnimatedPresence } from '../lib/motion'
 import { useNativeFeel } from '../lib/native'
 import { navBack, navForward, useBackLayer, useNavHistory } from '../lib/nav-history'
 import { billingLink } from '../lib/payment'
@@ -50,6 +51,7 @@ import { PlatformProvider, usePlatform } from '../lib/platform'
 import { useCreateNote, useOpenDaily } from '../lib/queries'
 import { RemoteMcpBridge } from '../lib/remote-mcp/bridge'
 import { askToConnect } from '../lib/remote-mcp/connect'
+import { shouldSyncResizeWidth, useWindowResizeGuard } from '../lib/resize'
 import { initShortcuts, useShortcut } from '../lib/shortcuts'
 import { appShown } from '../lib/shown'
 import { useAutoUpdateCheck } from '../lib/updates'
@@ -275,24 +277,37 @@ function AppShell() {
     return () => mq.removeEventListener('change', update)
   }, [])
   // The notes layout also lets panels open over the content when its columns would be tight.
+  // Only push store updates mid-drag when a docking breakpoint actually flips, then sync the exact
+  // width once resizing settles so dragging the window edge stays at 60/120fps without re-renders.
   useEffect(() => {
     if (layout !== 'notes') return
     let frame = 0
-    const update = () => {
-      frame = 0
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const syncNow = () => {
       useUi.getState().setWidth(window.innerWidth)
     }
-    const onResize = () => {
-      if (frame) return
-      frame = requestAnimationFrame(update)
+    const checkThreshold = () => {
+      frame = 0
+      const next = window.innerWidth
+      if (shouldSyncResizeWidth(useUi.getState(), next)) {
+        useUi.getState().setWidth(next)
+      }
     }
-    update()
-    window.addEventListener('resize', onResize)
+    const onResize = () => {
+      if (!frame) frame = requestAnimationFrame(checkThreshold)
+      clearTimeout(settle)
+      settle = setTimeout(syncNow, 150)
+    }
+    syncNow()
+    window.addEventListener('resize', onResize, { passive: true })
     return () => {
       window.removeEventListener('resize', onResize)
       if (frame) cancelAnimationFrame(frame)
+      clearTimeout(settle)
     }
   }, [layout])
+
+  useWindowResizeGuard()
 
   const newNote = () => {
     // In the folder on screen, or (notes layout) the folder listed beside the open note.
@@ -374,27 +389,40 @@ function AppShell() {
     document.documentElement.lang = i18n.resolvedLanguage ?? 'en'
   }, [i18n.resolvedLanguage])
 
+  const dockedSidebar = useAnimatedPresence(sidebarOpen && !sidebarDrawer, 190)
+  const overlaySidebar = useAnimatedPresence(sidebarDrawer && drawerOpen, 190)
+  const overlayChat = useAnimatedPresence(chatOpen && chatOverlay, 190)
+  // On Windows, docked ChatPanel carries the top-right WindowControls, so it unmounts immediately
+  // on close while TitleBar restores them cleanly without double controls.
+  const dockedChat = useAnimatedPresence(chatOpen && !chatOverlay, platform.window ? 0 : 190)
+
   return (
     <div className="relative flex h-full bg-background">
-      {sidebarOpen && !sidebarDrawer ? (
+      {dockedSidebar.mounted ? (
         <div
+          data-state={dockedSidebar.state}
+          data-animate={dockedSidebar.animate ? 'true' : undefined}
           className={cn(
-            'flex h-full shrink-0',
-            platform.chrome === 'mac-overlay' ? 'py-2 pl-2' : 'py-3 pl-3',
+            'fx-dock-left flex h-full shrink-0 overflow-hidden',
+            platform.chrome === 'mac-overlay' ? 'fx-dock-left-mac py-2 pl-2' : 'py-3 pl-3',
           )}
         >
           <Sidebar onNewNote={newNote} />
         </div>
       ) : null}
-      {sidebarDrawer && drawerOpen ? (
+      {overlaySidebar.mounted ? (
         <>
           <button
             type="button"
+            data-state={overlaySidebar.state}
             aria-label={t('sidebar.collapse')}
-            className="absolute inset-0 z-30 bg-scrim"
+            className="fx-scrim absolute inset-0 z-30 bg-scrim"
             onClick={toggleSidebar}
           />
-          <div className="absolute inset-y-0 left-0 z-40 p-2 shadow-xl">
+          <div
+            data-state={overlaySidebar.state}
+            className="fx-drawer-left absolute inset-y-0 left-0 z-40 p-2 shadow-xl"
+          >
             <Sidebar drawer onNewNote={newNote} />
           </div>
         </>
@@ -417,24 +445,37 @@ function AppShell() {
         </div>
       </div>
       {/* Full window height, beside the title bar: its buttons end next to the panel. */}
-      {chatOpen && chatOverlay ? (
+      {overlayChat.mounted ? (
         <>
           <button
             type="button"
+            data-state={overlayChat.state}
             aria-label={t('chat.close')}
-            className="absolute inset-0 z-30 bg-scrim"
+            className="fx-scrim absolute inset-0 z-30 bg-scrim"
             onClick={() => setChatOpen(false)}
           />
-          <div className="absolute inset-y-0 right-0 z-40 flex max-w-full max-sm:left-0">
+          <div
+            data-state={overlayChat.state}
+            className="fx-drawer-right absolute inset-y-0 right-0 z-40 flex max-w-full max-sm:left-0"
+          >
             <Suspense fallback={null}>
               <ChatPanel />
             </Suspense>
           </div>
         </>
-      ) : chatOpen ? (
-        <Suspense fallback={null}>
-          <ChatPanel />
-        </Suspense>
+      ) : dockedChat.mounted ? (
+        <div
+          data-state={dockedChat.state}
+          data-animate={dockedChat.animate ? 'true' : undefined}
+          className={cn(
+            'flex h-full shrink-0 overflow-hidden',
+            platform.window ? 'fx-panel-enter-right' : 'fx-dock-right',
+          )}
+        >
+          <Suspense fallback={null}>
+            <ChatPanel />
+          </Suspense>
+        </div>
       ) : null}
       <Spotlight />
       {settingsOpen ? (

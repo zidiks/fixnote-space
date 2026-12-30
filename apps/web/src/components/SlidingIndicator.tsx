@@ -85,20 +85,21 @@ export function SlidingIndicator({
       setRect((prev) => (sameRect(prev, next) ? prev : next))
     }
 
+    let frame = 0
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        measure(false)
+      })
+    }
+
     measure(true)
-    const ro = new ResizeObserver(() => measure(false))
+    const ro = new ResizeObserver(schedule)
     ro.observe(root)
 
     let mo: MutationObserver | undefined
-    let frame = 0
     if (observeMutations) {
-      const schedule = () => {
-        if (frame) return
-        frame = requestAnimationFrame(() => {
-          frame = 0
-          measure(false)
-        })
-      }
       mo = new MutationObserver((records) => {
         if (
           records.every(

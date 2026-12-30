@@ -34,9 +34,9 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
-import { docking, useUi } from '../app/store'
 import { fetchCloudNoteHistory, useAccount } from '../lib/account/account'
 import { useDb } from '../lib/db'
+import { useDocking } from '../lib/layout'
 import { useBackLayer } from '../lib/nav-history'
 
 type FilterKind = 'all' | 'edits' | 'ai'
@@ -519,11 +519,7 @@ export function NoteHistoryPanel({
   const [syncingCloud, setSyncingCloud] = useState(false)
   const accountPhase = useAccount((s) => s.phase)
 
-  const narrow = useUi((s) => s.narrow)
-  const width = useUi((s) => s.width)
-  const layout = useUi((s) => s.layout)
-  const listWidth = useUi((s) => s.listWidth)
-  const overlay = docking({ narrow, width, layout, listWidth, chatOpen: true }).chatOverlay
+  const { chatOverlay: overlay } = useDocking()
 
   useBackLayer(overlay && !selected, onClose)
 

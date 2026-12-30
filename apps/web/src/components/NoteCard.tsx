@@ -356,7 +356,7 @@ function NoteCardView({ note, inFolder, date = 'edited' }: ItemProps) {
       <button
         type="button"
         {...press.props}
-        className="group relative flex h-full min-h-32 w-full flex-col rounded-lg border bg-card p-5 text-left shadow-xs outline-none [-webkit-touch-callout:none] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-float after:opacity-0 after:transition-opacity after:duration-150 after:ease-[var(--ease-apple)] hover:after:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/40 data-[selected]:border-brand data-[selected]:ring-2 data-[selected]:ring-brand/40 data-[state=open]:ring-2 data-[state=open]:ring-ring/40"
+        className="group relative flex h-full min-h-32 w-full flex-col rounded-lg border bg-card p-5 text-left shadow-xs transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-apple)] outline-none [-webkit-touch-callout:none] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-float after:opacity-0 after:transition-opacity after:duration-150 after:ease-[var(--ease-apple)] hover:border-foreground/15 hover:after:opacity-100 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40 data-[selected]:border-brand data-[selected]:ring-2 data-[selected]:ring-brand/40 data-[state=open]:ring-2 data-[state=open]:ring-ring/40 motion-reduce:transition-none motion-reduce:active:scale-100"
       >
         {press.selecting ? (
           <SelectMark selected={press.selected} className="absolute top-3 right-3 z-10" />
@@ -406,7 +406,10 @@ function NoteRowView({ note, inFolder, date = 'edited' }: ItemProps) {
       <button
         type="button"
         {...press.props}
-        className={cn('flex w-full gap-4 px-4 py-3 text-left hover:bg-accent', itemClass)}
+        className={cn(
+          'flex w-full gap-4 px-4 py-3 text-left transition-[background-color,transform] duration-120 ease-out hover:bg-accent active:scale-[0.996] motion-reduce:transition-none motion-reduce:active:scale-100',
+          itemClass,
+        )}
       >
         {press.selecting ? <SelectMark selected={press.selected} className="self-center" /> : null}
         <span className="min-w-0 flex-1">
@@ -456,7 +459,7 @@ function NoteLineView({ note, inFolder, date = 'edited' }: ItemProps) {
         type="button"
         {...press.props}
         className={cn(
-          'flex h-10 w-full items-center gap-2.5 px-3 text-left text-sm hover:bg-accent',
+          'flex h-10 w-full items-center gap-2.5 px-3 text-left text-sm transition-[background-color,transform] duration-120 ease-out hover:bg-accent active:scale-[0.996] motion-reduce:transition-none motion-reduce:active:scale-100',
           itemClass,
         )}
       >
@@ -532,7 +535,7 @@ function NoteSnippetView({
         aria-current={active ? 'page' : undefined}
         data-active={active ? 'true' : undefined}
         className={cn(
-          'relative flex w-full gap-3 rounded-lg px-4 pt-3 pb-3.5 text-left transition-[background-color,transform] duration-75 ease-out hover:bg-accent active:scale-[0.992] aria-[current=page]:bg-accent data-[selected]:bg-brand/10 motion-reduce:transition-none motion-reduce:active:scale-100',
+          'relative flex w-full gap-3 rounded-lg px-4 pt-3 pb-3.5 text-left transition-[background-color,transform] duration-150 ease-[var(--ease-apple)] hover:bg-accent active:scale-[0.988] aria-[current=page]:bg-accent data-[selected]:bg-brand/10 motion-reduce:transition-none motion-reduce:active:scale-100',
           itemClass,
         )}
       >

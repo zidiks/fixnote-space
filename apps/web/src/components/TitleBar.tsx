@@ -96,10 +96,10 @@ function PlaceMenu() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex h-7 max-w-[min(420px,40vw)] items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium hover:bg-accent data-[state=open]:bg-accent"
+          className="group flex h-7 max-w-[min(420px,40vw)] items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-[background-color,transform] duration-150 ease-[var(--ease-apple)] hover:bg-accent active:scale-[0.98] data-[state=open]:bg-accent motion-reduce:transition-none motion-reduce:active:scale-100"
         >
           <span className="truncate">{label}</span>
-          <ChevronDown className="size-3.5 shrink-0 opacity-60" />
+          <ChevronDown className="size-3.5 shrink-0 opacity-60 transition-transform duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)] group-data-[state=open]:rotate-180" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" className="w-80">

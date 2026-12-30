@@ -13,7 +13,7 @@
 //!   when the main window blurs/resizes/moves/closes, or after a 15 s idle watchdog),
 //!   `link_peek_dispose` destroys the webview completely so no memory or phantom window lingers.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,9 @@ static SHOW_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// Incremented on every `dispose` to cancel any in-flight `preload`.
 static DISPOSE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static WATCHDOG_TOKEN: AtomicU64 = AtomicU64::new(0);
+/// Lock-free gate so `WindowEvent::Resized` / `Moved` / `Focused` skip mutex locks and
+/// `webview_windows()` scans when no link preview is active or preloading.
+static HAS_PEEK: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct PeekState {
@@ -467,6 +470,7 @@ pub async fn link_peek_preload(
     height: f64,
 ) -> Result<bool, String> {
     let parsed = parse_http_url(&url)?;
+    HAS_PEEK.store(true, Ordering::Release);
     let dispose_epoch = DISPOSE_EPOCH.load(Ordering::SeqCst);
     let _guard = op_lock().lock().await;
     if DISPOSE_EPOCH.load(Ordering::SeqCst) != dispose_epoch {
@@ -565,6 +569,7 @@ pub async fn link_peek_show(
     height: f64,
 ) -> Result<bool, String> {
     let parsed = parse_http_url(&url)?;
+    HAS_PEEK.store(true, Ordering::Release);
     let show_epoch = SHOW_EPOCH.load(Ordering::SeqCst);
     let _guard = op_lock().lock().await;
     if SHOW_EPOCH.load(Ordering::SeqCst) != show_epoch {
@@ -698,6 +703,9 @@ pub fn link_peek_hide(app: AppHandle) {
 
 /// Cancels any in-flight preview and destroys all peek webviews outright, reclaiming all RAM.
 pub fn dispose(app: &AppHandle) {
+    if !HAS_PEEK.swap(false, Ordering::AcqRel) {
+        return;
+    }
     SHOW_EPOCH.fetch_add(1, Ordering::SeqCst);
     DISPOSE_EPOCH.fetch_add(1, Ordering::SeqCst);
     WATCHDOG_TOKEN.fetch_add(1, Ordering::SeqCst);

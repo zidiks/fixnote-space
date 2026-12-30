@@ -22,7 +22,7 @@ export function TooltipContent({
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          'origin-(--radix-tooltip-content-transform-origin) z-50 flex items-center gap-2 rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground animate-in fade-in-0 zoom-in-[0.97] duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]',
+          'origin-(--radix-tooltip-content-transform-origin) z-50 flex items-center gap-2 rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-[0.96] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.96] data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1 data-[side=right]:slide-in-from-left-1 data-[side=left]:slide-in-from-right-1 duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]',
           className,
         )}
         {...props}

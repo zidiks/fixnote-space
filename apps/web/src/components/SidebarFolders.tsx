@@ -54,7 +54,7 @@ import { VirtualList } from './VirtualList'
 
 /** Holding dragged notes over a folded folder this long unfolds it. */
 const UNFOLD_MS = 700
-const FOLDER_ROW_PX = 38
+const FOLDER_ROW_PX = 40
 
 /** Whether the folder can be deleted (or left) from here. */
 const deletable = (f: Folder) => !(f.access === 'view' && !f.shared)
@@ -88,7 +88,7 @@ function NameInput({
   }
   return (
     <div
-      className="flex items-center gap-2.5 pr-2"
+      className="flex items-center gap-2.5 py-px pr-2"
       style={{ height: FOLDER_ROW_PX, paddingLeft: 10 + depth * 14 }}
     >
       <FolderIcon className="size-4 shrink-0 opacity-70" />
@@ -508,12 +508,12 @@ export function SidebarFolders() {
           <div
             data-folder-id={f.id}
             {...rowDragProps(f, kids, open)}
-            className="relative"
+            className="relative py-px"
             style={{ height: FOLDER_ROW_PX }}
           >
             <div
               className={cn(
-                'group flex h-full items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform,opacity,box-shadow] duration-120 ease-out hover:bg-sidebar-accent/70 active:scale-[0.992] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
+                'group flex h-full items-center rounded-sm pr-1 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,transform,opacity,box-shadow] duration-150 ease-[var(--ease-apple)] hover:bg-sidebar-accent/70 active:scale-[0.988] data-[state=open]:bg-sidebar-accent motion-reduce:transition-none motion-reduce:active:scale-100',
                 active && !isNestTarget && 'bg-sidebar-accent font-medium text-foreground',
                 (dropOn === f.id || isNestTarget) &&
                   'bg-brand/12 text-foreground ring-1 ring-brand/55 ring-inset',
@@ -579,7 +579,10 @@ export function SidebarFolders() {
                   className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground pointer-coarse:size-8"
                 >
                   <ChevronRight
-                    className={cn('size-3.5 transition-transform', open && 'rotate-90')}
+                    className={cn(
+                      'size-3.5 transition-transform duration-[var(--duration-spring-fast)] ease-[var(--ease-apple)]',
+                      open && 'rotate-90',
+                    )}
                   />
                 </button>
               ) : null}

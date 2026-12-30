@@ -19,10 +19,12 @@ import {
   StickyNote,
   Table2,
   Type,
+  Workflow,
   Zap,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { markMermaidOpenSplit, STARTER_MERMAID_CODE } from './mermaid-render'
 
 interface SlashMatch {
   from: number
@@ -170,6 +172,29 @@ export function SlashMenu({
         hint: '```',
         keywords: 'code block snippet код блок codigo',
         run: (e, r) => e.chain().focus().deleteRange(r).toggleCodeBlock().run(),
+      },
+      {
+        id: 'mermaid',
+        icon: Workflow,
+        label: t('slash.mermaid'),
+        hint: 'mermaid',
+        keywords:
+          'mermaid diagram flowchart sequence chart gantt er mindmap state class диаграмма схема блок-схема мермаид граф diagrama flujo',
+        run: (e, r) => {
+          markMermaidOpenSplit(STARTER_MERMAID_CODE)
+          e.chain()
+            .focus()
+            .deleteRange(r)
+            .insertContent([
+              {
+                type: 'codeBlock',
+                attrs: { language: 'mermaid' },
+                content: [{ type: 'text', text: STARTER_MERMAID_CODE }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run()
+        },
       },
       {
         id: 'appBlock',

@@ -4,7 +4,7 @@ import type * as React from 'react'
 import { cn } from '../lib/utils'
 
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-[background-color,color,border-color,box-shadow,transform] duration-150 ease-[var(--ease-apple)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -15,7 +15,7 @@ export const buttonVariants = cva(
         secondary: 'bg-secondary text-secondary-foreground hover:bg-subtle-hover',
         ghost:
           'text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:text-foreground',
-        link: 'text-brand underline-offset-4 hover:underline',
+        link: 'text-brand underline-offset-4 hover:underline active:scale-100',
       },
       size: {
         default: 'h-9 rounded-sm px-4',

@@ -28,6 +28,18 @@
   html[data-resizing="col"] [data-virtual-count] {
     pointer-events: none;
   }
+  /* Keep OS/browser window drag-resize silky at 60/120fps by pausing decorative transitions and
+     preventing hover churn inside virtualized lists & editor until the drag settles. */
+  html[data-window-resizing="true"] *,
+  html[data-window-resizing="true"] *::before,
+  html[data-window-resizing="true"] *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: pauses transitions while dragging window borders */
+    transition-duration: 0ms !important;
+  }
+  html[data-window-resizing="true"] main,
+  html[data-window-resizing="true"] [data-virtual-count] {
+    pointer-events: none;
+  }
   /* macOS desktop window with native NSVisualEffectMaterial::Sidebar behind the docked sidebar. */
   /* The 44px header and 26px sidebar row (8px inset + 1px border) share a
      22px center. Follow AppKit on displays/OS versions with different metrics. */
@@ -576,6 +588,336 @@ html[data-apple="true"] .fixnote-editor.ProseMirror {
 .fixnote-code-copy > svg {
   width: 0.9rem;
   height: 0.9rem;
+}
+
+/* Notion + Obsidian hybrid Mermaid diagram block (`mermaid-block.ts`). */
+.fixnote-editor .fixnote-mermaid-block {
+  position: relative;
+  margin: 0.75rem 0;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+  overflow: hidden;
+  container-type: inline-size;
+  font-family: var(--font-sans);
+  font-feature-settings: var(--ui-features);
+  transition:
+    border-color 150ms var(--ease-apple),
+    box-shadow 150ms var(--ease-apple);
+}
+.fixnote-editor .fixnote-mermaid-block:hover {
+  border-color: color-mix(in oklch, var(--color-foreground) 16%, var(--color-border));
+}
+.fixnote-editor .fixnote-mermaid-block:focus-within,
+.fixnote-editor .fixnote-mermaid-block.ProseMirror-selectednode {
+  border-color: color-mix(in oklch, var(--color-ring) 65%, var(--color-border));
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--color-ring) 18%, transparent);
+}
+.fixnote-editor .fixnote-mermaid-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.42rem 0.55rem 0.42rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  background: color-mix(in oklch, var(--color-muted) 65%, var(--color-card));
+  user-select: none;
+  transition: opacity 150ms var(--ease-apple);
+}
+.fixnote-editor .fixnote-mermaid-block[data-mode="preview"] .fixnote-mermaid-header {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+.fixnote-editor .fixnote-mermaid-block[data-mode="preview"]:hover .fixnote-mermaid-header,
+.fixnote-editor .fixnote-mermaid-block[data-mode="preview"]:focus-within .fixnote-mermaid-header {
+  border-bottom-color: color-mix(in oklch, var(--color-border) 75%, transparent);
+}
+.fixnote-editor .fixnote-mermaid-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+  letter-spacing: 0.01em;
+}
+.fixnote-editor .fixnote-mermaid-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--color-muted) 90%, transparent);
+  border: 1px solid color-mix(in oklch, var(--color-border) 80%, transparent);
+  margin-left: auto;
+}
+.fixnote-editor .fixnote-mermaid-tab {
+  height: 1.45rem;
+  padding: 0 0.55rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-apple),
+    color 140ms var(--ease-apple),
+    box-shadow 140ms var(--ease-apple),
+    transform 100ms ease;
+}
+.fixnote-editor .fixnote-mermaid-tab:hover {
+  color: var(--color-foreground);
+}
+.fixnote-editor .fixnote-mermaid-tab:active {
+  transform: scale(0.96);
+}
+.fixnote-editor .fixnote-mermaid-tab.is-active {
+  background: var(--color-card);
+  color: var(--color-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.dark .fixnote-editor .fixnote-mermaid-tab.is-active {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+.fixnote-editor .fixnote-mermaid-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.fixnote-editor .fixnote-mermaid-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-apple),
+    color 140ms var(--ease-apple),
+    transform 100ms ease;
+}
+.fixnote-editor .fixnote-mermaid-icon-btn:hover:not(:disabled) {
+  background: var(--color-accent);
+  color: var(--color-foreground);
+}
+.fixnote-editor .fixnote-mermaid-icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.fixnote-editor .fixnote-mermaid-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.fixnote-editor .fixnote-mermaid-icon-btn.is-copied {
+  color: var(--color-success);
+}
+.fixnote-editor .fixnote-mermaid-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.fixnote-editor .fixnote-mermaid-code-pane {
+  min-width: 0;
+  background: color-mix(in oklch, var(--color-muted) 55%, var(--color-card));
+}
+.fixnote-editor .fixnote-mermaid-code-pane > pre {
+  margin: 0;
+  min-height: 7.5rem;
+  max-height: 26rem;
+  overflow: auto;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.8rem 1rem;
+  font-size: 0.84em;
+  line-height: 1.6;
+}
+.fixnote-editor .fixnote-mermaid-preview-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fixnote-editor .fixnote-mermaid-block[data-mode="preview"] .fixnote-mermaid-code-pane {
+  display: none;
+}
+.fixnote-editor .fixnote-mermaid-block[data-mode="code"] .fixnote-mermaid-preview-pane {
+  display: none;
+}
+.fixnote-editor .fixnote-mermaid-block[data-mode="split"] .fixnote-mermaid-code-pane {
+  border-bottom: 1px solid var(--color-border);
+}
+@container (min-width: 540px) {
+  .fixnote-editor .fixnote-mermaid-block[data-mode="split"] .fixnote-mermaid-body {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  }
+  .fixnote-editor .fixnote-mermaid-block[data-mode="split"] .fixnote-mermaid-code-pane {
+    border-bottom: 0;
+    border-right: 1px solid var(--color-border);
+  }
+}
+.fixnote-editor .fixnote-mermaid-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 6.5rem;
+  padding: 1.1rem 1.25rem 1.25rem;
+  overflow-x: auto;
+  transition: opacity 150ms var(--ease-apple);
+}
+.fixnote-editor .fixnote-mermaid-block[data-mode="preview"] .fixnote-mermaid-canvas {
+  padding-top: 0.45rem;
+}
+.fixnote-editor .fixnote-mermaid-canvas.is-stale {
+  opacity: 0.45;
+}
+.fixnote-mermaid-canvas > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.fixnote-editor .fixnote-mermaid-empty {
+  font-size: 13px;
+  color: var(--color-muted-foreground);
+  text-align: center;
+  padding: 1.25rem 0.5rem;
+}
+.fixnote-editor .fixnote-mermaid-error {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.75rem;
+  border-top: 1px solid color-mix(in oklch, var(--color-destructive) 22%, transparent);
+  background: color-mix(in oklch, var(--color-destructive) 8%, var(--color-card));
+  color: var(--color-destructive);
+  font-size: 12px;
+}
+.fixnote-editor .fixnote-mermaid-error[hidden] {
+  display: none;
+}
+.fixnote-mermaid-error > svg {
+  flex: none;
+}
+.fixnote-editor .fixnote-mermaid-error-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+/* Fullscreen Zoom & Pan Mermaid Lightbox (`openMermaidLightbox`). */
+.fx-mermaid-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in oklch, var(--color-background) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: fx-mermaid-lightbox-in var(--duration-spring-fast) var(--ease-apple) both;
+}
+@keyframes fx-mermaid-lightbox-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.fx-mermaid-lightbox-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  background: color-mix(in oklch, var(--color-card) 85%, transparent);
+  user-select: none;
+}
+.fx-mermaid-lightbox-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-foreground);
+}
+.fx-mermaid-lightbox-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.fx-mermaid-lightbox-btn,
+.fx-mermaid-lightbox-pct,
+.fx-mermaid-lightbox-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-card);
+  color: var(--color-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ease-apple),
+    transform 100ms ease;
+}
+.fx-mermaid-lightbox-btn {
+  width: 1.85rem;
+}
+.fx-mermaid-lightbox-pct {
+  min-width: 3.4rem;
+  padding: 0 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.fx-mermaid-lightbox-pill {
+  padding: 0 0.65rem;
+}
+.fx-mermaid-lightbox-btn:hover,
+.fx-mermaid-lightbox-pct:hover,
+.fx-mermaid-lightbox-pill:hover {
+  background: var(--color-accent);
+}
+.fx-mermaid-lightbox-btn:active,
+.fx-mermaid-lightbox-pct:active,
+.fx-mermaid-lightbox-pill:active {
+  transform: scale(0.96);
+}
+.fx-mermaid-lightbox-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.fx-mermaid-lightbox-stage.is-dragging {
+  cursor: grabbing;
+}
+.fx-mermaid-lightbox-canvas {
+  padding: 2rem;
+  transform-origin: center center;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-mermaid-lightbox {
+    animation: none;
+  }
 }
 
 /* Syntax highlighting tokens inside code blocks (warm light & dark palettes). */
@@ -1783,4 +2125,244 @@ html[data-apple="true"] .fixnote-editor.ProseMirror {
   height: 6px;
   border-radius: 999px;
   background: var(--color-brand);
+}
+
+/* Apple-style spring motion for drawers, docked panels, and subtle view transitions. */
+.fx-view-enter {
+  animation: fx-view-enter 160ms var(--ease-apple) both;
+}
+@keyframes fx-view-enter {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 3px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.fx-scrim[data-state="open"] {
+  animation: fx-scrim-in var(--duration-spring-fast) var(--ease-apple) both;
+}
+.fx-scrim[data-state="closed"] {
+  pointer-events: none;
+  animation: fx-scrim-out 170ms var(--ease-apple) both;
+}
+@keyframes fx-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fx-scrim-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.fx-drawer-left[data-state="open"] {
+  will-change: transform, opacity;
+  animation: fx-drawer-left-in var(--duration-spring) var(--ease-apple) both;
+}
+.fx-drawer-left[data-state="closed"] {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: fx-drawer-left-out 185ms var(--ease-apple) both;
+}
+@keyframes fx-drawer-left-in {
+  from {
+    opacity: 0.5;
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes fx-drawer-left-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+.fx-drawer-right[data-state="open"] {
+  will-change: transform, opacity;
+  animation: fx-drawer-right-in var(--duration-spring) var(--ease-apple) both;
+}
+.fx-drawer-right[data-state="closed"] {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: fx-drawer-right-out 185ms var(--ease-apple) both;
+}
+@keyframes fx-drawer-right-in {
+  from {
+    opacity: 0.5;
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes fx-drawer-right-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+/* Docked left sidebar (NSSplitViewController feel): outer clips fixed-width inner aside so text never reflows. */
+.fx-dock-left {
+  --fx-dock-w: 312px;
+  --fx-dock-pad: 12px;
+}
+.fx-dock-left-mac {
+  --fx-dock-w: 308px;
+  --fx-dock-pad: 8px;
+}
+.fx-dock-left[data-animate="true"][data-state="open"] {
+  animation: fx-dock-left-open var(--duration-spring) var(--ease-apple) both;
+}
+.fx-dock-left[data-animate="true"][data-state="open"] > aside {
+  animation: fx-slide-from-left var(--duration-spring) var(--ease-apple) both;
+}
+.fx-dock-left[data-animate="true"][data-state="closed"] {
+  pointer-events: none;
+  animation: fx-dock-left-close 185ms var(--ease-apple) both;
+}
+.fx-dock-left[data-animate="true"][data-state="closed"] > aside {
+  animation: fx-slide-to-left 185ms var(--ease-apple) both;
+}
+@keyframes fx-dock-left-open {
+  from {
+    width: 0;
+    padding-left: 0;
+  }
+  to {
+    width: var(--fx-dock-w);
+    padding-left: var(--fx-dock-pad);
+  }
+}
+@keyframes fx-dock-left-close {
+  from {
+    width: var(--fx-dock-w);
+    padding-left: var(--fx-dock-pad);
+  }
+  to {
+    width: 0;
+    padding-left: 0;
+  }
+}
+@keyframes fx-slide-from-left {
+  from {
+    opacity: 0.4;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes fx-slide-to-left {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+}
+
+/* Docked right assistant panel on macOS/Web: smooth width & glide. */
+.fx-dock-right[data-animate="true"][data-state="open"] {
+  animation: fx-dock-right-open var(--duration-spring) var(--ease-apple) both;
+}
+.fx-dock-right[data-animate="true"][data-state="open"] > * {
+  animation: fx-slide-from-right var(--duration-spring) var(--ease-apple) both;
+}
+.fx-dock-right[data-animate="true"][data-state="closed"] {
+  pointer-events: none;
+  animation: fx-dock-right-close 185ms var(--ease-apple) both;
+}
+.fx-dock-right[data-animate="true"][data-state="closed"] > * {
+  animation: fx-slide-to-right 185ms var(--ease-apple) both;
+}
+@keyframes fx-dock-right-open {
+  from {
+    width: 0;
+  }
+  to {
+    width: 358px;
+  }
+}
+@keyframes fx-dock-right-close {
+  from {
+    width: 358px;
+  }
+  to {
+    width: 0;
+  }
+}
+@keyframes fx-slide-from-right {
+  from {
+    opacity: 0.4;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes fx-slide-to-right {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+}
+
+/* Windows docked assistant panel: glides the inner card while keeping caption buttons pinned. */
+.fx-panel-enter-right[data-animate="true"][data-state="open"] aside {
+  animation: fx-slide-from-right var(--duration-spring) var(--ease-apple) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-view-enter,
+  .fx-scrim,
+  .fx-drawer-left,
+  .fx-drawer-right,
+  .fx-dock-left,
+  .fx-dock-left > aside,
+  .fx-dock-right,
+  .fx-dock-right > *,
+  .fx-panel-enter-right aside {
+    animation: none;
+  }
+}
+html[data-window-resizing="true"] .fx-view-enter,
+html[data-window-resizing="true"] .fx-dock-left[data-animate="true"],
+html[data-window-resizing="true"] .fx-dock-left[data-animate="true"][data-state] > aside,
+html[data-window-resizing="true"] .fx-dock-right[data-animate="true"],
+html[data-window-resizing="true"] .fx-dock-right[data-animate="true"][data-state] > *,
+html[data-window-resizing="true"] .fx-panel-enter-right[data-animate="true"][data-state] aside {
+  animation: none;
 }

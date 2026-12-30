@@ -2,6 +2,7 @@
 //! tray during an active meeting recording. Users can drag it, open Fixnote, stop recording, or
 //! dismiss the pill for the rest of the current call while recording continues.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -15,6 +16,10 @@ const HEIGHT: f64 = 96.0;
 const MARGIN: f64 = 16.0;
 const PAD_RIGHT: f64 = 24.0;
 const PAD_TOP: f64 = 16.0;
+
+/// Lock-free flag mirrored from `Inner::active` so `WindowEvent::Resized` / `Focused` avoid
+/// mutex locking and Win32/AppKit visibility queries when no call is running.
+static CALL_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
 mod app_nap {
@@ -157,19 +162,20 @@ fn ensure_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
 
 /// Shows or hides the floating call pill based on recording state, dismissal, and main window state.
 pub fn sync_visibility(app: &AppHandle) {
+    if !CALL_ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
     let Some(state) = app.try_state::<CallPillState>() else {
         return;
     };
-    let (should_show, snap) = {
+    let (active_and_not_dismissed, snap) = {
         let guard = match state.0.lock() {
             Ok(g) => g,
             Err(_) => return,
         };
-        (
-            guard.active && !guard.dismissed && main_is_hidden(app),
-            guard.snapshot(),
-        )
+        (guard.active && !guard.dismissed, guard.snapshot())
     };
+    let should_show = active_and_not_dismissed && main_is_hidden(app);
 
     if should_show {
         if let Some(win) = app.get_webview_window(LABEL) {
@@ -224,6 +230,7 @@ pub async fn call_pill_update(
         };
         let was_active = guard.active;
         guard.active = active;
+        CALL_ACTIVE.store(active, Ordering::Release);
         guard.started_at = started_at;
         guard.status = status;
         guard.left = left.unwrap_or(0);

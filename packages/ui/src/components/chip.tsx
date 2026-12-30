@@ -4,7 +4,7 @@ import { cn } from '../lib/utils'
 
 /** A filter in a row of filters ("All", "Inbox", link topics): the picked one gets a border. */
 export const chipVariants = cva(
-  'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5',
+  'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border font-medium transition-[background-color,color,border-color,transform] duration-150 ease-[var(--ease-apple)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5',
   {
     variants: {
       size: {

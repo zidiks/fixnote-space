@@ -252,11 +252,22 @@ export function LinksView({ route }: { route: LinksRoute }) {
   useLayoutEffect(() => {
     const el = tabRowRef.current
     if (!el) return
-    const update = () => setTabRowWidth(el.clientWidth)
-    update()
-    const observer = new ResizeObserver(update)
+    let frame = 0
+    let nextWidth = Math.round(el.clientWidth)
+    setTabRowWidth((prev) => (prev === nextWidth ? prev : nextWidth))
+    const observer = new ResizeObserver((entries) => {
+      nextWidth = Math.round(entries[0]?.contentRect.width ?? el.clientWidth)
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        setTabRowWidth((prev) => (prev === nextWidth ? prev : nextWidth))
+      })
+    })
     observer.observe(el)
-    return () => observer.disconnect()
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
   }, [])
 
   const { visibleTabs, overflowTabs } = useMemo(() => {

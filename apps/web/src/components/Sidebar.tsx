@@ -48,7 +48,7 @@ function NavItem({
       aria-current={active ? 'page' : undefined}
       data-active={active ? 'true' : undefined}
       className={cn(
-        'relative z-[1] flex h-9.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-[13px] leading-5 text-sidebar-foreground transition-colors hover:bg-sidebar-accent/70',
+        'relative z-[1] flex h-9.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-[13px] leading-5 text-sidebar-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-apple)] hover:bg-sidebar-accent/70 active:scale-[0.988] motion-reduce:transition-none motion-reduce:active:scale-100',
         active && 'font-medium text-foreground',
         active && !SLIDING_INDICATOR && 'bg-sidebar-accent',
       )}
@@ -207,7 +207,7 @@ export function Sidebar({
         }}
         className={cn('mt-1 flex-1 overflow-y-auto px-2 pt-2', navScrolled && 'fx-scroll-fade-top')}
       >
-        <div ref={navGroup} className="relative">
+        <div ref={navGroup} className="relative flex flex-col gap-0.5">
           <SlidingIndicator
             container={navGroup}
             activeKey={activeNav}

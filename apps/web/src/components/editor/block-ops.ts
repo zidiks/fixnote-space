@@ -1,9 +1,10 @@
-import { redactProtectedReferences } from '@fixnote/core'
+import { isAppFenceLanguage, redactProtectedReferences } from '@fixnote/core'
 import { Extension } from '@tiptap/core'
 import { Fragment, type Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
+import { isMermaidLanguage } from './mermaid-render'
 
 export type ListTypeName = 'bulletList' | 'orderedList' | 'taskList'
 export type BlockKind = 'top' | 'listItem' | 'detailsChild'
@@ -42,6 +43,7 @@ export type BlockTypeKey =
   | 'quote'
   | 'callout'
   | 'codeBlock'
+  | 'mermaid'
   | 'table'
   | 'divider'
   | 'image'
@@ -389,6 +391,8 @@ export function blockTypeKey(doc: PmNode, block: BlockTarget): BlockTypeKey {
     case 'callout':
       return 'callout'
     case 'codeBlock':
+      if (isAppFenceLanguage(node.attrs.language)) return 'appBlock'
+      if (isMermaidLanguage(node.attrs.language)) return 'mermaid'
       return 'codeBlock'
     case 'fixnoteApp':
       return 'appBlock'
@@ -416,6 +420,12 @@ export function blockCanTurnInto(doc: PmNode, block: BlockTarget): boolean {
     node.type.name === 'paragraph' &&
     node.childCount === 1 &&
     node.firstChild?.type.name === 'image'
+  ) {
+    return false
+  }
+  if (
+    node.type.name === 'codeBlock' &&
+    (isAppFenceLanguage(node.attrs.language) || isMermaidLanguage(node.attrs.language))
   ) {
     return false
   }

@@ -138,7 +138,7 @@ export function SettingsDialog() {
                 aria-current={section === id ? 'page' : undefined}
                 data-active={section === id ? 'true' : undefined}
                 className={cn(
-                  'relative z-[1] flex min-h-8 items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-[13.5px] leading-tight text-sidebar-foreground transition-colors hover:bg-sidebar-accent/70 max-sm:min-h-9 max-sm:shrink-0 max-sm:whitespace-nowrap',
+                  'relative z-[1] flex min-h-8 items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-[13.5px] leading-tight text-sidebar-foreground transition-[background-color,color,transform] duration-150 ease-[var(--ease-apple)] hover:bg-sidebar-accent/70 active:scale-[0.988] motion-reduce:transition-none motion-reduce:active:scale-100 max-sm:min-h-9 max-sm:shrink-0 max-sm:whitespace-nowrap',
                   section === id && 'font-medium text-foreground',
                   section === id && !SLIDING_INDICATOR && 'bg-sidebar-accent',
                 )}
@@ -161,7 +161,7 @@ export function SettingsDialog() {
           </Button>
           <div
             key={section}
-            className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-7 lg:px-10"
+            className="fx-view-enter min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-7 lg:px-10"
           >
             <h2 className="mb-6 pr-8 text-2xl tracking-tight font-semibold max-sm:sr-only">
               {section ? t(`settings.${section}`) : ''}
