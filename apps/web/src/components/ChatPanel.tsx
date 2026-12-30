@@ -72,6 +72,7 @@ import { useOpenNoteId } from '../lib/layout'
 import { usePlatform } from '../lib/platform'
 import { useFolders, useNote } from '../lib/queries'
 import { useReveal } from '../lib/reveal'
+import { useScrollFadeTop } from '../lib/scroll'
 import { useShortcutLabel } from '../lib/shortcuts'
 import { isTouch } from '../lib/touch'
 import { registerVoiceSink, toggleVoice, useVoice } from '../lib/voice/voice'
@@ -318,6 +319,7 @@ function ChatHistory({
   onRetry: (entry: ChatEntry) => void
 }) {
   const scroll = useRef<HTMLDivElement>(null)
+  useScrollFadeTop(scroll)
   const voicePositions = useRef(new Map<string, number>())
   const [focused, setFocused] = useState<string | null>(null)
   const [activeRows, setActiveRows] = useState(new Set<string>())

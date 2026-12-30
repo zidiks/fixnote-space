@@ -1,6 +1,7 @@
 import { type NoteFilter, type NoteSummary, subtreeCounts } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { Button, chipVariants, cn, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
+import { useQueryClient } from '@tanstack/react-query'
 import { Blocks, Inbox, Plus, Upload, X } from 'lucide-react'
 import { type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -11,6 +12,7 @@ import { errorMessage } from '../lib/errors'
 import { listFilter } from '../lib/layout'
 import { useNoteList } from '../lib/note-list'
 import {
+  prefetchNote,
   useCounts,
   useCreateNote,
   useFolders,
@@ -19,6 +21,8 @@ import {
   useSearch,
   useSearchSession,
 } from '../lib/queries'
+import { notifyResizeSettled } from '../lib/resize'
+import { useScrollFadeTop } from '../lib/scroll'
 import { startOfDay } from '../lib/time'
 import { FolderKindChips } from './FolderKindChips'
 import { NewLinkDialog, usePasteUrlToSave } from './NewLinkDialog'
@@ -60,7 +64,6 @@ export function NoteColumn({
   const columnRef = useRef<HTMLElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
-  const [listScrolled, setListScrolled] = useState(false)
   const [newLinkOpen, setNewLinkOpen] = useState(false)
   const [newSkillOpen, setNewSkillOpen] = useState(false)
   const [outboxOpen, setOutboxOpen] = useState(false)
@@ -70,11 +73,7 @@ export function NoteColumn({
   const createNote = useCreateNote()
   const [q, setQ] = useState('')
   const query = useDeferredValue(q).trim()
-  // Sync scroll-fade state when switching between search results and the main list.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check scrollTop whenever query switches list mode
-  useEffect(() => {
-    setListScrolled((scrollRef.current?.scrollTop ?? 0) > 1)
-  }, [query])
+  useScrollFadeTop(scrollRef, query)
   // Today starts when the list is opened; it does not shrink at midnight while on screen.
   const midnight = useMemo(() => startOfDay(), [])
   const filter = useMemo(() => listFilter(list, midnight), [list, midnight])
@@ -313,17 +312,7 @@ export function NoteColumn({
           ) : null}
         </div>
       </header>
-      <div
-        ref={scrollRef}
-        onScroll={(e) => {
-          const next = e.currentTarget.scrollTop > 1
-          setListScrolled((prev) => (prev === next ? prev : next))
-        }}
-        className={cn(
-          'min-h-0 flex-1 overflow-y-auto px-1.5 pt-0 pb-24',
-          listScrolled && 'fx-scroll-fade-top',
-        )}
-      >
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-0 pb-24">
         <div className="relative">
           {query ? (
             <SearchResults
@@ -392,12 +381,29 @@ function Notes({
   onFirst: ((id: string | null) => void) | undefined
 }) {
   const { t } = useTranslation()
+  const qc = useQueryClient()
+  const { repo } = useDb()
   const label = useGroupLabel()
   const list = useNoteList(filter, pinnedFirst)
   const first = list.pending || list.placeholder ? undefined : (list.pickable[0]?.id ?? null)
   useEffect(() => {
     if (first !== undefined) onFirst?.(first)
   }, [first, onFirst])
+
+  // Speculatively warm the neighbors around the active note so rapid clicking or arrow-key
+  // stepping hits TanStack Query cache on frame 0 without waiting on SQLite.
+  useEffect(() => {
+    if (list.pending || list.placeholder || !list.pickable.length) return
+    const idx = activeId ? list.pickable.findIndex((n) => n.id === activeId) : 0
+    const neighbors = [
+      list.pickable[idx >= 0 ? idx : 0],
+      idx > 0 ? list.pickable[idx - 1] : undefined,
+      idx >= 0 ? list.pickable[idx + 1] : list.pickable[1],
+    ]
+    for (const item of neighbors) {
+      if (item) prefetchNote(qc, repo, item.id)
+    }
+  }, [activeId, list.pending, list.placeholder, list.pickable, qc, repo])
 
   if (list.pending) return <Hint>{t('common.loading')}</Hint>
   if (list.empty) return <Hint>{empty}</Hint>
@@ -515,6 +521,7 @@ function Resizer({ target }: { target: RefObject<HTMLElement | null> }) {
     if (target.current) target.current.style.width = `${finalWidth}px`
     sepRef.current?.setAttribute('aria-valuenow', String(finalWidth))
     if (commit && finalWidth !== d.w) setWidth(finalWidth)
+    notifyResizeSettled()
   }
 
   return (

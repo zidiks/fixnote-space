@@ -3,7 +3,7 @@ import { appInfo } from '@fixnote/platform-tauri'
 import { Button, cn, Kbd, Logo, Tooltip, TooltipContent, TooltipTrigger } from '@fixnote/ui'
 import { useQuery } from '@tanstack/react-query'
 import { CloudAlert, CloudOff, HardDrive, LayoutDashboard, RefreshCw } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useUi } from '../app/store'
 import { useAccount } from '../lib/account/account'
 import { useLlm } from '../lib/assistant/llm'
@@ -11,6 +11,7 @@ import { useTidy } from '../lib/assistant/tidy'
 import { useLayout, useListRoute } from '../lib/layout'
 import { usePlatform } from '../lib/platform'
 import { useCounts, useOpenDaily, usePendingSkillProposalCount } from '../lib/queries'
+import { useScrollFadeTop } from '../lib/scroll'
 import { useShortcutLabel } from '../lib/shortcuts'
 import { ProCard } from './ProCard'
 import { SidebarFolders } from './SidebarFolders'
@@ -71,8 +72,9 @@ export function Sidebar({
 }) {
   const { t } = useTranslation()
   const platform = usePlatform()
+  const navRef = useRef<HTMLElement>(null)
   const navGroup = useRef<HTMLDivElement>(null)
-  const [navScrolled, setNavScrolled] = useState(false)
+  useScrollFadeTop(navRef)
   const searchKeys = useShortcutLabel('search')
   const newNoteKeys = useShortcutLabel('newNote')
   const sidebarKeys = useShortcutLabel('sidebar')
@@ -200,13 +202,7 @@ export function Sidebar({
         </button>
       </div>
 
-      <nav
-        onScroll={(e) => {
-          const next = e.currentTarget.scrollTop > 1
-          setNavScrolled((prev) => (prev === next ? prev : next))
-        }}
-        className={cn('mt-1 flex-1 overflow-y-auto px-2 pt-2', navScrolled && 'fx-scroll-fade-top')}
-      >
+      <nav ref={navRef} className="mt-1 flex-1 overflow-y-auto px-2 pt-2">
         <div ref={navGroup} className="relative flex flex-col gap-0.5">
           <SlidingIndicator
             container={navGroup}

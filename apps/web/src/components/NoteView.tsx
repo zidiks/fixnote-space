@@ -65,6 +65,7 @@ import {
   useSavedNote,
   useSetPinned,
 } from '../lib/queries'
+import { useScrollFadeTop } from '../lib/scroll'
 import { writeSkillMeta } from '../lib/shared/projector'
 import { useShortcutLabel } from '../lib/shortcuts'
 import { formatRelative, formatRelativeCompact } from '../lib/time'
@@ -122,16 +123,28 @@ export function NoteView({ id }: { id: string }) {
   const savedNote = useSavedNote()
   const navigate = useUi((s) => s.navigate)
   const note = useNote(id, { fresh: true })
+  // Cache-first rendering: show cached note data on frame 0 while `fresh: true` verifies SQLite
+  // in the background; on a ~2ms cold miss, hold the previous mounted note briefly so NoteEditor
+  // never unmounts and flashes blank before swapping in-place.
+  const lastNoteRef = useRef<Note | null>(null)
+  if (note.data !== undefined) {
+    lastNoteRef.current = note.data
+  }
+  const displayedNote = note.data !== undefined ? note.data : lastNoteRef.current
+  const displayedId = displayedNote?.id ?? id
   // The notes layout can auto-preview a note without the user navigating to it.
   const selected = useUi((s) => s.route.kind === 'note' && s.route.id === id)
-  const opened = useRef(false)
-  const loaded = note.isFetchedAfterMount && note.data?.id === id
+  const lastOpenedId = useRef<string | null>(null)
+  const loaded = Boolean(note.data && note.data.id === id)
   useEffect(() => {
-    if (!selected) opened.current = false
-    if (!selected || !loaded || opened.current) return
-    opened.current = true
+    if (!selected) {
+      lastOpenedId.current = null
+      return
+    }
+    if (!loaded || lastOpenedId.current === id) return
+    lastOpenedId.current = id
     track('note_opened')
-  }, [selected, loaded])
+  }, [selected, loaded, id])
   const folders = useFolders().data ?? []
   const move = useMoveNote()
   const { create: createFolder } = useFolderMutations()
@@ -143,32 +156,47 @@ export function NoteView({ id }: { id: string }) {
   const [commentCount, setCommentCount] = useState(0)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [privacyRevision, setPrivacyRevision] = useState(0)
-  const [bodyScrolled, setBodyScrolled] = useState(false)
   const [findPortal, setFindPortal] = useState<HTMLDivElement | null>(null)
   const [scrollContainer, setScrollContainer] = useState<HTMLDivElement | null>(null)
+  useScrollFadeTop(scrollContainer, displayedId)
   const editor = useRef<NoteEditorHandle>(null)
   const handoffRef = useRef<EditorHandoff | null>(null)
-  const hadSoloEditor = useRef(false)
+  // Tracks which note ID had a solo editor mounted so solo → shared promotion on the SAME note
+  // keeps the editor alive until Yjs connects, without leaking across note switches.
+  const soloEditorNoteId = useRef<string | null>(null)
   const voice = useVoice((s) => s.status)
   const aiRequest = useUi((s) => s.aiRequest)
   const [sharing, setSharing] = useState(false)
   // Deleting a shared note waits for the server (leaving or unsharing it first).
   const [deleting, setDeleting] = useState(false)
+  // Reset per-note transient UI when switching notes inside this persistent NoteView.
+  const prevDisplayedId = useRef(displayedId)
+  useEffect(() => {
+    if (prevDisplayedId.current === displayedId) return
+    prevDisplayedId.current = displayedId
+    setSaveState('idle')
+    setCommentCount(0)
+    setHistoryOpen(false)
+    setSharing(false)
+    setNewFolder(false)
+    setConnectProject(false)
+    setPrivacyRevision(0)
+  }, [displayedId])
   // A shared note is always edited live with the people it is shared with.
   const shared = useSharedLive(
-    note.data?.sharedId ?? null,
+    displayedNote?.sharedId ?? null,
     () => {
       toast(t('people.lost'))
       navigate({ kind: 'home' })
     },
-    Boolean(note.data?.skill),
+    Boolean(displayedNote?.skill),
   )
   // Links live on the server: not in a build without one, and never in local-only mode.
   const accountPhase = useAccount((s) => s.phase)
   const hasServer = accountPhase !== 'disabled'
   const localOnly = useLlm((s) => s.localOnly)
   const canShare = hasServer && !localOnly
-  const sharedId = note.data?.sharedId ?? null
+  const sharedId = displayedNote?.sharedId ?? null
   const unreadComments = useCommentAlerts((s) => (sharedId ? s.bySharedId[sharedId] : undefined))
 
   // While this note is open, dictation goes into it.
@@ -182,20 +210,21 @@ export function NoteView({ id }: { id: string }) {
 
   // "Tidy up" asked for from elsewhere (a toast after dictation).
   useEffect(() => {
-    if (aiRequest?.noteId !== id || !note.isFetchedAfterMount) return
+    if (aiRequest?.noteId !== id || note.data?.id !== id) return
     useUi.getState().requestAi(null)
-    // Let the editor mount first when the note has just been opened.
+    // Let the editor mount or finish swapping first when the note has just been opened.
     const timer = setTimeout(() => editor.current?.openAi('note', aiRequest.action), 50)
     return () => clearTimeout(timer)
-  }, [aiRequest, id, note.isFetchedAfterMount])
+  }, [aiRequest, id, note.data?.id])
 
-  if (!note.isFetchedAfterMount) return null
-  if (!note.data) {
+  if (!displayedNote) {
+    if (note.isPending) return null
     return <p className="p-10 text-center text-sm text-muted-foreground">{t('note.notFound')}</p>
   }
-  const n = note.data
+  const n = displayedNote
   const folder = folders.find((f) => f.id === n.folderId)
-  if (!n.sharedId) hadSoloEditor.current = true
+  if (!n.sharedId) soloEditorNoteId.current = n.id
+  const keepSoloWhileConnecting = soloEditorNoteId.current === n.id
   // Non-owner editors/admins of a shared folder can reorganize notes inside that shared folder,
   // but cannot move a shared folder's note out of it (the server keeps it in the folder).
   const lockedSharedRoot =
@@ -521,14 +550,7 @@ export function NoteView({ id }: { id: string }) {
         onClose={() => setConnectProject(false)}
       />
 
-      <div
-        ref={setScrollContainer}
-        onScroll={(e) => {
-          const next = e.currentTarget.scrollTop > 1
-          setBodyScrolled((prev) => (prev === next ? prev : next))
-        }}
-        className={cn('min-h-0 flex-1 overflow-y-auto', bodyScrolled && 'fx-scroll-fade-top')}
-      >
+      <div ref={setScrollContainer} className="min-h-0 flex-1 overflow-y-auto">
         <div className="fx-view-enter mx-auto w-full max-w-3xl px-6 pb-32 sm:px-10">
           {n.type === 'daily' && n.dailyDate ? <DailyBar note={n} /> : null}
           <ConflictBanner note={n} />
@@ -604,7 +626,7 @@ export function NoteView({ id }: { id: string }) {
                 )}
 
                 <div className="mt-6">
-                  {n.sharedId && !shared.live && !shared.failed && !hadSoloEditor.current
+                  {n.sharedId && !shared.live && !shared.failed && !keepSoloWhileConnecting
                     ? null
                     : (() => {
                         // For all skills (both local and shared Yjs), edit only the clean instruction body
@@ -613,10 +635,15 @@ export function NoteView({ id }: { id: string }) {
                           ? stripMangledFrontmatter(parsedSkill.body)
                           : null
                         const editorNote = cleanBody !== null ? { ...n, content: cleanBody } : n
+                        // Reuse the mounted Tiptap/ProseMirror editor across solo notes of the same
+                        // editability (~16ms switch); remount cleanly for live Yjs rooms, readOnly
+                        // changes, or privacy fragment reloads.
+                        const editorKey = shared.live
+                          ? `live:${n.id}:${privacyRevision}`
+                          : `solo:${n.readOnly ? 'ro' : 'rw'}:${privacyRevision}`
                         return (
                           <NoteEditor
-                            // Opening a shared note's live document builds the editor anew (its content source changes).
-                            key={`${n.id}:${shared.live ? 'live' : 'solo'}:${privacyRevision}`}
+                            key={editorKey}
                             ref={editor}
                             note={editorNote}
                             live={shared.live ?? undefined}

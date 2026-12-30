@@ -16,6 +16,7 @@ import {
 type MermaidViewMode = 'preview' | 'split' | 'code'
 
 const RENDER_DEBOUNCE_MS = 220
+const MIN_BLOCK_WIDTH_PX = 320
 
 function iconSvg(paths: readonly string[], size = 14): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg'
@@ -25,7 +26,7 @@ function iconSvg(paths: readonly string[], size = 14): SVGSVGElement {
   svg.setAttribute('height', String(size))
   svg.setAttribute('fill', 'none')
   svg.setAttribute('stroke', 'currentColor')
-  svg.setAttribute('stroke-width', '1.9')
+  svg.setAttribute('stroke-width', '1.85')
   svg.setAttribute('stroke-linecap', 'round')
   svg.setAttribute('stroke-linejoin', 'round')
   svg.setAttribute('aria-hidden', 'true')
@@ -46,13 +47,16 @@ const ICONS = {
     'M18 9v6',
     'M6 9v6a3 3 0 0 0 3 3h6',
   ],
+  chevronDown: ['M6 9l6 6 6-6'],
+  splitView: ['M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M4 12h16'],
+  zoomIn: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M21 21l-4.35-4.35', 'M11 8v6', 'M8 11h6'],
   copy: [
     'M8 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z',
     'M16 8v-2a2 2 0 0 0 -2 -2h-8a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h2',
   ],
   check: ['M20 6 9 17l-5-5'],
-  expand: ['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'],
   download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
+  dots: ['M12 12h.01', 'M19 12h.01', 'M5 12h.01'],
   plus: ['M12 5v14', 'M5 12h14'],
   minus: ['M5 12h14'],
   reset: ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5'],
@@ -286,10 +290,12 @@ export function openMermaidLightbox(svgMarkup: string, sourceCode: string): () =
 }
 
 /**
- * Notion + Obsidian hybrid Mermaid `NodeView` stored as a standard `codeBlock` (`language = 'mermaid'`).
- * Keeps ProseMirror's `contentDOM` (`<code>`) mounted at all times so Yjs collab, Undo/Redo,
- * Find-in-Note, and Markdown round-trip stay 100% native while switching seamlessly between
- * `Preview`, `Split` (live side-by-side editing), and `Code`.
+ * Notion-inspired Mermaid `NodeView` stored as a standard `codeBlock` (`language = 'mermaid'`).
+ * - Clean seamless muted surface with zero chrome at rest.
+ * - Floating white pill toolbar on hover (`Mermaid ▾ | Split | Zoom | Download | Copy | ⋯`).
+ * - Seamless vertical Split mode (syntax-highlighted code above, live diagram centered below).
+ * - Side edge resize handles on hover for effortless width adjustment.
+ * - Keeps ProseMirror's `contentDOM` (`<code>`) mounted at all times for Yjs, Undo, and Markdown.
  */
 export function createMermaidBlockNodeView(
   node: PmNode,
@@ -305,37 +311,40 @@ export function createMermaidBlockNodeView(
   let lastValidSvg = ''
   let wasSelectionInside = false
   let closeLightbox: (() => void) | null = null
+  let openMenu: HTMLElement | null = null
 
   const editable = editor.isEditable
   const initialText = current.textContent
   const shouldOpenSplit = editable && (!initialText.trim() || consumeMermaidOpenSplit(initialText))
   let mode: MermaidViewMode = shouldOpenSplit ? 'split' : 'preview'
+  const availableModes: MermaidViewMode[] = editable
+    ? ['preview', 'split', 'code']
+    : ['preview', 'code']
 
   const wrapper = document.createElement('div')
   wrapper.className = 'fixnote-mermaid-block'
   wrapper.dataset.mode = mode
   if (!editable) wrapper.dataset.readonly = 'true'
 
-  // ── Header (brand label, segmented mode switcher, action icons) ─────────
-  const header = document.createElement('div')
-  header.className = 'fixnote-mermaid-header'
-  header.contentEditable = 'false'
+  const closePopupMenu = () => {
+    if (!openMenu) return
+    openMenu.remove()
+    openMenu = null
+    wrapper.classList.remove('has-menu')
+    window.removeEventListener('pointerdown', onOutsideMenuClick, true)
+    window.removeEventListener('keydown', onMenuEsc, true)
+  }
 
-  const badge = document.createElement('div')
-  badge.className = 'fixnote-mermaid-badge'
-  badge.append(iconSvg(ICONS.diagram, 13))
-  const badgeText = document.createElement('span')
-  badgeText.textContent = i18n.t('mermaid.label')
-  badge.append(badgeText)
-
-  const tabs = document.createElement('div')
-  tabs.className = 'fixnote-mermaid-tabs'
-  tabs.setAttribute('role', 'tablist')
-
-  const availableModes: MermaidViewMode[] = editable
-    ? ['preview', 'split', 'code']
-    : ['preview', 'code']
-  const tabButtons = new Map<MermaidViewMode, HTMLButtonElement>()
+  const onOutsideMenuClick = (e: PointerEvent) => {
+    if (openMenu?.contains(e.target as Node)) return
+    closePopupMenu()
+  }
+  const onMenuEsc = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      closePopupMenu()
+    }
+  }
 
   const focusCodeEnd = () => {
     if (!editable || typeof getPos !== 'function' || editor.isDestroyed) return
@@ -363,53 +372,144 @@ export function createMermaidBlockNodeView(
     if (!availableModes.includes(next)) return
     mode = next
     wrapper.dataset.mode = mode
-    for (const [m, btn] of tabButtons) {
-      const active = m === mode
-      btn.setAttribute('aria-selected', String(active))
-      btn.classList.toggle('is-active', active)
-    }
-    if (mode !== 'code') {
-      scheduleRender(true)
-    }
-    if (mode === 'preview') {
-      moveSelectionOutside()
-    } else if (opts?.focusEditor) {
-      focusCodeEnd()
-    }
+    splitBtn.classList.toggle('is-active', mode === 'split' || (!editable && mode === 'code'))
+    if (mode !== 'code') scheduleRender(true)
+    if (mode === 'preview') moveSelectionOutside()
+    else if (opts?.focusEditor) focusCodeEnd()
   }
 
-  for (const m of availableModes) {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.role = 'tab'
-    btn.className = 'fixnote-mermaid-tab'
-    btn.textContent = i18n.t(`mermaid.${m}`)
-    btn.setAttribute('aria-selected', String(m === mode))
-    btn.classList.toggle('is-active', m === mode)
-    btn.addEventListener('mousedown', (e) => {
-      e.preventDefault()
-    })
-    btn.addEventListener('click', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      setMode(m, { focusEditor: m !== 'preview' })
-    })
-    tabButtons.set(m, btn)
-    tabs.append(btn)
+  // ── Floating Notion pill toolbar (hover / focus-within) ─────────────────
+  const pill = document.createElement('div')
+  pill.className = 'fixnote-mermaid-pill'
+  pill.contentEditable = 'false'
+
+  const openModeDropdown = (anchor: HTMLElement, includeActions: boolean) => {
+    closePopupMenu()
+    const menu = document.createElement('div')
+    menu.className = 'fixnote-mermaid-popover'
+    menu.setAttribute('role', 'menu')
+
+    const addItem = (
+      label: string,
+      onClick: () => void,
+      opts?: { active?: boolean; danger?: boolean },
+    ) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.role = 'menuitem'
+      btn.className = `fixnote-mermaid-popover-item${opts?.active ? ' is-active' : ''}${opts?.danger ? ' is-danger' : ''}`
+      const text = document.createElement('span')
+      text.textContent = label
+      btn.append(text)
+      if (opts?.active) btn.append(iconSvg(ICONS.check, 13))
+      btn.addEventListener('mousedown', (e) => e.preventDefault())
+      btn.addEventListener('click', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        closePopupMenu()
+        onClick()
+      })
+      menu.append(btn)
+    }
+
+    const addSep = () => {
+      const sep = document.createElement('div')
+      sep.className = 'fixnote-mermaid-popover-sep'
+      menu.append(sep)
+    }
+
+    for (const m of availableModes) {
+      addItem(i18n.t(`mermaid.${m}`), () => setMode(m, { focusEditor: m !== 'preview' }), {
+        active: m === mode,
+      })
+    }
+
+    if (includeActions) {
+      addSep()
+      if (lastValidSvg) {
+        addItem(i18n.t('mermaid.copySvg'), () => {
+          void navigator.clipboard
+            .writeText(lastValidSvg)
+            .then(() => toast(i18n.t('mermaid.svgCopied')))
+            .catch(() => undefined)
+        })
+        addItem(i18n.t('mermaid.downloadSvg'), () => downloadMermaidSvg(lastValidSvg))
+      }
+      addItem(i18n.t('mermaid.copyCode'), () => {
+        void navigator.clipboard
+          .writeText(redactProtectedReferences(current.textContent))
+          .then(() => toast(i18n.t('mermaid.codeCopied')))
+          .catch(() => undefined)
+      })
+      if (editable && typeof getPos === 'function') {
+        addSep()
+        addItem(
+          i18n.t('blockMenu.delete'),
+          () => {
+            const pos = getPos()
+            if (typeof pos !== 'number' || editor.isDestroyed) return
+            editor
+              .chain()
+              .focus()
+              .deleteRange({ from: pos, to: pos + current.nodeSize })
+              .run()
+          },
+          { danger: true },
+        )
+      }
+    }
+
+    const rect = anchor.getBoundingClientRect()
+    menu.style.top = `${Math.min(window.innerHeight - 220, rect.bottom + 6)}px`
+    menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 188))}px`
+    document.body.append(menu)
+    openMenu = menu
+    wrapper.classList.add('has-menu')
+    window.addEventListener('pointerdown', onOutsideMenuClick, true)
+    window.addEventListener('keydown', onMenuEsc, true)
   }
 
-  const actions = document.createElement('div')
-  actions.className = 'fixnote-mermaid-actions'
+  const langBtn = document.createElement('button')
+  langBtn.type = 'button'
+  langBtn.className = 'fixnote-mermaid-lang-btn'
+  langBtn.append(document.createTextNode(i18n.t('mermaid.label')), iconSvg(ICONS.chevronDown, 12))
+  langBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  langBtn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (openMenu) closePopupMenu()
+    else openModeDropdown(langBtn, false)
+  })
 
-  const expandBtn = document.createElement('button')
-  expandBtn.type = 'button'
-  expandBtn.className = 'fixnote-mermaid-icon-btn'
-  expandBtn.title = i18n.t('mermaid.expand')
-  expandBtn.setAttribute('aria-label', i18n.t('mermaid.expand'))
-  expandBtn.append(iconSvg(ICONS.expand, 13))
-  expandBtn.disabled = true
-  expandBtn.addEventListener('mousedown', (e) => e.preventDefault())
-  expandBtn.addEventListener('click', (e) => {
+  const divider = document.createElement('span')
+  divider.className = 'fixnote-mermaid-pill-sep'
+
+  const splitBtn = document.createElement('button')
+  splitBtn.type = 'button'
+  splitBtn.className = `fixnote-mermaid-icon-btn${mode === 'split' ? ' is-active' : ''}`
+  splitBtn.title = editable ? i18n.t('mermaid.split') : i18n.t('mermaid.code')
+  splitBtn.setAttribute('aria-label', splitBtn.title)
+  splitBtn.append(iconSvg(ICONS.splitView, 14))
+  splitBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  splitBtn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (editable) {
+      setMode(mode === 'preview' ? 'split' : 'preview', { focusEditor: mode === 'preview' })
+    } else {
+      setMode(mode === 'preview' ? 'code' : 'preview')
+    }
+  })
+
+  const zoomBtn = document.createElement('button')
+  zoomBtn.type = 'button'
+  zoomBtn.className = 'fixnote-mermaid-icon-btn'
+  zoomBtn.title = i18n.t('mermaid.expand')
+  zoomBtn.setAttribute('aria-label', i18n.t('mermaid.expand'))
+  zoomBtn.append(iconSvg(ICONS.zoomIn, 14))
+  zoomBtn.disabled = true
+  zoomBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  zoomBtn.addEventListener('click', (e) => {
     e.preventDefault()
     e.stopPropagation()
     if (!lastValidSvg) return
@@ -422,7 +522,7 @@ export function createMermaidBlockNodeView(
   downloadBtn.className = 'fixnote-mermaid-icon-btn'
   downloadBtn.title = i18n.t('mermaid.downloadSvg')
   downloadBtn.setAttribute('aria-label', i18n.t('mermaid.downloadSvg'))
-  downloadBtn.append(iconSvg(ICONS.download, 13))
+  downloadBtn.append(iconSvg(ICONS.download, 14))
   downloadBtn.disabled = true
   downloadBtn.addEventListener('mousedown', (e) => e.preventDefault())
   downloadBtn.addEventListener('click', (e) => {
@@ -439,7 +539,7 @@ export function createMermaidBlockNodeView(
     copyBtn.title = label
     copyBtn.setAttribute('aria-label', label)
     copyBtn.classList.toggle('is-copied', copied)
-    copyBtn.replaceChildren(iconSvg(copied ? ICONS.check : ICONS.copy, 13))
+    copyBtn.replaceChildren(iconSvg(copied ? ICONS.check : ICONS.copy, 14))
   }
   setCopied(false)
   copyBtn.addEventListener('mousedown', (e) => e.preventDefault())
@@ -457,10 +557,23 @@ export function createMermaidBlockNodeView(
       .catch(() => undefined)
   })
 
-  actions.append(expandBtn, downloadBtn, copyBtn)
-  header.append(badge, tabs, actions)
+  const moreBtn = document.createElement('button')
+  moreBtn.type = 'button'
+  moreBtn.className = 'fixnote-mermaid-icon-btn'
+  moreBtn.title = i18n.t('mermaid.label')
+  moreBtn.setAttribute('aria-label', i18n.t('mermaid.label'))
+  moreBtn.append(iconSvg(ICONS.dots, 14))
+  moreBtn.addEventListener('mousedown', (e) => e.preventDefault())
+  moreBtn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (openMenu) closePopupMenu()
+    else openModeDropdown(moreBtn, true)
+  })
 
-  // ── Body (Code pane holding ProseMirror contentDOM + Live Preview pane) ──
+  pill.append(langBtn, divider, splitBtn, zoomBtn, downloadBtn, copyBtn, moreBtn)
+
+  // ── Seamless surface body (code above, live centered diagram below) ─────
   const body = document.createElement('div')
   body.className = 'fixnote-mermaid-body'
 
@@ -496,9 +609,62 @@ export function createMermaidBlockNodeView(
 
   previewPane.append(canvas, errorBar)
   body.append(codePane, previewPane)
-  wrapper.append(header, body)
 
-  // Mod+Enter inside the Mermaid code editor switches cleanly back to Preview when diagram is valid.
+  // ── Notion side edge resize handles (left & right vertical bars on hover) ──
+  const makeEdgeHandle = (side: 'left' | 'right') => {
+    const handle = document.createElement('div')
+    handle.className = `fixnote-mermaid-edge fixnote-mermaid-edge-${side}`
+    handle.contentEditable = 'false'
+    const bar = document.createElement('span')
+    bar.className = 'fixnote-mermaid-edge-bar'
+    handle.append(bar)
+    handle.addEventListener('dblclick', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      wrapper.style.maxWidth = ''
+    })
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      handle.setPointerCapture(e.pointerId)
+      const parentW = wrapper.parentElement?.clientWidth ?? wrapper.offsetWidth
+      const startW = wrapper.offsetWidth
+      const startX = e.clientX
+      const dir = side === 'right' ? 1 : -1
+      let raf = 0
+      let nextW = startW
+      wrapper.classList.add('is-resizing')
+      const onMove = (ev: PointerEvent) => {
+        const delta = (ev.clientX - startX) * dir * 2
+        nextW = Math.max(MIN_BLOCK_WIDTH_PX, Math.min(parentW, Math.round(startW + delta)))
+        if (!raf) {
+          raf = requestAnimationFrame(() => {
+            raf = 0
+            wrapper.style.maxWidth = nextW >= parentW - 6 ? '' : `${nextW}px`
+          })
+        }
+      }
+      const onUp = () => {
+        if (raf) cancelAnimationFrame(raf)
+        wrapper.classList.remove('is-resizing')
+        handle.removeEventListener('pointermove', onMove)
+        handle.removeEventListener('pointerup', onUp)
+        handle.removeEventListener('pointercancel', onUp)
+      }
+      handle.addEventListener('pointermove', onMove)
+      handle.addEventListener('pointerup', onUp)
+      handle.addEventListener('pointercancel', onUp)
+    })
+    return handle
+  }
+
+  const leftHandle = makeEdgeHandle('left')
+  const rightHandle = makeEdgeHandle('right')
+
+  wrapper.append(pill, leftHandle, rightHandle, body)
+
+  // Mod+Enter inside the Mermaid code editor collapses cleanly back to Preview.
   const onCodeKeyDown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && mode !== 'preview') {
       e.preventDefault()
@@ -517,7 +683,7 @@ export function createMermaidBlockNodeView(
 
     if (!source.trim()) {
       lastValidSvg = ''
-      expandBtn.disabled = true
+      zoomBtn.disabled = true
       downloadBtn.disabled = true
       errorBar.hidden = true
       canvas.classList.remove('is-stale')
@@ -539,7 +705,7 @@ export function createMermaidBlockNodeView(
       if (destroyed || seq !== renderGen) return
       if (result.ok) {
         lastValidSvg = result.svg
-        expandBtn.disabled = false
+        zoomBtn.disabled = false
         downloadBtn.disabled = false
         errorBar.hidden = true
         canvas.classList.remove('is-stale')
@@ -559,19 +725,14 @@ export function createMermaidBlockNodeView(
 
   const scheduleRender = (immediate = false) => {
     clearTimeout(renderTimer)
-    if (immediate) {
-      runRender()
-    } else {
-      renderTimer = setTimeout(runRender, RENDER_DEBOUNCE_MS)
-    }
+    if (immediate) runRender()
+    else renderTimer = setTimeout(runRender, RENDER_DEBOUNCE_MS)
   }
 
-  // Re-render automatically when Fixnote switches Light/Dark theme.
   const unsubTheme = subscribeFixnoteTheme(() => {
     if (mode !== 'code') scheduleRender(true)
   })
 
-  // Auto-open Split view when keyboard navigation or Find-in-Note moves selection into this block.
   const onSelectionUpdate = () => {
     if (destroyed || !editable || typeof getPos !== 'function' || editor.isDestroyed) return
     const pos = getPos()
@@ -585,7 +746,6 @@ export function createMermaidBlockNodeView(
   }
   editor.on('selectionUpdate', onSelectionUpdate)
 
-  // Lazy visibility observer so long notes with many diagrams open instantaneously.
   let io: IntersectionObserver | null = null
   if (typeof IntersectionObserver !== 'undefined') {
     io = new IntersectionObserver(
@@ -611,7 +771,12 @@ export function createMermaidBlockNodeView(
       const target = event.target instanceof Node ? event.target : null
       if (!target) return false
       if (code.contains(target) || target === pre) return false
-      return header.contains(target) || previewPane.contains(target)
+      return (
+        pill.contains(target) ||
+        previewPane.contains(target) ||
+        leftHandle.contains(target) ||
+        rightHandle.contains(target)
+      )
     },
     ignoreMutation: (mutation) => {
       if (mutation.type === 'selection') return false
@@ -631,6 +796,7 @@ export function createMermaidBlockNodeView(
       destroyed = true
       clearTimeout(renderTimer)
       clearTimeout(copyTimer)
+      closePopupMenu()
       codePane.removeEventListener('keydown', onCodeKeyDown)
       editor.off('selectionUpdate', onSelectionUpdate)
       unsubTheme()

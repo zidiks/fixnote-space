@@ -89,7 +89,7 @@ export interface AiEditHandle {
   open(
     target?: Target,
     action?: EditAction,
-    opts?: { range?: AiRange; anchorRect?: AiAnchorRect },
+    opts?: { range?: AiRange; anchorRect?: AiAnchorRect; instruction?: string },
   ): void
 }
 
@@ -119,9 +119,21 @@ export function useAiEdit(
     setSession(next)
   }, [])
 
+  const dismiss = useCallback(() => {
+    controller.current?.abort()
+    controller.current = null
+    if (!sessionRef.current) return
+    sessionRef.current = null
+    if (editor && !editor.isDestroyed) {
+      setAiRange(editor, null)
+    }
+    setSession(null)
+  }, [editor])
+
   const close = useCallback(() => {
     controller.current?.abort()
     controller.current = null
+    sessionRef.current = null
     if (editor && !editor.isDestroyed) {
       setAiRange(editor, null)
       editor.commands.focus()
@@ -204,7 +216,7 @@ export function useAiEdit(
     (
       target: Target = 'selection',
       action?: EditAction,
-      opts?: { range?: AiRange; anchorRect?: AiAnchorRect },
+      opts?: { range?: AiRange; anchorRect?: AiAnchorRect; instruction?: string },
     ) => {
       if (!editor || editor.isDestroyed) return
       const explicit = opts?.range
@@ -225,7 +237,7 @@ export function useAiEdit(
       }
       sessionRef.current = next
       setSession(next)
-      if (action) void run(action)
+      if (action) void run(action, opts?.instruction)
     },
     [editor, run],
   )
@@ -278,7 +290,7 @@ export function useAiEdit(
   // Leaving the note closes the popover and cancels a request in flight.
   useEffect(() => () => controller.current?.abort(), [])
 
-  return { session, open, run, accept, close, stop }
+  return { session, open, run, accept, close, dismiss, stop }
 }
 
 type AiEdit = ReturnType<typeof useAiEdit>

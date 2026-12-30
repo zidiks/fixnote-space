@@ -21,6 +21,7 @@ export function noteSchema(opts: InteractiveNoteSchemaOptions = {}): AnyExtensio
     ...(app?.onInsertRequest ? { onInsertRequest: app.onInsertRequest } : {}),
     ...(app?.onContextMenu ? { onContextMenu: app.onContextMenu } : {}),
     ...(app?.onOpenSettings ? { onOpenSettings: app.onOpenSettings } : {}),
+    ...(app?.onOpenCreator ? { onOpenCreator: app.onOpenCreator } : {}),
   }
   const codeBlockExt = NoteCodeBlock.configure(appConfig)
   const appExt = FixnoteApp.configure(appConfig)

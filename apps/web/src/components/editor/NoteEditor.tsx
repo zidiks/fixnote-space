@@ -134,6 +134,7 @@ export interface NoteEditorHandle {
 
 import {
   AppContextMenu,
+  AppCreatorDialog,
   AppExpandDialog,
   AppInsertConfirmDialog,
   AppSettingsDialog,
@@ -143,6 +144,7 @@ import { AiRangeExtension, rangeMarkdown } from './ai-range'
 import { AiTyping, aiTypingKey, changedRange, revealRange } from './ai-typing'
 import type {
   AppContextMenuTarget,
+  AppCreatorTarget,
   AppExpandTarget,
   AppInsertRequest,
   AppSettingsTarget,
@@ -150,9 +152,10 @@ import type {
 import { BlockHandle } from './BlockHandle'
 import { BlockHighlight } from './block-ops'
 import { CommentsLayer } from './CommentsPanel'
-import { CollapsibleLists } from './collapsible-lists'
+import { CollapsibleLists, flushCollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
 import { CommentsHighlight } from './comments-highlight'
+import { getCachedDoc, setCachedDoc, swapEditorDocument } from './doc-cache'
 import { FindHighlight } from './find-highlight'
 import {
   HyperlinkPopover,
@@ -672,10 +675,25 @@ function attachmentAt(editor: Editor, target: EventTarget | null): AttachmentRan
  * remains after the current task.
  */
 const mounted = new Map<string, number>()
+const leaveSnapshots = new Map<
+  string,
+  { markdown: string; onLeave?: ((markdown: string) => void) | undefined }
+>()
+const inFlightMarkdown = new Map<string, string>()
+
+function collectPlainUrls(doc: PmNode): Set<string> {
+  const urls = new Set<string>()
+  doc.descendants((node) => {
+    if (!node.isText || node.marks.some((m) => m.type.name === 'link')) return
+    for (const url of node.text?.match(/https?:\/\/[^\s<>"]+/g) ?? []) urls.add(url)
+  })
+  return urls
+}
 
 /**
- * Markdown in, Markdown out. Mounted once per note (keyed by id): later query refreshes never reset
- * the document under the cursor. Saves are debounced and flushed on blur and unmount.
+ * Markdown in, Markdown out. Reuses a single warmed Tiptap/ProseMirror instance across solo notes
+ * for instant (~16ms) switching, flushing outgoing edits, isolating undo/plugin state, and keeping
+ * later query refreshes from resetting the document under the cursor.
  */
 export function NoteEditor({
   note,
@@ -726,11 +744,13 @@ export function NoteEditor({
   // Keep immutable document snapshots while typing; serialize only at the save boundary.
   const pending = useRef<PmNode | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const latest = useRef<string | PmNode>(note.content)
+  const initialContent = !live ? (inFlightMarkdown.get(note.id) ?? note.content) : note.content
+  const latest = useRef<string | PmNode>(initialContent)
   const saves = useRef<Promise<unknown>>(Promise.resolve())
-  const saving = useRef(0)
-  /** The stored text the current edit started from. */
-  const base = useRef(note.content)
+  const savingById = useRef(new Map<string, number>())
+  /** The stored text each note's queued edits started from (prevents cross-note base bleed). */
+  const base = useRef(initialContent)
+  const baseById = useRef(new Map<string, string>([[note.id, note.content]]))
   const editorRef = useRef<Editor | null>(null)
   const liveRef = useRef(live)
   /** This device is writing the assistant's change into the live document right now. */
@@ -739,8 +759,12 @@ export function NoteEditor({
   const readOnly = Boolean(live?.readOnly || note.readOnly)
   const readOnlyRef = useRef(readOnly)
   readOnlyRef.current = readOnly
+  // Golden invariant: `noteRef` and `callbacks` always describe the note currently loaded inside
+  // ProseMirror. Same-note re-renders refresh them immediately; note-id switches wait until
+  // `useLayoutEffect` has flushed the outgoing note first.
   const noteRef = useRef(note)
-  noteRef.current = note
+  const sameNote = noteRef.current.id === note.id
+  if (sameNote) noteRef.current = note
   const openAi = useRef<AiEditHandle['open']>(() => undefined)
   const stopInlineAi = useRef<() => void>(() => undefined)
   const selectCommentRef = useRef<(threadId: string) => void>(() => undefined)
@@ -812,7 +836,7 @@ export function NoteEditor({
     }
   }, [hasDropLine])
   const callbacks = useRef({ onSave, onStateChange, onLeave, onRepeat })
-  callbacks.current = { onSave, onStateChange, onLeave, onRepeat }
+  if (sameNote) callbacks.current = { onSave, onStateChange, onLeave, onRepeat }
   /** The task right-clicked in a daily note, and the one whose repeat is being edited. */
   const [menuOpen, setMenuOpen] = useState(false)
   const [blockMenuOpen, setBlockMenuOpen] = useState(false)
@@ -825,8 +849,9 @@ export function NoteEditor({
   const [imageText, setImageText] = useState<string | null>(null)
   /** The attachment currently open in the in-app viewer. */
   const [viewerTarget, setViewerTarget] = useState<AttachmentViewerTarget | null>(null)
-  /** Interactive `fixnote-app` overlays: context menu, settings dialog, expand modal, insert confirm. */
+  /** Interactive `fixnote-app` overlays: context menu, creator modal, settings dialog, expand modal, insert confirm. */
   const [appMenu, setAppMenu] = useState<AppContextMenuTarget | null>(null)
+  const [appCreator, setAppCreator] = useState<AppCreatorTarget | null>(null)
   const [appSettings, setAppSettings] = useState<AppSettingsTarget | null>(null)
   const [expandedApp, setExpandedApp] = useState<AppExpandTarget | null>(null)
   const [appInsertRequest, setAppInsertRequest] = useState<AppInsertRequest | null>(null)
@@ -846,7 +871,7 @@ export function NoteEditor({
     latest.current = markdown
   }).current
 
-  // Count each outcome once per editor. Only locally changed documents reach this save queue.
+  // Count each outcome once per note session. Only locally changed documents reach this save queue.
   const savedEdit = useRef(false)
   const failedEdit = useRef(false)
   const flush = useRef(async () => {
@@ -854,6 +879,8 @@ export function NoteEditor({
     const doc = pending.current
     const manager = editorRef.current?.markdown
     if (doc === null || !manager) return
+    const targetId = noteRef.current.id
+    const targetCallbacks = callbacks.current
     const markdown = manager.serialize(doc.toJSON())
     const liveDoc = liveRef.current?.session.doc
     // Capture the Yjs state at the exact same instant as `markdown` so queued saves never pair
@@ -861,48 +888,66 @@ export function NoteEditor({
     const yState = liveDoc && !liveDoc.isDestroyed ? Y.encodeStateAsUpdate(liveDoc) : undefined
     if (latest.current === doc) latest.current = markdown
     pending.current = null
-    saving.current++
-    // A slow save may overlap the next pause/blur. Queue writes so each starts from the result
-    // of the preceding save, and an older response never replaces newer typing.
+    if (!liveRef.current) inFlightMarkdown.set(targetId, markdown)
+    const nextSaving = (savingById.current.get(targetId) ?? 0) + 1
+    savingById.current.set(targetId, nextSaving)
+    // A slow save may overlap the next pause/blur or note switch. Queue writes per note identity
+    // so each starts from the right base and an older response never touches another note.
     const write = saves.current
       .then(async () => {
-        if (markdown === base.current) return
-        callbacks.current.onStateChange?.('saving')
-        const saved = await callbacks.current.onSave(markdown, base.current, undefined, yState)
-        if (!savedEdit.current && saved.content !== base.current) {
+        const currentBase = baseById.current.get(targetId) ?? base.current
+        if (markdown === currentBase) return
+        if (noteRef.current.id === targetId) targetCallbacks.onStateChange?.('saving')
+        const saved = await targetCallbacks.onSave(markdown, currentBase, undefined, yState)
+        if (
+          noteRef.current.id === targetId &&
+          !savedEdit.current &&
+          saved.content !== currentBase
+        ) {
           savedEdit.current = true
           track('note_edited')
         }
-        base.current = saved.content
-        if (
-          !liveRef.current &&
-          saving.current === 1 &&
-          pending.current === null &&
-          latest.current === markdown &&
-          saved.content !== markdown
-        )
-          replaceContent(saved.content)
-        if (saving.current === 1 && pending.current === null)
-          callbacks.current.onStateChange?.('saved')
+        baseById.current.set(targetId, saved.content)
+        if (noteRef.current.id === targetId) {
+          base.current = saved.content
+          const remaining = savingById.current.get(targetId) ?? 1
+          if (
+            !liveRef.current &&
+            remaining === 1 &&
+            pending.current === null &&
+            latest.current === markdown &&
+            saved.content !== markdown
+          )
+            replaceContent(saved.content)
+          if (remaining === 1 && pending.current === null) targetCallbacks.onStateChange?.('saved')
+        }
       })
       .catch((err) => {
-        pending.current ??= doc
-        if (!failedEdit.current) {
-          failedEdit.current = true
-          track('note_save_failed')
+        if (noteRef.current.id === targetId) {
+          pending.current ??= doc
+          if (!failedEdit.current) {
+            failedEdit.current = true
+            track('note_save_failed')
+          }
+          if ((savingById.current.get(targetId) ?? 1) === 1) targetCallbacks.onStateChange?.('idle')
         }
-        if (saving.current === 1) callbacks.current.onStateChange?.('idle')
         throw err
       })
       .finally(() => {
-        saving.current--
+        const left = (savingById.current.get(targetId) ?? 1) - 1
+        if (left <= 0) {
+          savingById.current.delete(targetId)
+          if (inFlightMarkdown.get(targetId) === markdown) inFlightMarkdown.delete(targetId)
+        } else {
+          savingById.current.set(targetId, left)
+        }
       })
     saves.current = write.catch(() => undefined)
     await write
   }).current
 
   const startWithH1 =
-    !live && !readOnly && note.type === 'text' && !note.skill && !note.content.trim()
+    !live && !readOnly && note.type === 'text' && !note.skill && !initialContent.trim()
 
   const editor = useEditor({
     // Toolbar state uses useEditorState; typing need not render the whole editor's React tree.
@@ -925,15 +970,19 @@ export function NoteEditor({
           // Shared notes require an explicit click before running collaborator-editable code.
           requireConsent: () => Boolean(liveRef.current || noteRef.current.sharedId),
           onExpand: (target) => setExpandedApp(target),
-          onAskAi: ({ from }) => {
+          onAskAi: ({ from, to }, instruction) => {
             const e = editorRef.current
             if (!e || e.isDestroyed) return
             e.commands.setNodeSelection(from)
-            openAi.current('selection')
+            openAi.current('selection', instruction ? 'custom' : undefined, {
+              range: { from, to },
+              instruction,
+            })
           },
           onInsertRequest: (req) => setAppInsertRequest(req),
           onContextMenu: (target) => setAppMenu(target),
           onOpenSettings: (target) => setAppSettings(target),
+          onOpenCreator: (target) => setAppCreator(target),
         },
       }),
       Placeholder.configure({ placeholder: t('note.placeholder') }),
@@ -993,7 +1042,7 @@ export function NoteEditor({
       FindHighlight,
       BlockHighlight,
       MenuSelectionExtension,
-      CollapsibleLists.configure({ noteId: note.id }),
+      CollapsibleLists.configure({ noteId: note.id, getNoteId: () => noteRef.current.id }),
       HeadingShortcuts,
       Extension.create({
         name: 'aiShortcut',
@@ -1017,21 +1066,24 @@ export function NoteEditor({
       ? {}
       : startWithH1
         ? { content: NEW_NOTE_DOC }
-        : { content: note.content, contentType: 'markdown' as const }),
+        : { content: initialContent, contentType: 'markdown' as const }),
     editable: !readOnly,
     onFocus: () => {
       wasFocusedRef.current = true
     },
     onCreate: ({ editor: e }) => {
       // URLs stored as plain text stay text when the user types next to them.
-      e.state.doc.descendants((node) => {
-        if (!node.isText || node.marks.some((m) => m.type.name === 'link')) return
-        for (const url of node.text?.match(/https?:\/\/[^\s<>"]+/g) ?? [])
-          plainUrls.current.add(url)
-      })
+      plainUrls.current = collectPlainUrls(e.state.doc)
+      if (!live) {
+        setCachedDoc(note.id, initialContent, startWithH1, e.schema, e.state.doc)
+      }
     },
     autofocus:
-      handoffRef?.current?.noteId === note.id || live ? false : note.content.trim() ? false : 'end',
+      handoffRef?.current?.noteId === note.id || live
+        ? false
+        : initialContent.trim()
+          ? false
+          : 'end',
     editorProps: {
       transformCopied: (slice) =>
         new Slice(redactClipboard(slice.content), slice.openStart, slice.openEnd),
@@ -1262,6 +1314,7 @@ export function NoteEditor({
       } else {
         const saved = await callbacks.current.onSave(markdown, previous, change)
         base.current = saved.content
+        baseById.current.set(noteRef.current.id, saved.content)
         pending.current = null
         latest.current = saved.content
         if (!e.isDestroyed) e.view.dispatch(tr)
@@ -1342,10 +1395,10 @@ export function NoteEditor({
       [audit, t],
     ),
   )
-  stopInlineAi.current = ai.close
-  openAi.current = (target, action) => {
+  stopInlineAi.current = ai.dismiss
+  openAi.current = (target, action, opts) => {
     if (readOnlyRef.current) toast(i18n.t('people.viewOnly'))
-    else ai.open(target, action)
+    else ai.open(target, action, opts)
   }
   const comments = useNoteComments({
     editor,
@@ -1434,7 +1487,7 @@ export function NoteEditor({
   useImperativeHandle(
     ref,
     () => ({
-      openAi: (target, action) => openAi.current(target, action),
+      openAi: (target, action, opts) => openAi.current(target, action, opts),
       openFind: (withReplace) => openFind(withReplace),
       toggleComments: () => toggleCommentsRef.current(),
       closeComments: () => closeCommentsRef.current(),
@@ -1462,6 +1515,7 @@ export function NoteEditor({
             e.commands.setContent(parsed, { emitUpdate: false })
           }
           base.current = markdown
+          baseById.current.set(noteRef.current.id, markdown)
           latest.current = markdown
         } finally {
           aiApplying.current = false
@@ -1602,9 +1656,11 @@ export function NoteEditor({
           )
         }
         // Unsaved typing: the save merges the change in, as with any other.
-        if (pending.current !== null || saving.current > 0) return false
+        if (pending.current !== null || (savingById.current.get(noteRef.current.id) ?? 0) > 0)
+          return false
         const range = changedRange(e.state.doc, next)
         base.current = after
+        baseById.current.set(noteRef.current.id, after)
         latest.current = after
         if (!range) return true
         const tr = e.state.tr
@@ -1623,14 +1679,108 @@ export function NoteEditor({
     }
   }, [note.id, readOnly])
 
+  // In-place solo note switch (~16ms): flush the outgoing note with its own callbacks & base,
+  // cache its parsed ProseMirror doc, reset undo/plugin state cleanly via `swapEditorDocument`,
+  // and load the incoming note without unmounting Tiptap or its 20+ extensions.
+  useLayoutEffect(() => {
+    if (live || noteRef.current.id === note.id) return
+    const e = editor ?? editorRef.current
+    if (!e || e.isDestroyed) {
+      noteRef.current = note
+      callbacks.current = { onSave, onStateChange, onLeave, onRepeat }
+      base.current = note.content
+      baseById.current.set(note.id, note.content)
+      latest.current = note.content
+      return
+    }
+
+    // 1. Flush outgoing note using outgoing noteRef & callbacks before touching either ref.
+    const outgoing = noteRef.current
+    const outgoingCallbacks = callbacks.current
+    void flush()
+    flushCollapsibleLists(e)
+    const outgoingValue = latest.current
+    const outgoingMarkdown =
+      typeof outgoingValue === 'string'
+        ? outgoingValue
+        : (e.markdown?.serialize(outgoingValue.toJSON()) ?? e.getMarkdown())
+    leaveSnapshots.set(outgoing.id, {
+      markdown: outgoingMarkdown,
+      onLeave: outgoingCallbacks.onLeave,
+    })
+    const outgoingStartH1 =
+      !readOnlyRef.current &&
+      outgoing.type === 'text' &&
+      !outgoing.skill &&
+      !outgoingMarkdown.trim()
+    setCachedDoc(outgoing.id, outgoingMarkdown, outgoingStartH1, e.schema, e.state.doc)
+
+    // 2. Dismiss transient per-note UI without stealing focus.
+    stopInlineAi.current()
+    setFindOpen(false)
+    setFindReplace(false)
+    setMenuOpen(false)
+    setBlockMenuOpen(false)
+    setMenuTask(null)
+    setMenuAttachment(null)
+    setMenuProtected(null)
+    setImageText(null)
+    setViewerTarget(null)
+    setAppMenu(null)
+    setAppCreator(null)
+    setAppSettings(null)
+    setExpandedApp(null)
+    setAppInsertRequest(null)
+    setRepeatTask(null)
+    setSelectionLink(null)
+    setLinkPaste(null)
+    setManualPrivacy(null)
+    setMenuSelectionState(null)
+    preservedMenuSelection.current = null
+    setDropLineY(null)
+
+    // 3. Switch refs & save tracking cleanly to the incoming note (honoring any in-flight save
+    //    if the user bounced A → B → A before SQLite settled).
+    const nextContent = inFlightMarkdown.get(note.id) ?? note.content
+    const nextStartWithH1 =
+      !readOnlyRef.current && note.type === 'text' && !note.skill && !nextContent.trim()
+    noteRef.current = note
+    callbacks.current = { onSave, onStateChange, onLeave, onRepeat }
+    base.current = nextContent
+    if ((savingById.current.get(note.id) ?? 0) === 0) {
+      baseById.current.set(note.id, note.content)
+    }
+    latest.current = nextContent
+    pending.current = null
+    savedEdit.current = false
+    failedEdit.current = false
+
+    // 4. Swap ProseMirror state atomically from parsed-doc LRU cache or Markdown parser.
+    let nextDoc = getCachedDoc(note.id, nextContent, nextStartWithH1, e.schema)
+    if (!nextDoc) {
+      const json = nextStartWithH1
+        ? NEW_NOTE_DOC
+        : (e.markdown?.parse(nextContent) ?? { type: 'doc', content: [{ type: 'paragraph' }] })
+      nextDoc = e.schema.nodeFromJSON(json)
+      setCachedDoc(note.id, nextContent, nextStartWithH1, e.schema, nextDoc)
+    }
+    plainUrls.current = collectPlainUrls(nextDoc)
+    swapEditorDocument(e, nextDoc)
+    e.view.dom.setAttribute('aria-label', note.title || t('common.untitled'))
+    if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0
+    if (nextStartWithH1) e.commands.focus('end')
+  }, [editor, flush, live, note, onLeave, onRepeat, onSave, onStateChange, t])
+
   // Sync brought a newer version of this note: show it if there is no unsaved typing. (Live, the
   // room is the source: the stored text is what the leading device wrote from it. A change made
   // outside the editor (MCP, Telegram) comes in with a save, here at once when nothing is typed.)
   useEffect(() => {
-    if (saving.current > 0) return
+    if (noteRef.current.id !== note.id) return
+    if ((savingById.current.get(note.id) ?? 0) > 0) return
     const lv = liveRef.current
     if (lv) {
       base.current = note.content
+      baseById.current.set(note.id, note.content)
       // For skills, `note.content` and `latest.current` hold only the instruction body (without
       // YAML frontmatter); never call raw `lv.persist(latest.current)` or it would strip `fixnote: skill`.
       if (noteRef.current.skill) {
@@ -1651,20 +1801,33 @@ export function NoteEditor({
     }
     if (pending.current !== null || note.content === base.current) return
     base.current = note.content
+    baseById.current.set(note.id, note.content)
     replaceContent(note.content)
-  }, [note.content, replaceContent])
+  }, [note.content, note.id, replaceContent])
 
   useEffect(() => {
-    mounted.set(note.id, (mounted.get(note.id) ?? 0) + 1)
+    const id = note.id
+    mounted.set(id, (mounted.get(id) ?? 0) + 1)
+    leaveSnapshots.delete(id)
     return () => {
-      mounted.set(note.id, (mounted.get(note.id) ?? 1) - 1)
-      setTimeout(() => {
-        if (mounted.get(note.id)) return
-        mounted.delete(note.id)
+      mounted.set(id, (mounted.get(id) ?? 1) - 1)
+      if (!leaveSnapshots.has(id) && noteRef.current.id === id) {
         const value = latest.current
         const markdown =
           typeof value === 'string' ? value : editorRef.current?.markdown?.serialize(value.toJSON())
-        if (markdown !== undefined) callbacks.current.onLeave?.(markdown)
+        if (markdown !== undefined) {
+          leaveSnapshots.set(id, { markdown, onLeave: callbacks.current.onLeave })
+        }
+      }
+      setTimeout(() => {
+        if (mounted.get(id)) {
+          leaveSnapshots.delete(id)
+          return
+        }
+        mounted.delete(id)
+        const snap = leaveSnapshots.get(id)
+        leaveSnapshots.delete(id)
+        if (snap) snap.onLeave?.(snap.markdown)
       }, 0)
     }
   }, [note.id])
@@ -1707,8 +1870,15 @@ export function NoteEditor({
       }
     }
     const h = handoffRef.current
-    if (!h || h.noteId !== note.id || Date.now() - h.at > 2000 || !editor || editor.isDestroyed) {
-      if (h && (h.noteId !== note.id || Date.now() - h.at > 2000)) handoffRef.current = null
+    if (
+      !h ||
+      h.noteId !== noteRef.current.id ||
+      Date.now() - h.at > 2000 ||
+      !editor ||
+      editor.isDestroyed
+    ) {
+      if (h && (h.noteId !== noteRef.current.id || Date.now() - h.at > 2000))
+        handoffRef.current = null
       if (
         live &&
         editor &&
@@ -1790,7 +1960,7 @@ export function NoteEditor({
     }
     const raf = requestAnimationFrame(restoreFocus)
     return () => cancelAnimationFrame(raf)
-  }, [editor, handoffRef, live, note.id])
+  }, [editor, handoffRef, live])
 
   useEffect(() => {
     const onHide = () => void flush()
@@ -1897,6 +2067,7 @@ export function NoteEditor({
       ) : null}
       {editor && !readOnly ? (
         <BlockHandle
+          key={note.id}
           editor={editor}
           hostRef={editorHostRef}
           scrollContainer={scrollContainer ?? null}
@@ -2058,6 +2229,7 @@ export function NoteEditor({
       {editor ? (
         <NoteOutline
           editor={editor}
+          noteId={note.id}
           portal={findPortal ?? null}
           scrollContainer={scrollContainer ?? null}
         />
@@ -2068,6 +2240,7 @@ export function NoteEditor({
         <AttachmentViewerDialog target={viewerTarget} onClose={() => setViewerTarget(null)} />
       ) : null}
       <AppContextMenu target={appMenu} onClose={() => setAppMenu(null)} />
+      <AppCreatorDialog target={appCreator} onClose={() => setAppCreator(null)} />
       <AppSettingsDialog target={appSettings} onClose={() => setAppSettings(null)} />
       <AppExpandDialog target={expandedApp} onClose={() => setExpandedApp(null)} />
       <AppInsertConfirmDialog
@@ -2099,7 +2272,7 @@ export function NoteEditor({
           )}
         />
       ) : null}
-      {editor ? <HyperlinkPopover editor={editor} readOnly={readOnly} /> : null}
+      {editor ? <HyperlinkPopover key={note.id} editor={editor} readOnly={readOnly} /> : null}
       {editor && !readOnly ? (
         <SelectionLinkPopover
           editor={editor}

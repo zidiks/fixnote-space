@@ -1,5 +1,5 @@
 import { i18n } from '@fixnote/i18n'
-import { Extension } from '@tiptap/core'
+import { type Editor, Extension } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -11,6 +11,7 @@ const SAVE_DEBOUNCE_MS = 500
 
 interface FoldMeta {
   toggle?: number
+  flush?: boolean
 }
 
 interface FoldedSignature {
@@ -25,6 +26,8 @@ interface CollapsibleState {
   decorations: DecorationSet
   /** Monotonic version incremented whenever `folded` needs persisting. */
   saveVersion: number
+  /** Monotonic version incremented when a caller requests an immediate flush before swapping notes. */
+  flushVersion: number
 }
 
 export const collapsibleListsKey = new PluginKey<CollapsibleState>('collapsibleLists')
@@ -240,13 +243,24 @@ function buildDecorations(doc: PmNode, folded: Set<number>): DecorationSet {
   return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty
 }
 
+/** Flushes any debounced folded-list persistence for the active note before switching documents. */
+export function flushCollapsibleLists(editor: Editor): void {
+  if (editor.isDestroyed) return
+  editor.view.dispatch(
+    editor.state.tr.setMeta(collapsibleListsKey, { flush: true } satisfies FoldMeta),
+  )
+}
+
 /**
  * Collapsible nested lists (bullet, ordered and task lists). Folded state is purely local UI
  * decorations + debounced per-note localStorage, leaving the underlying Markdown and Yjs state untouched.
  */
-export const CollapsibleLists = Extension.create<{ noteId: string }>({
+export const CollapsibleLists = Extension.create<{
+  noteId: string
+  getNoteId?: (() => string) | undefined
+}>({
   name: 'collapsibleLists',
-  addOptions: () => ({ noteId: '' }),
+  addOptions: () => ({ noteId: '', getNoteId: undefined }),
 
   addKeyboardShortcuts() {
     return {
@@ -272,20 +286,22 @@ export const CollapsibleLists = Extension.create<{ noteId: string }>({
   },
 
   addProseMirrorPlugins() {
-    const noteId = this.options.noteId
+    const resolveNoteId = () => this.options.getNoteId?.() ?? this.options.noteId
     return [
       new Plugin<CollapsibleState>({
         key: collapsibleListsKey,
         state: {
           init: (_config, state) => {
-            const folded = loadFoldedPositions(state.doc, noteId)
+            const folded = loadFoldedPositions(state.doc, resolveNoteId())
             return {
               folded,
               decorations: buildDecorations(state.doc, folded),
               saveVersion: 0,
+              flushVersion: 0,
             }
           },
           apply: (tr, prev, _oldState, newState) => {
+            const meta = tr.getMeta(collapsibleListsKey) as FoldMeta | undefined
             let nextFolded = prev.folded
             let foldChanged = false
 
@@ -301,7 +317,6 @@ export const CollapsibleLists = Extension.create<{ noteId: string }>({
               foldChanged = true
             }
 
-            const meta = tr.getMeta(collapsibleListsKey) as FoldMeta | undefined
             if (meta?.toggle !== undefined) {
               const copy = new Set(nextFolded)
               if (copy.has(meta.toggle)) {
@@ -330,33 +345,53 @@ export const CollapsibleLists = Extension.create<{ noteId: string }>({
               }
             }
 
-            if (!tr.docChanged && !foldChanged) return prev
+            if (!tr.docChanged && !foldChanged && !meta?.flush) return prev
 
             return {
               folded: nextFolded,
-              decorations: buildDecorations(newState.doc, nextFolded),
+              decorations:
+                tr.docChanged || foldChanged
+                  ? buildDecorations(newState.doc, nextFolded)
+                  : prev.decorations,
               saveVersion: foldChanged ? prev.saveVersion + 1 : prev.saveVersion,
+              flushVersion: meta?.flush ? prev.flushVersion + 1 : prev.flushVersion,
             }
           },
         },
         view() {
           let saveTimer: ReturnType<typeof setTimeout> | undefined
           let lastSavedVersion = 0
-          let latest: { doc: PmNode; folded: Set<number> } | null = null
+          let lastFlushedVersion = 0
+          let activeNoteId = resolveNoteId()
+          let latest: { noteId: string; doc: PmNode; folded: Set<number> } | null = null
           const flush = () => {
             clearTimeout(saveTimer)
             saveTimer = undefined
             if (latest) {
-              saveFoldedPositions(latest.doc, noteId, latest.folded)
+              saveFoldedPositions(latest.doc, latest.noteId, latest.folded)
               latest = null
             }
           }
           return {
             update(view) {
               const st = collapsibleListsKey.getState(view.state)
-              if (!st || st.saveVersion === lastSavedVersion) return
+              const currentId = resolveNoteId()
+              if (currentId !== activeNoteId) {
+                flush()
+                activeNoteId = currentId
+                lastSavedVersion = st?.saveVersion ?? 0
+                lastFlushedVersion = st?.flushVersion ?? 0
+                return
+              }
+              if (!st) return
+              if (st.flushVersion !== lastFlushedVersion) {
+                lastFlushedVersion = st.flushVersion
+                flush()
+                return
+              }
+              if (st.saveVersion === lastSavedVersion) return
               lastSavedVersion = st.saveVersion
-              latest = { doc: view.state.doc, folded: st.folded }
+              latest = { noteId: currentId, doc: view.state.doc, folded: st.folded }
               clearTimeout(saveTimer)
               saveTimer = setTimeout(flush, SAVE_DEBOUNCE_MS)
             },

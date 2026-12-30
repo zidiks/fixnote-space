@@ -92,6 +92,10 @@ export function useNoteComments({
   // Load & subscribe to comment threads.
   useEffect(() => {
     setThreadsLoaded(false)
+    setThreads([])
+    setActiveThreadId(null)
+    setHoveredThreadId(null)
+    setDraft(null)
     if (live) {
       const ydoc = live.session.doc
       const map = ydoc.getMap(COMMENTS_FIELD)

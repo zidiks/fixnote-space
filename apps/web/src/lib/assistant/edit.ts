@@ -21,7 +21,11 @@ export async function proposeEdit(
     ...reach.route,
     messages: buildEditMessages(editInput),
     temperature: input.action === 'fix' ? 0 : input.action === 'translate' ? 0.2 : 0.4,
-    maxTokens: onDevice ? Math.min(1024, Math.max(256, Math.ceil(input.text.length * 0.8))) : 2048,
+    maxTokens: onDevice
+      ? Math.min(1024, Math.max(256, Math.ceil(input.text.length * 0.8)))
+      : input.text.includes('fixnote-app') || input.instruction?.includes('fixnote-app')
+        ? 4096
+        : 2048,
     signal: opts.signal,
   })) {
     reply += delta

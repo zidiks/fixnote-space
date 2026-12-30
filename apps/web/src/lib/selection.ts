@@ -1,9 +1,12 @@
 import type { NoteSummary } from '@fixnote/core'
+import { useQueryClient } from '@tanstack/react-query'
 import type React from 'react'
 import { useRef } from 'react'
 import { create } from 'zustand'
 import { useUi } from '../app/store'
+import { useRepo } from './db'
 import { startNoteDrag } from './note-drag'
+import { prefetchNote } from './queries'
 import { isTouch } from './touch'
 
 /**
@@ -47,12 +50,16 @@ const MOVE_PX = 10
  */
 export function useNotePress(note: NoteSummary, onOpen?: () => void) {
   const navigate = useUi((s) => s.navigate)
+  const qc = useQueryClient()
+  const repo = useRepo()
   const selecting = useSelection((s) => s.active)
   const selected = useSelection((s) => s.ids.includes(note.id))
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const start = useRef<{ x: number; y: number } | null>(null)
   // The long press already acted: the click that follows it does nothing.
   const pressed = useRef(false)
+
+  const warm = () => prefetchNote(qc, repo, note.id)
 
   const cancel = () => {
     clearTimeout(timer.current)
@@ -68,6 +75,8 @@ export function useNotePress(note: NoteSummary, onOpen?: () => void) {
     // What the Delete key removes (`delete-key.ts`).
     'data-note-id': note.id,
     draggable: draggable || undefined,
+    onPointerEnter: warm,
+    onFocus: warm,
     onDragStart: (e: React.DragEvent) => {
       if (!draggable) return
       cancel()
@@ -76,6 +85,7 @@ export function useNotePress(note: NoteSummary, onOpen?: () => void) {
     },
     onPointerDown: (e: React.PointerEvent) => {
       if (e.button !== 0) return
+      warm()
       pressed.current = false
       start.current = { x: e.clientX, y: e.clientY }
       // Touch: the long press is ours, not the right-click menu's (Radix opens it on a long touch).

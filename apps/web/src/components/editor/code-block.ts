@@ -116,15 +116,42 @@ export function highlightCode(code: string, explicitLanguage?: string | null): H
   return result
 }
 
+const MERMAID_TOKEN_RE =
+  /(%%[^\n]*)|("(?:\\.|[^"\\])*")|(<-->|<<-->>|-->>|->>|-.->|-->|==>|---|-.-|o--o|x--x|--o|--x|:::)|\b(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|pie|mindmap|journey|timeline|gitGraph|quadrantChart|xychart-beta|subgraph|end|participant|actor|loop|alt|else|opt|par|and|note|classDef|class|style|linkStyle|click|direction)\b/g
+
+function highlightMermaid(code: string): HighlightToken[] {
+  const tokens: HighlightToken[] = []
+  for (const m of code.matchAll(MERMAID_TOKEN_RE)) {
+    const start = m.index ?? 0
+    const end = start + m[0].length
+    if (m[1]) tokens.push({ from: start, to: end, classes: ['hljs-comment'] })
+    else if (m[2]) tokens.push({ from: start, to: end, classes: ['hljs-string'] })
+    else if (m[3]) tokens.push({ from: start, to: end, classes: ['hljs-attr'] })
+    else if (m[4]) tokens.push({ from: start, to: end, classes: ['hljs-title'] })
+  }
+  return tokens
+}
+
 function decorationsForBlock(
   node: PmNode,
   pos: number,
   hintLanguage?: string | null,
 ): { decorations: Decoration[]; language: string | null } {
   const explicit = typeof node.attrs.language === 'string' ? node.attrs.language : null
+  const base = pos + 1
+  if (isMermaidLanguage(explicit)) {
+    const tokens = highlightMermaid(node.textContent)
+    return {
+      decorations: tokens.map((token) =>
+        Decoration.inline(base + token.from, base + token.to, {
+          class: token.classes.join(' '),
+        }),
+      ),
+      language: 'mermaid',
+    }
+  }
   const effectiveLang = explicit || hintLanguage || null
   const { language, tokens } = highlightCode(node.textContent, effectiveLang)
-  const base = pos + 1
   const decorations = tokens.map((token) =>
     Decoration.inline(base + token.from, base + token.to, {
       class: token.classes.join(' '),
@@ -141,7 +168,7 @@ function buildAllDecorations(doc: PmNode): {
   const detected = new Map<number, string | null>()
   doc.descendants((node, pos) => {
     if (node.type.name !== 'codeBlock') return
-    if (isAppFenceLanguage(node.attrs.language) || isMermaidLanguage(node.attrs.language)) {
+    if (isAppFenceLanguage(node.attrs.language)) {
       return false
     }
     const built = decorationsForBlock(node, pos)
@@ -258,6 +285,7 @@ export const NoteCodeBlock = CompatCodeBlock.extend<FixnoteAppOptions>({
       onInsertRequest: undefined,
       onContextMenu: undefined,
       onOpenSettings: undefined,
+      onOpenCreator: undefined,
     }
   },
 
@@ -416,10 +444,7 @@ export const NoteCodeBlock = CompatCodeBlock.extend<FixnoteAppOptions>({
               const end = Math.max(start, Math.min(to, tr.doc.content.size))
               tr.doc.nodesBetween(start, end, (node, pos) => {
                 if (node.type.name === 'codeBlock') {
-                  if (
-                    !isAppFenceLanguage(node.attrs.language) &&
-                    !isMermaidLanguage(node.attrs.language)
-                  ) {
+                  if (!isAppFenceLanguage(node.attrs.language)) {
                     toRehighlight.set(pos, node)
                   }
                   return false

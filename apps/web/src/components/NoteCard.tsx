@@ -59,6 +59,7 @@ function LinkFavicon({ url, className = 'size-3.5' }: { url: string; className?:
       src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`}
       alt=""
       loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       onError={() => setFailed(true)}
@@ -111,6 +112,7 @@ function Cover({ src }: { src: string }) {
       src={resolved}
       alt=""
       loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       className="-mx-2.5 -mt-2.5 mb-3 h-28 w-[calc(100%+1.25rem)] max-w-none rounded-lg object-cover"
@@ -129,6 +131,7 @@ function Thumb({ src, small = false }: { src: string; small?: boolean }) {
       src={resolved}
       alt=""
       loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       draggable={false}
       className={cn(

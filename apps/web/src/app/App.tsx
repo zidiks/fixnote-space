@@ -52,6 +52,7 @@ import { useCreateNote, useOpenDaily } from '../lib/queries'
 import { RemoteMcpBridge } from '../lib/remote-mcp/bridge'
 import { askToConnect } from '../lib/remote-mcp/connect'
 import { shouldSyncResizeWidth, useWindowResizeGuard } from '../lib/resize'
+import { ScrollPane } from '../lib/scroll'
 import { initShortcuts, useShortcut } from '../lib/shortcuts'
 import { appShown } from '../lib/shown'
 import { useAutoUpdateCheck } from '../lib/updates'
@@ -92,9 +93,9 @@ const queryClient = new QueryClient({
 function OpenNote({ id }: { id: string }) {
   return (
     <Suspense fallback={null}>
-      {/* One instance per note: its query must refetch on mount, and the editor must start
-          from the stored text, also when switching straight from note to note. */}
-      <NoteView key={id} id={id} />
+      {/* Keep NoteView mounted across note switches so its warmed Tiptap/ProseMirror instance can
+          swap solo documents in-place (~16ms) instead of tearing down and recreating the editor. */}
+      <NoteView id={id} />
     </Suspense>
   )
 }
@@ -152,7 +153,9 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
   )
   const whole = (node: React.ReactNode) => (
     <main className="relative flex min-w-0 flex-1 flex-col bg-background [contain:layout_style]">
-      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">{node}</div>
+      <ScrollPane resetKey={route.kind} className="[scrollbar-gutter:stable]">
+        {node}
+      </ScrollPane>
     </main>
   )
   if (narrow) {
@@ -186,7 +189,7 @@ function NotesContent({ onNewNote }: { onNewNote: () => void }) {
           )
         ) : (
           <>
-            <NoteColumn key={key} list={list} activeId={openId ?? undefined} onFirst={onFirst} />
+            <NoteColumn key={key} list={list} activeId={currentId ?? undefined} onFirst={onFirst} />
             {whole(
               openId ? (
                 <OpenNote id={openId} />
@@ -389,6 +392,7 @@ function AppShell() {
     document.documentElement.lang = i18n.resolvedLanguage ?? 'en'
   }, [i18n.resolvedLanguage])
 
+  const routeKind = useUi((s) => s.route.kind)
   const dockedSidebar = useAnimatedPresence(sidebarOpen && !sidebarDrawer, 190)
   const overlaySidebar = useAnimatedPresence(sidebarDrawer && drawerOpen, 190)
   const overlayChat = useAnimatedPresence(chatOpen && chatOverlay, 190)
@@ -435,9 +439,9 @@ function AppShell() {
             <NotesContent onNewNote={newNote} />
           ) : (
             <main className="relative flex min-w-0 flex-1 flex-col bg-background [contain:layout_style]">
-              <div className="min-h-0 flex-1 overflow-y-auto">
+              <ScrollPane resetKey={routeKind}>
                 <Content />
-              </div>
+              </ScrollPane>
             </main>
           )}
           <div id="comments-panel-slot" className="contents" />

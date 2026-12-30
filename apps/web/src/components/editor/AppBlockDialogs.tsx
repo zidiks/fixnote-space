@@ -8,21 +8,38 @@ import {
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@fixnote/ui'
 import {
+  ArrowUp,
+  CircleHelp,
   Code,
+  Code2,
   Copy,
+  FileText,
+  Layers,
+  LayoutGrid,
   Maximize2,
+  Presentation,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type DragEvent,
+  type FormEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import type {
   AppContextMenuTarget,
+  AppCreatorTarget,
   AppExpandTarget,
   AppInsertRequest,
   AppSettingsTarget,
@@ -622,6 +639,244 @@ export function AppInsertConfirmDialog({
           >
             {t('appBlock.insertConfirm')}
           </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const CREATOR_PRESETS = [
+  {
+    id: 'slides',
+    labelKey: 'appBlock.presetSlides' as const,
+    icon: Presentation,
+    iconCls: 'bg-amber-500/12 text-amber-600 dark:bg-amber-400/15 dark:text-amber-300',
+    prompt:
+      'Create a clean interactive multi-slide presentation deck with Prev/Next navigation, keyboard arrow support, slide progress indicator, and structured key takeaways based on the note context (or a polished starter topic if the note is empty).',
+  },
+  {
+    id: 'dashboard',
+    labelKey: 'appBlock.presetDashboard' as const,
+    icon: LayoutGrid,
+    iconCls: 'bg-pink-500/12 text-pink-600 dark:bg-pink-400/15 dark:text-pink-300',
+    prompt:
+      'Create a sleek interactive KPI & metrics dashboard with summary stat cards, interactive filters or tabs, and crisp inline SVG bar/sparkline charts based on the note context (or realistic sample metrics if the note is empty).',
+  },
+  {
+    id: 'report',
+    labelKey: 'appBlock.presetReport' as const,
+    icon: FileText,
+    iconCls: 'bg-rose-500/12 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300',
+    prompt:
+      'Create an executive visual report with a clean summary header, collapsible findings sections, highlighted callouts, and an interactive status/filter table based on the note context.',
+  },
+  {
+    id: 'explainer',
+    labelKey: 'appBlock.presetExplainer' as const,
+    icon: CircleHelp,
+    iconCls: 'bg-yellow-500/14 text-yellow-700 dark:bg-yellow-400/15 dark:text-yellow-300',
+    prompt:
+      'Create an interactive step-by-step visual explainer with clickable stages, an inline SVG diagram that updates per step, and concise plain-language annotations based on the note context.',
+  },
+  {
+    id: 'prototype',
+    labelKey: 'appBlock.presetPrototype' as const,
+    icon: Smartphone,
+    iconCls: 'bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300',
+    prompt:
+      'Create an interactive clickable UI prototype / wireframe with working navigation tabs, form controls, and live state transitions based on the note context.',
+  },
+  {
+    id: 'game',
+    labelKey: 'appBlock.presetGame' as const,
+    icon: Layers,
+    iconCls: 'bg-emerald-500/12 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-300',
+    prompt:
+      'Create a calm, polished single-screen mini-game (like a memory pairs matching board with moves counter, timer, and New game button) styled with refined minimal cards and smooth animations.',
+  },
+] as const
+
+function buildWidgetInstruction(goal: string): string {
+  return [
+    'Replace this empty block with a complete, self-contained offline interactive HTML widget wrapped in a single fenced ```fixnote-app title="<short filename or title>"``` block.',
+    `Goal: ${goal}`,
+    'Requirements: pure HTML/CSS/JS inside one snippet with zero external CDN URLs or network calls, crisp minimalist Apple/Notion-inspired typography and spacing, responsive layout, light/dark friendly styling using Fixnote theme variables (var(--fn-bg), var(--fn-fg), var(--fn-muted), var(--fn-border), var(--fn-accent)) where appropriate.',
+  ].join('\n')
+}
+
+/** Notion-style HTML widget creator modal: upload/drop `.html` or generate with AI presets & prompt. */
+export function AppCreatorDialog({
+  target,
+  onClose,
+}: {
+  target: AppCreatorTarget | null
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const [idea, setIdea] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (target) {
+      setIdea('')
+      setDragging(false)
+    }
+  }, [target])
+
+  const loadHtmlFile = (file: File | undefined) => {
+    if (!file || !target) return
+    void file.text().then((html) => {
+      target.onUploadHtml(file.name, html)
+      onClose()
+    })
+  }
+
+  const handleDrop = (e: DragEvent<HTMLButtonElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragging(false)
+    const file = [...(e.dataTransfer?.files ?? [])].find(
+      (f) => /\.(html?|svg)$/i.test(f.name) || f.type === 'text/html',
+    )
+    loadHtmlFile(file)
+  }
+
+  const submitIdea = (e: FormEvent) => {
+    e.preventDefault()
+    const trimmed = idea.trim()
+    if (!trimmed || !target?.onGenerateWithAi) return
+    const fn = target.onGenerateWithAi
+    onClose()
+    setTimeout(() => fn(buildWidgetInstruction(trimmed)), 0)
+  }
+
+  const runPreset = (prompt: string) => {
+    if (!target?.onGenerateWithAi) return
+    const fn = target.onGenerateWithAi
+    onClose()
+    setTimeout(() => fn(buildWidgetInstruction(prompt)), 0)
+  }
+
+  return (
+    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="top-[12%] w-[calc(100%-2rem)] max-w-[540px] gap-0 overflow-hidden rounded-xl p-0">
+        <div className="flex items-center justify-between border-b px-4 pt-2.5">
+          <div className="flex items-center gap-3">
+            <span className="border-b-2 border-foreground px-1 pb-2 text-[13px] font-medium text-foreground">
+              {t('appBlock.creatorTabAdd')}
+            </span>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="mb-1.5"
+            onClick={onClose}
+            aria-label={t('window.close')}
+          >
+            <X />
+          </Button>
+        </div>
+        <DialogTitle className="sr-only">{t('appBlock.placeholder')}</DialogTitle>
+        <DialogDescription className="sr-only">{t('appBlock.uploadHint')}</DialogDescription>
+
+        <div className="space-y-4 p-4">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            className={`flex w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed px-4 py-9 text-center transition-colors ${
+              dragging
+                ? 'border-brand bg-brand/6 text-foreground'
+                : 'border-border bg-muted/20 text-foreground hover:bg-muted/45'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground/85">
+              <Code2 className="size-4 text-muted-foreground" />
+              <span>{t('appBlock.uploadTitle')}</span>
+            </span>
+            <span className="text-xs text-muted-foreground">{t('appBlock.uploadHint')}</span>
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".html,.htm,.svg,text/html"
+            hidden
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0]
+              e.currentTarget.value = ''
+              loadHtmlFile(file)
+            }}
+          />
+
+          {target?.onGenerateWithAi ? (
+            <div className="space-y-2.5">
+              <div className="text-xs font-medium text-muted-foreground">
+                {t('appBlock.createWithAi')}
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {CREATOR_PRESETS.map((preset) => {
+                  const Icon = preset.icon
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => runPreset(preset.prompt)}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-xl border bg-card p-2 text-left text-[13px] font-medium text-foreground/90 transition-[background-color,border-color,transform] duration-150 hover:border-foreground/15 hover:bg-accent/55 active:scale-[0.98]"
+                    >
+                      <span
+                        className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${preset.iconCls}`}
+                      >
+                        <Icon className="size-4" />
+                      </span>
+                      <span className="truncate">{t(preset.labelKey)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <form
+                onSubmit={submitIdea}
+                className="flex items-center gap-2 rounded-full border bg-background py-1.5 pr-1.5 pl-3.5 transition-colors focus-within:border-brand"
+              >
+                <Sparkles className="size-4 shrink-0 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={idea}
+                  onChange={(e) => setIdea(e.target.value)}
+                  placeholder={t('appBlock.ideaPlaceholder')}
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
+                />
+                <button
+                  type="submit"
+                  disabled={!idea.trim()}
+                  aria-label={t('appBlock.createWithAi')}
+                  className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-opacity disabled:cursor-default disabled:opacity-25"
+                >
+                  <ArrowUp className="size-3.5" />
+                </button>
+              </form>
+            </div>
+          ) : null}
+
+          <div className="flex justify-center pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                target?.onUseStarter()
+                onClose()
+              }}
+              className="cursor-pointer text-xs text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {t('appBlock.useStarter')}
+            </button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

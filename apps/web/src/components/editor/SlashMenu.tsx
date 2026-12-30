@@ -1,4 +1,4 @@
-import { formatAppFenceInfo, STARTER_APP_CODE, STARTER_APP_TITLE } from '@fixnote/core'
+import { formatAppFenceInfo } from '@fixnote/core'
 import { useTranslation } from '@fixnote/i18n'
 import { cn } from '@fixnote/ui'
 import type { Editor } from '@tiptap/react'
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { markAppOpenCreator } from './app-block'
 import { markMermaidOpenSplit, STARTER_MERMAID_CODE } from './mermaid-render'
 
 interface SlashMatch {
@@ -200,25 +201,25 @@ export function SlashMenu({
         id: 'appBlock',
         icon: Zap,
         label: t('slash.appBlock'),
-        hint: 'app',
+        hint: 'html',
         keywords:
-          'app widget interactive html calculator tracker dashboard chart виджет миниаппка калькулятор трекер график aplicacion',
-        run: (e, r) =>
-          e
-            .chain()
+          'app widget interactive html calculator tracker dashboard chart slides game report виджет миниаппка калькулятор трекер график aplicacion',
+        run: (e, r) => {
+          markAppOpenCreator()
+          e.chain()
             .focus()
             .deleteRange(r)
             .insertContent([
               {
                 type: 'codeBlock',
                 attrs: {
-                  language: formatAppFenceInfo({ title: STARTER_APP_TITLE }),
+                  language: formatAppFenceInfo({}),
                 },
-                content: [{ type: 'text', text: STARTER_APP_CODE }],
               },
               { type: 'paragraph' },
             ])
-            .run(),
+            .run()
+        },
       },
       {
         id: 'callout',

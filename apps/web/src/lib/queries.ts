@@ -73,14 +73,28 @@ export function usePinnedNotes(filter: NoteFilter, enabled = true, sort: NoteSor
   })
 }
 
+const NOTE_GC_TIME = 10 * 60_000
+
+/** Warms `keys.note(id)` from SQLite before click/navigation so opening the note hits cache on frame 0. */
+export function prefetchNote(qc: QueryClient, repo: NotesRepo, id: string) {
+  if (!id || qc.getQueryData(keys.note(id)) !== undefined) return
+  void qc.prefetchQuery({
+    queryKey: keys.note(id),
+    queryFn: () => repo.getNote(id),
+    staleTime: 30_000,
+    gcTime: NOTE_GC_TIME,
+  })
+}
+
 export function useNote(id: string, opts: { enabled?: boolean; fresh?: boolean } = {}) {
   const repo = useRepo()
   return useQuery({
     queryKey: keys.note(id),
     queryFn: () => repo.getNote(id),
     enabled: opts.enabled ?? true,
-    // The editor must start from what is stored now, never from a cached copy.
-    ...(opts.fresh ? { refetchOnMount: 'always' as const } : {}),
+    gcTime: NOTE_GC_TIME,
+    // Fresh mode returns any cached note immediately on frame 0 while re-verifying SQLite in the background.
+    ...(opts.fresh ? { staleTime: 0, refetchOnMount: 'always' as const } : {}),
   })
 }
 

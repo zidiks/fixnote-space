@@ -17,7 +17,7 @@ import {
   WandSparkles,
   X,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { useLlm } from '../lib/assistant/llm'
@@ -31,6 +31,7 @@ import {
 import { useDb } from '../lib/db'
 import { kvStore } from '../lib/kv'
 import { useFolders, useInvalidateNotes } from '../lib/queries'
+import { useScrollFadeTop } from '../lib/scroll'
 import { type FolderChoice, FolderPickerPopover } from './tidy/FolderPickerPopover'
 import { MergeCompareDialog } from './tidy/MergeCompareDialog'
 import { TidyHistoryPanel } from './tidy/TidyHistoryPanel'
@@ -325,11 +326,13 @@ export function TidyView() {
   const mergeInline = inlineApplied.filter((i) => i.kind === 'merge')
 
   const rightPanelOpen = Boolean(activePreview) || historyOpen
+  const scrollRef = useRef<HTMLDivElement>(null)
+  useScrollFadeTop(scrollRef)
 
   return (
     <div className="relative flex h-full min-h-full w-full">
       {/* Main column */}
-      <div className="min-w-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-6 pt-7 pb-20 sm:px-10">
           {/* Header */}
           <div className="flex flex-wrap items-start justify-between gap-4">

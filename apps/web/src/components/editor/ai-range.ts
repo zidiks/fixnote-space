@@ -96,6 +96,7 @@ export function replaceWithMarkdown(editor: Editor, range: AiRange, markdown: st
   let { from, to } = range
   const $from = doc.resolve(from)
   const $to = doc.resolve(to)
+  const betweenBlocks = !$from.parent.isTextblock && !$to.parent.isTextblock
   const wholeBlocks =
     $from.parent.isTextblock &&
     $to.parent.isTextblock &&
@@ -103,7 +104,9 @@ export function replaceWithMarkdown(editor: Editor, range: AiRange, markdown: st
     $to.parentOffset === $to.parent.content.size &&
     $from.depth === $to.depth
   let slice: Slice
-  if (wholeBlocks || from === 0) {
+  if (betweenBlocks) {
+    slice = new Slice(content, 0, 0)
+  } else if (wholeBlocks || from === 0) {
     if ($from.depth > 0) from = $from.before()
     if ($to.depth > 0) to = $to.after()
     slice = new Slice(content, 0, 0)

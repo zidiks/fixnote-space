@@ -5,6 +5,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Editor } from '@tiptap/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { isResizing, onResizeSettled } from '../../lib/resize'
 
 export interface OutlineHeading {
   pos: number
@@ -227,10 +228,13 @@ function OutlinePopoverItem({
  */
 export function NoteOutline({
   editor,
+  noteId,
   portal,
   scrollContainer,
 }: {
   editor: Editor
+  /** Re-extracts headings and resets scroll-spy when the editor swaps notes in-place. */
+  noteId?: string
   /** Non-scrolling outer NoteView container so the rail stays fixed while the note scrolls. */
   portal: HTMLElement | null
   /** Scrollable NoteView body element used for scroll-spy and smooth jump-to-heading. */
@@ -271,7 +275,8 @@ export function NoteOutline({
     }
   }, [portal])
 
-  // Keep headings synced with document edits (debounced so typing stays silky smooth).
+  const prevNoteId = useRef(noteId)
+  // Keep headings synced with document edits and in-place note swaps.
   useEffect(() => {
     if (editor.isDestroyed) return
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -285,13 +290,18 @@ export function NoteOutline({
       clearTimeout(timer)
       timer = setTimeout(refresh, EXTRACT_DEBOUNCE_MS)
     }
+    if (prevNoteId.current !== noteId) {
+      prevNoteId.current = noteId
+      setOpen(false)
+      setActiveRange([0, 0])
+    }
     refresh()
     editor.on('transaction', onTransaction)
     return () => {
       clearTimeout(timer)
       editor.off('transaction', onTransaction)
     }
-  }, [editor])
+  }, [editor, noteId])
 
   const minLevel = useMemo(
     () => (headings.length ? Math.min(...headings.map((h) => h.level)) : 1),
@@ -316,42 +326,56 @@ export function NoteOutline({
     setActiveRange((prev) => (prev[0] === next[0] && prev[1] === next[1] ? prev : next))
   }, [scrollContainer, headings, editor])
 
-  // rAF-throttled scroll-spy on the NoteView scroll container.
+  // Throttled scroll-spy (~80ms) on the NoteView scroll container; deferred during active resize.
   useEffect(() => {
     if (!scrollContainer || headings.length < 2 || !wideEnough) return
+    let timer: ReturnType<typeof setTimeout> | undefined
     let frame = 0
+    const run = () => {
+      if (!jumpLock.current && !isResizing()) computeActive()
+    }
     const onScroll = () => {
-      if (jumpLock.current) return
-      if (frame) return
-      frame = requestAnimationFrame(() => {
-        frame = 0
-        if (!jumpLock.current) computeActive()
-      })
+      if (jumpLock.current || isResizing() || timer) return
+      timer = setTimeout(() => {
+        timer = undefined
+        if (!frame) {
+          frame = requestAnimationFrame(() => {
+            frame = 0
+            run()
+          })
+        }
+      }, 80)
     }
     const onScrollEnd = () => {
-      if (!jumpLock.current) return
-      jumpLock.current = false
-      clearTimeout(jumpTimer.current)
-      computeActive()
+      if (jumpLock.current) {
+        jumpLock.current = false
+        clearTimeout(jumpTimer.current)
+      }
+      run()
     }
     const cancelJumpLock = () => {
       if (!jumpLock.current) return
       jumpLock.current = false
       clearTimeout(jumpTimer.current)
     }
-    computeActive()
+    run()
     scrollContainer.addEventListener('scroll', onScroll, { passive: true })
     scrollContainer.addEventListener('scrollend', onScrollEnd, { passive: true })
     scrollContainer.addEventListener('wheel', cancelJumpLock, { passive: true })
     scrollContainer.addEventListener('touchstart', cancelJumpLock, { passive: true })
-    const ro = new ResizeObserver(onScroll)
+    const ro = new ResizeObserver(() => {
+      if (!isResizing()) onScroll()
+    })
     ro.observe(scrollContainer)
+    const unsubSettled = onResizeSettled(run)
     return () => {
       scrollContainer.removeEventListener('scroll', onScroll)
       scrollContainer.removeEventListener('scrollend', onScrollEnd)
       scrollContainer.removeEventListener('wheel', cancelJumpLock)
       scrollContainer.removeEventListener('touchstart', cancelJumpLock)
       ro.disconnect()
+      unsubSettled()
+      clearTimeout(timer)
       if (frame) cancelAnimationFrame(frame)
     }
   }, [scrollContainer, headings.length, wideEnough, computeActive])
