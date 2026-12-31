@@ -185,7 +185,9 @@ function toSummary(row: NoteRow): NoteSummary {
     tasks: parsedSkill ? null : taskProgress(body),
     cover: parsedSkill
       ? null
-      : (body.match(/!\[[^\]]*\]\(((?:attachment:|https?:\/\/)[^)\s]+)/)?.[1] ?? null),
+      : body.includes('![')
+        ? (body.match(/!\[[^\]]*\]\(((?:attachment:|https?:\/\/)[^)\s]+)/)?.[1] ?? null)
+        : null,
     pinnedAt: row.pinned_at === null ? null : Number(row.pinned_at),
     sharedId: row.shared_id ?? null,
     readOnly:
@@ -202,7 +204,8 @@ export function conflictCopyBody(content: string): string {
   return cut >= 0 ? content.slice(cut + 2) : ''
 }
 
-function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } {
+function filterSql(filter: NoteFilter): { cte: string; where: string[]; params: SqlValue[] } {
+  let cte = ''
   const where = ['n.deleted_at IS NULL']
   const params: SqlValue[] = []
   if (filter.scope === 'inbox') {
@@ -212,21 +215,18 @@ function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } 
   }
   if (filter.folderId) {
     // A folder shows what is in its subfolders too, at any depth, including multi-attached links/skills.
+    // Compute the recursive subtree CTE once instead of twice per query.
+    cte = `WITH RECURSIVE _sub_folder(id) AS (
+      SELECT ? UNION SELECT f.id FROM folders f JOIN _sub_folder ON f.parent_id = _sub_folder.id
+        WHERE f.deleted_at IS NULL
+    ) `
     where.push(`(
-      n.folder_id IN (
-        WITH RECURSIVE sub(id) AS (
-          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
-            WHERE f.deleted_at IS NULL)
-        SELECT id FROM sub)
+      n.folder_id IN (SELECT id FROM _sub_folder)
       OR EXISTS (
-        SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id IN (
-          WITH RECURSIVE sub(id) AS (
-            SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
-              WHERE f.deleted_at IS NULL)
-          SELECT id FROM sub)
+        SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id IN (SELECT id FROM _sub_folder)
       )
     )`)
-    params.push(filter.folderId, filter.folderId)
+    params.push(filter.folderId)
   }
   if (filter.type) {
     where.push('n.type = ?')
@@ -275,7 +275,7 @@ function filterSql(filter: NoteFilter): { where: string[]; params: SqlValue[] } 
     where.push('n.edited_at >= ?')
     params.push(filter.updatedSince)
   }
-  return { where, params }
+  return { cte, where, params }
 }
 
 export class NotesRepo {
@@ -667,7 +667,7 @@ export class NotesRepo {
   ): Promise<NotePage> {
     const limit = Math.min(Math.max(opts.limit ?? 30, 1), 200)
     const sort = opts.sort ?? 'edited'
-    const { where, params } = filterSql(opts.filter ?? {})
+    const { cte, where, params } = filterSql(opts.filter ?? {})
     // Untitled notes sort after every title: a key that is never below a real one.
     const titleKey = `CASE WHEN n.title = '' THEN char(1114111) ELSE lower(n.title) END`
     const key = sort === 'title' ? titleKey : sort === 'created' ? 'n.created_at' : 'n.edited_at'
@@ -677,7 +677,7 @@ export class NotesRepo {
       params.push(opts.cursor.key, opts.cursor.key, opts.cursor.id)
     }
     const rows = await this.db.query<NoteRow & { sort_key: number | string }>(
-      `SELECT ${SUMMARY_COLUMNS}, substr(n.content, 1, ${PREVIEW_CHARS}) AS body, ${key} AS sort_key
+      `${cte}SELECT ${SUMMARY_COLUMNS}, substr(n.content, 1, ${PREVIEW_CHARS}) AS body, ${key} AS sort_key
          FROM notes n WHERE ${where.join(' AND ')}
         ORDER BY ${key} ${order}, n.id ${order} LIMIT ?`,
       [...params, limit + 1],
@@ -696,15 +696,17 @@ export class NotesRepo {
   ): Promise<SearchHit[]> {
     const match = buildFtsQuery(input)
     if (!match) return []
-    const { where, params } = filterSql(opts.filter ?? {})
+    const { cte, where, params } = filterSql(opts.filter ?? {})
+    const cteParams = opts.filter?.folderId ? [opts.filter.folderId] : []
+    const whereParams = opts.filter?.folderId ? params.slice(1) : params
     const rows = await this.db.query<NoteRow & { snip: string }>(
-      `SELECT ${SUMMARY_COLUMNS}, substr(n.content, 1, ${PREVIEW_CHARS}) AS body,
+      `${cte}SELECT ${SUMMARY_COLUMNS}, substr(n.content, 1, ${PREVIEW_CHARS}) AS body,
               snippet(notes_fts, 1, '${MARK_START}', '${MARK_END}', '…', 12) AS snip
          FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
         WHERE notes_fts MATCH ? AND ${where.join(' AND ')}
         ORDER BY bm25(notes_fts, 4.0, 1.0), n.edited_at DESC
         LIMIT ?`,
-      [match, ...params, opts.limit ?? 20],
+      [...cteParams, match, ...whereParams, opts.limit ?? 20],
     )
     const hits = rows.map((row) => ({ note: toSummary(row), snippet: row.snip ?? '' }))
     // Then notes whose images say it (text read on this device), after those that say it in words.
@@ -719,10 +721,10 @@ export class NotesRepo {
     ).filter((m) => !seen.has(m.noteId))
     if (!pictured.length) return hits
     const extra = await this.db.query<NoteRow>(
-      `SELECT ${SUMMARY_COLUMNS}, substr(n.content, 1, ${PREVIEW_CHARS}) AS body
+      `${cte}SELECT ${SUMMARY_COLUMNS}, substr(n.content, 1, ${PREVIEW_CHARS}) AS body
          FROM notes n
         WHERE n.id IN (${pictured.map(() => '?').join(',')}) AND ${where.join(' AND ')}`,
-      [...pictured.map((m) => m.noteId), ...params],
+      [...cteParams, ...pictured.map((m) => m.noteId), ...whereParams],
     )
     const byId = new Map(extra.map((r) => [r.id, r]))
     for (const m of pictured) {
@@ -984,23 +986,20 @@ export class NotesRepo {
   ): Promise<{ personal: number; shared: number }> {
     const kindSql = section === 'skills' ? SKILL_SQL : `${LINK_SQL} AND NOT ${SKILL_SQL}`
     const params: SqlValue[] = []
+    let cte = ''
     let folderSql = ''
     if (folderId) {
-      folderSql = ` AND (n.folder_id IN (
-        WITH RECURSIVE sub(id) AS (
-          SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
-            WHERE f.deleted_at IS NULL)
-        SELECT id FROM sub)
-        OR EXISTS (SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id IN (
-          WITH RECURSIVE sub(id) AS (
-            SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
-              WHERE f.deleted_at IS NULL)
-          SELECT id FROM sub)))`
-      params.push(folderId, folderId)
+      cte = `WITH RECURSIVE sub(id) AS (
+        SELECT ? UNION SELECT f.id FROM folders f JOIN sub ON f.parent_id = sub.id
+          WHERE f.deleted_at IS NULL
+      ) `
+      folderSql = ` AND (n.folder_id IN (SELECT id FROM sub)
+        OR EXISTS (SELECT 1 FROM note_folders nf WHERE nf.note_id = n.id AND nf.folder_id IN (SELECT id FROM sub)))`
+      params.push(folderId)
     }
     const isSharedExpr = `(n.shared_id IS NOT NULL OR EXISTS (SELECT 1 FROM note_folders nf JOIN shared_folders sf ON sf.folder_id = nf.folder_id WHERE nf.note_id = n.id))`
     const [row] = await this.db.query<{ personal: number; shared: number }>(
-      `SELECT coalesce(sum(NOT ${isSharedExpr}), 0) AS personal,
+      `${cte}SELECT coalesce(sum(NOT ${isSharedExpr}), 0) AS personal,
               coalesce(sum(${isSharedExpr}), 0) AS shared
          FROM notes n WHERE n.deleted_at IS NULL AND ${kindSql}${folderSql}`,
       params,

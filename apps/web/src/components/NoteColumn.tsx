@@ -373,6 +373,12 @@ export function NoteColumn({
 
 const folderId = (list: ListRoute) => (list.kind === 'folder' ? list.id : undefined)
 
+type ColumnRow = { key: string; title: string; pinned?: boolean } | NoteSummary
+const columnRowKey = (row: ColumnRow) => ('id' in row ? row.id : `header:${row.key}`)
+const columnRowEstimate = (row: ColumnRow) => ('id' in row ? 68 : 32)
+const searchHitKey = (hit: { note: NoteSummary }) => hit.note.id
+const searchHitEstimate = () => 68
+
 function Notes({
   filter,
   pinnedFirst,
@@ -413,22 +419,26 @@ function Notes({
     }
   }, [activeId, list.pending, list.placeholder, list.pickable, qc, repo])
 
+  const rows = useMemo(() => {
+    const out: ColumnRow[] = []
+    if (list.pinned.length)
+      out.push({ key: 'pinned', title: t('pin.section'), pinned: true }, ...list.pinned)
+    for (const section of list.groups) {
+      if (section.group) out.push({ key: section.key, title: label(section.group) })
+      out.push(...section.notes)
+    }
+    return out
+  }, [list.pinned, list.groups, t, label])
+
   if (list.pending) return <Hint>{t('common.loading')}</Hint>
   if (list.empty) return <Hint>{empty}</Hint>
-  const rows: ({ key: string; title: string; pinned?: boolean } | NoteSummary)[] = []
-  if (list.pinned.length)
-    rows.push({ key: 'pinned', title: t('pin.section'), pinned: true }, ...list.pinned)
-  for (const section of list.groups) {
-    if (section.group) rows.push({ key: section.key, title: label(section.group) })
-    rows.push(...section.notes)
-  }
   const startsWithNote = Boolean(rows[0] && 'id' in rows[0])
   return (
     <>
       <VirtualList
         items={rows}
-        itemKey={(row) => ('id' in row ? row.id : `header:${row.key}`)}
-        estimate={(row) => ('id' in row ? 68 : 32)}
+        itemKey={columnRowKey}
+        estimate={columnRowEstimate}
         className={cn('relative z-[1]', startsWithNote && 'pt-3')}
         render={(row) =>
           'id' in row ? (
@@ -475,8 +485,8 @@ function SearchResults({
     <>
       <VirtualList
         items={hits}
-        itemKey={(hit) => hit.note.id}
-        estimate={() => 68}
+        itemKey={searchHitKey}
+        estimate={searchHitEstimate}
         className="relative z-[1] pt-3"
         render={(h) => (
           <div className="pb-0.5">

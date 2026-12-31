@@ -162,4 +162,27 @@ describe('block-ops (pure Markdown block handle operations)', () => {
     expect(stats.chars).toBe('Bold item with words'.length)
     expect(blockMarkdown(editor, at(blocks, 0))).toBe('- **Bold** item with words')
   })
+
+  it('returns false safely instead of throwing when Tiptap view is unmounted', () => {
+    const base = makeEditor('First\n\nSecond')
+    const blocks = listAddressableBlocks(base.state.doc)
+    const unmounted = {
+      schema: base.schema,
+      markdown: base.markdown,
+      isDestroyed: false,
+      get state() {
+        return base.state
+      },
+      get view() {
+        throw new Error(
+          "[tiptap error]: The editor view is not available. Cannot access view['dom'].",
+        )
+      },
+    } as unknown as Editor
+
+    expect(duplicateBlock(unmounted, at(blocks, 0))).toBe(false)
+    expect(deleteBlock(unmounted, at(blocks, 0))).toBe(false)
+    expect(turnBlockInto(unmounted, at(blocks, 0), 'h2')).toBe(false)
+    expect(moveBlock(unmounted, at(blocks, 1), at(blocks, 0), 'before')).toBe(false)
+  })
 })

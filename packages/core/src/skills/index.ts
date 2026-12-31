@@ -110,6 +110,20 @@ function quoteYaml(val: string): string {
 function splitFrontmatter(
   markdown: string,
 ): { fields: Record<string, string>; body: string } | null {
+  // Fast path: 99%+ of notes do not start with YAML `---`; skip full-string regex copies.
+  let start = markdown.charCodeAt(0) === 0xfeff ? 1 : 0
+  while (start < markdown.length) {
+    const ch = markdown.charCodeAt(start)
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) start++
+    else break
+  }
+  const lead = markdown.charCodeAt(start)
+  if (
+    lead <= 127 &&
+    (lead !== 45 || markdown.charCodeAt(start + 1) !== 45 || markdown.charCodeAt(start + 2) !== 45)
+  ) {
+    return null
+  }
   const normalized = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
   const trimmed = normalized.trimStart()
   if (!trimmed.startsWith('---\n')) return null

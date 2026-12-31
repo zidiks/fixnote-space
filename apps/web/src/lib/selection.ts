@@ -17,25 +17,33 @@ import { isTouch } from './touch'
 interface SelectionState {
   active: boolean
   ids: string[]
+  /** O(1) membership index kept in sync with `ids` so cards avoid O(N) `.includes()` scans. */
+  idSet: ReadonlySet<string>
 }
 
-export const useSelection = create<SelectionState>()(() => ({ active: false, ids: [] }))
+const EMPTY_SET: ReadonlySet<string> = new Set()
+
+export const useSelection = create<SelectionState>()(() => ({
+  active: false,
+  ids: [],
+  idSet: EMPTY_SET,
+}))
 
 const set = useSelection.setState
 
 export function toggleSelected(id: string) {
-  set((s) => ({
-    active: true,
-    ids: s.ids.includes(id) ? s.ids.filter((x) => x !== id) : [...s.ids, id],
-  }))
+  set((s) => {
+    const ids = s.idSet.has(id) ? s.ids.filter((x) => x !== id) : [...s.ids, id]
+    return { active: true, ids, idSet: new Set(ids) }
+  })
 }
 
 export function selectAll(ids: string[]) {
-  set({ active: true, ids })
+  set({ active: true, ids, idSet: new Set(ids) })
 }
 
 export function endSelection() {
-  set({ active: false, ids: [] })
+  set({ active: false, ids: [], idSet: EMPTY_SET })
 }
 
 /** How long a press takes to start picking notes. */
@@ -53,7 +61,7 @@ export function useNotePress(note: NoteSummary, onOpen?: () => void) {
   const qc = useQueryClient()
   const repo = useRepo()
   const selecting = useSelection((s) => s.active)
-  const selected = useSelection((s) => s.ids.includes(note.id))
+  const selected = useSelection((s) => s.idSet.has(note.id))
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const start = useRef<{ x: number; y: number } | null>(null)
   // The long press already acted: the click that follows it does nothing.

@@ -270,6 +270,8 @@ function hitTestBlock(
     if (!el) continue
     const r = el.getBoundingClientRect()
     if (r.height === 0 && r.width === 0) continue
+    // Top-level blocks are in vertical document order: once past the cursor + bestDist, stop scanning.
+    if (b.depth === 1 && r.top > clientY + bestDist) break
     if (clientY >= r.top - 4 && clientY <= r.bottom + 4) {
       // Prefer the deepest/innermost block containing Y.
       if (!best || b.depth >= best.depth) {
@@ -293,9 +295,9 @@ function computeDropIndicator(
   host: HTMLElement,
   source: BlockTarget,
   clientY: number,
+  blocks: readonly BlockTarget[],
 ): DropIndicator | null {
   const hostRect = host.getBoundingClientRect()
-  const blocks = listAddressableBlocks(editor.state.doc)
   let best: { target: BlockTarget; side: 'before' | 'after'; rect: DOMRect; dist: number } | null =
     null
 
@@ -428,7 +430,10 @@ function BlockActionPopover({
         keywords: 'turn into convert transform преобразовать изменить convertir',
         group: 'primary',
         hasSubmenu: true,
-        run: () => setSubOpen((v) => !v),
+        run: () => {
+          clearTimeout(closeSubTimer.current)
+          setSubOpen(true)
+        },
       })
     }
     list.push(
@@ -439,8 +444,13 @@ function BlockActionPopover({
         keywords: 'copy markdown clipboard скопировать копировать copiar',
         group: 'primary',
         run: () => {
-          const md = blockMarkdown(editor, liveBlock)
-          onClose()
+          let md = ''
+          try {
+            md = blockMarkdown(editor, liveBlock)
+          } finally {
+            onClose()
+          }
+          if (!md) return
           void navigator.clipboard
             .writeText(md)
             .then(() => toast(t('blockMenu.copied')))
@@ -568,19 +578,31 @@ function BlockActionPopover({
     setSubPos({ left, top, origin: fitsRight ? 'top left' : 'top right' })
   }, [subOpen, turnIntoActions.length])
 
-  // Close on outside click, right-click, outside scroll, Escape (regardless of focus), or window blur.
+  // Close reliably on any outside interaction, scroll/wheel, focus escape, resize, visibility
+  // loss, window blur, or editor document/selection/focus change so the popover can never hang.
   useEffect(() => {
     const isInside = (target: Node | null) => {
       if (!target) return false
       if (panelRef.current?.contains(target)) return true
       return target instanceof Element && Boolean(target.closest('[data-block-submenu]'))
     }
+    const isPrimaryHandleClick = (e: { button: number; target: EventTarget | null }) =>
+      e.button === 0 &&
+      e.target instanceof Element &&
+      Boolean(e.target.closest('.fixnote-block-handle'))
+
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null
       if (!target || isInside(target)) return
-      // Let clicking the 6-dot handle toggle this popover cleanly inside `onHandlePointerDown`
-      // instead of closing here and immediately reopening on pointerup.
-      if (target instanceof Element && target.closest('.fixnote-block-handle')) return
+      // Left-clicking the 6-dot handle closes synchronously inside `onHandlePointerDown` so
+      // clicking the handle toggles cleanly without reopening on pointerup.
+      if (isPrimaryHandleClick(e)) return
+      onClose()
+    }
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node | null
+      if (!target || isInside(target)) return
+      if (isPrimaryHandleClick(e)) return
       onClose()
     }
     const onContextMenu = (e: MouseEvent) => {
@@ -604,21 +626,60 @@ function BlockActionPopover({
       if (isInside(target)) return
       onClose()
     }
-    const onBlur = () => onClose()
+    const onWheel = (e: WheelEvent) => {
+      const target = e.target instanceof Node ? e.target : null
+      if (isInside(target)) return
+      onClose()
+    }
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null
+      if (!target || isInside(target)) return
+      onClose()
+    }
+    const onVisibility = () => {
+      if (document.hidden) onClose()
+    }
+    const onDismiss = () => onClose()
+    const onEditorTransaction = ({
+      transaction,
+    }: {
+      transaction: { docChanged: boolean; selectionSet: boolean }
+    }) => {
+      if (transaction.docChanged || transaction.selectionSet) onClose()
+    }
+
     window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('mousedown', onMouseDown, true)
     window.addEventListener('contextmenu', onContextMenu, true)
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('blur', onBlur)
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
+    window.addEventListener('resize', onDismiss, { passive: true })
+    window.addEventListener('blur', onDismiss)
+    window.addEventListener('pagehide', onDismiss)
+    document.addEventListener('focusin', onFocusIn, true)
+    document.addEventListener('visibilitychange', onVisibility)
+    editor.on('transaction', onEditorTransaction)
+    editor.on('focus', onDismiss)
+    editor.on('destroy', onDismiss)
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('mousedown', onMouseDown, true)
       window.removeEventListener('contextmenu', onContextMenu, true)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('wheel', onWheel, true)
+      window.removeEventListener('resize', onDismiss)
+      window.removeEventListener('blur', onDismiss)
+      window.removeEventListener('pagehide', onDismiss)
+      document.removeEventListener('focusin', onFocusIn, true)
+      document.removeEventListener('visibilitychange', onVisibility)
+      editor.off('transaction', onEditorTransaction)
+      editor.off('focus', onDismiss)
+      editor.off('destroy', onDismiss)
       clearTimeout(closeSubTimer.current)
     }
-  }, [onClose])
+  }, [editor, onClose])
 
   const openSubmenu = () => {
     clearTimeout(closeSubTimer.current)
@@ -698,6 +759,7 @@ function BlockActionPopover({
         ref={action.hasSubmenu ? turnIntoRowRef : undefined}
         type="button"
         role="menuitem"
+        onMouseDown={(e) => e.preventDefault()}
         onMouseEnter={() => {
           setActiveIdx(idx)
           if (action.hasSubmenu) openSubmenu()
@@ -818,6 +880,7 @@ function BlockActionPopover({
                 key={opt.id}
                 type="button"
                 role="menuitem"
+                onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setSubIdx(i)}
                 onClick={() => opt.run()}
                 className={cn(
@@ -1029,6 +1092,34 @@ export function BlockHandle({
     }
   }, [dragging, scrollContainer])
 
+  // Close transient menu/drag state if the editor turns read-only or its host resizes (e.g. sidebar/chat toggle).
+  useEffect(() => {
+    if (!readOnly) return
+    pointerCleanupRef.current?.()
+    pointerCleanupRef.current = null
+    setOpenMenu(null)
+    setHovered(null)
+    setDragging(null)
+    setDropLine(null)
+    setBlockHighlight(editor, null)
+  }, [editor, readOnly])
+
+  useEffect(() => {
+    if (!openMenu) return
+    const host = hostRef.current
+    if (!host || typeof ResizeObserver === 'undefined') return
+    let initial = true
+    const ro = new ResizeObserver(() => {
+      if (initial) {
+        initial = false
+        return
+      }
+      closeMenu()
+    })
+    ro.observe(host)
+    return () => ro.disconnect()
+  }, [closeMenu, hostRef, openMenu])
+
   // Pointer-driven click-or-drag interaction on the 6-dot handle.
   const onHandlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || readOnly) return
@@ -1041,11 +1132,12 @@ export function BlockHandle({
 
     const currentMenu = openMenuRef.current
     const activeHandlePos = currentMenu?.handlePos ?? hovered
-    if (!activeHandlePos) {
-      if (currentMenu) closeMenu()
-      return
-    }
+    // Dismiss an already-open popover immediately on pointerdown so cancelled presses or
+    // lost pointerup events can never leave it stuck on screen.
+    if (currentMenu) closeMenu()
+    if (!activeHandlePos) return
 
+    const pointerId = e.pointerId
     const startX = e.clientX
     const startY = e.clientY
     const source = resolveBlock(
@@ -1053,22 +1145,27 @@ export function BlockHandle({
       activeHandlePos.block.pos,
       activeHandlePos.block.typeName,
     )
-    if (!source) {
-      if (currentMenu) closeMenu()
-      return
-    }
+    if (!source) return
 
-    const wasOpenForSameBlock = Boolean(currentMenu && currentMenu.block.pos === source.pos)
+    const wasMenuOpen = Boolean(currentMenu)
     const sourceNode = editor.state.doc.nodeAt(source.pos)
     const preview =
       sourceNode?.textContent.trim().slice(0, 60) ||
       t(`blockMenu.types.${blockTypeKey(editor.state.doc, source)}`)
 
     let didDrag = false
+    let dragBlocks: BlockTarget[] | null = null
+    let dragRaf = 0
+    let pendingX = startX
+    let pendingY = startY
     pointerYRef.current = startY
 
     const cleanup = () => {
       if (pointerCleanupRef.current === cleanup) pointerCleanupRef.current = null
+      if (dragRaf) {
+        cancelAnimationFrame(dragRaf)
+        dragRaf = 0
+      }
       window.removeEventListener('pointermove', onMove, true)
       window.removeEventListener('pointerup', onUp, true)
       window.removeEventListener('pointercancel', onCancel, true)
@@ -1077,22 +1174,35 @@ export function BlockHandle({
       document.body.style.userSelect = ''
     }
 
+    const flushDragFrame = () => {
+      dragRaf = 0
+      setDragging({ source, preview, x: pendingX, y: pendingY })
+      const host = hostRef.current
+      if (host && dragBlocks) {
+        const nextDrop = computeDropIndicator(editor, host, source, pendingY, dragBlocks)
+        dropLineRef.current = nextDrop
+        setDropLine(nextDrop)
+      }
+    }
+
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      pendingX = ev.clientX
+      pendingY = ev.clientY
       pointerYRef.current = ev.clientY
       if (!didDrag) {
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD_PX) return
         didDrag = true
+        dragBlocks = listAddressableBlocks(editor.state.doc)
         setOpenMenu(null)
         document.body.style.userSelect = 'none'
       }
-      setDragging({ source, preview, x: ev.clientX, y: ev.clientY })
-      const host = hostRef.current
-      if (host) {
-        setDropLine(computeDropIndicator(editor, host, source, ev.clientY))
-      }
+      if (!dragRaf) dragRaf = requestAnimationFrame(flushDragFrame)
     }
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      if (didDrag && dragRaf) flushDragFrame()
       cleanup()
       if (didDrag) {
         const drop = dropLineRef.current
@@ -1105,10 +1215,7 @@ export function BlockHandle({
         return
       }
       // Click (moved < threshold): toggle the Notion-style action popover.
-      if (
-        wasOpenForSameBlock ||
-        (openMenuRef.current && openMenuRef.current.block.pos === source.pos)
-      ) {
+      if (wasMenuOpen || (openMenuRef.current && openMenuRef.current.block.pos === source.pos)) {
         closeMenu()
         return
       }
@@ -1128,7 +1235,8 @@ export function BlockHandle({
       })
     }
 
-    const onCancel = () => {
+    const onCancel = (ev?: Event) => {
+      if (ev instanceof PointerEvent && ev.pointerId !== pointerId) return
       cleanup()
       setDragging(null)
       setDropLine(null)

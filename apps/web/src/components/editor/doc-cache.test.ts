@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CollapsibleLists, collapsibleListsKey, flushCollapsibleLists } from './collapsible-lists'
 import { clearDocCache, getCachedDoc, setCachedDoc, swapEditorDocument } from './doc-cache'
 import { schemaEditor } from './headless'
+import { RecurringTasks } from './recurring'
 
 function memoryStorage() {
   const map = new Map<string, string>()
@@ -187,5 +188,51 @@ describe('instant solo note switching (doc-cache + swapEditorDocument)', () => {
     }
     expect(getCachedDoc('n1', 'Hello', false, base.schema)).toBeNull()
     expect(getCachedDoc('n26', 'Body 26', false, base.schema)).toBe(doc)
+  })
+
+  it('preserves CollapsibleLists and RecurringTasks decorations across pure inline text edits', () => {
+    const collapseExt = CollapsibleLists.configure({ noteId: 'inline-perf' })
+    const collapsePlugins = collapseExt.config.addProseMirrorPlugins?.call({
+      name: collapseExt.name,
+      options: collapseExt.options,
+      storage: {},
+      editor: null as never,
+      type: null as never,
+      parent: undefined,
+    }) as Plugin[]
+    const recurPlugins = RecurringTasks.config.addProseMirrorPlugins?.call({
+      name: RecurringTasks.name,
+      options: {},
+      storage: {},
+      editor: null as never,
+      type: null as never,
+      parent: undefined,
+    }) as Plugin[]
+
+    const md = 'Intro line\n\n- Parent\n  - Child\n\n- [ ] Pay rent 🔁 monthly:1'
+    const { editor } = makeEditorHarness(md, [...collapsePlugins, ...recurPlugins])
+
+    const beforeCollapse = collapsibleListsKey.getState(editor.state)?.decorations
+    expect(beforeCollapse?.find().length).toBeGreaterThan(0)
+    const recurPlugin = recurPlugins[0]
+    const beforeRecur = recurPlugin?.getState(editor.state) as
+      | { hasRecurring: boolean; decorations: { find: () => unknown[] } }
+      | undefined
+    expect(beforeRecur?.hasRecurring).toBe(true)
+    expect(beforeRecur?.decorations.find().length).toBeGreaterThan(0)
+
+    // Pure inline edit inside the intro paragraph maps decorations cleanly without losing them.
+    editor.view.dispatch(editor.state.tr.insertText(' updated', 11))
+    expect(editor.getText()).toContain('Intro line updated')
+    expect(collapsibleListsKey.getState(editor.state)?.decorations.find().length).toBe(
+      beforeCollapse?.find().length,
+    )
+    const afterRecur = recurPlugin?.getState(editor.state) as
+      | { hasRecurring: boolean; decorations: { find: () => unknown[] } }
+      | undefined
+    expect(afterRecur?.hasRecurring).toBe(true)
+    expect(afterRecur?.decorations.find().length).toBe(beforeRecur?.decorations.find().length)
+
+    editor.destroy()
   })
 })

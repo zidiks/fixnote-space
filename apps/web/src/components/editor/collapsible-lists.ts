@@ -1,7 +1,8 @@
 import { i18n } from '@fixnote/i18n'
 import { type Editor, Extension } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { AddMarkStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { FOLDED_STORAGE_PREFIX } from '../../lib/folded-storage'
 import { getEditorView } from './editor-view'
@@ -244,6 +245,29 @@ function buildDecorations(doc: PmNode, folded: Set<number>): DecorationSet {
   return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty
 }
 
+/**
+ * True when every step in `tr` only edits inline text/marks inside a single textblock,
+ * so block and nested-list structure (and descendant item counts) cannot have changed.
+ */
+function isPureInlineTextEdit(tr: Transaction): boolean {
+  if (!tr.steps.length) return false
+  for (let i = 0; i < tr.steps.length; i++) {
+    const step = tr.steps[i]
+    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) continue
+    if (!(step instanceof ReplaceStep)) return false
+    if (step.slice.openStart !== 0 || step.slice.openEnd !== 0) return false
+    const docBefore = tr.docs[i]
+    if (!docBefore) return false
+    const $from = docBefore.resolve(step.from)
+    const $to = docBefore.resolve(step.to)
+    if (!$from.sameParent($to) || !$from.parent.isTextblock) return false
+    for (let j = 0; j < step.slice.content.childCount; j++) {
+      if (!step.slice.content.child(j).isInline) return false
+    }
+  }
+  return true
+}
+
 /** Flushes any debounced folded-list persistence for the active note before switching documents. */
 export function flushCollapsibleLists(editor: Editor): void {
   const view = getEditorView(editor)
@@ -304,16 +328,22 @@ export const CollapsibleLists = Extension.create<{
           },
           apply: (tr, prev, _oldState, newState) => {
             const meta = tr.getMeta(collapsibleListsKey) as FoldMeta | undefined
+            const inlineOnly = tr.docChanged && isPureInlineTextEdit(tr)
             let nextFolded = prev.folded
             let foldChanged = false
+            let foldStructureChanged = false
 
             if (tr.docChanged && prev.folded.size > 0) {
               const mapped = new Set<number>()
               for (const pos of prev.folded) {
                 const res = tr.mapping.mapResult(pos, 1)
-                if (res.deleted) continue
+                if (res.deleted) {
+                  foldStructureChanged = true
+                  continue
+                }
                 const node = newState.doc.nodeAt(res.pos)
                 if (node && hasNestedList(node)) mapped.add(res.pos)
+                else foldStructureChanged = true
               }
               nextFolded = mapped
               foldChanged = true
@@ -329,6 +359,7 @@ export const CollapsibleLists = Extension.create<{
               }
               nextFolded = copy
               foldChanged = true
+              foldStructureChanged = true
             }
 
             // Never trap the text cursor inside a collapsed branch (e.g. search or keyboard nav).
@@ -344,17 +375,24 @@ export const CollapsibleLists = Extension.create<{
               if (unfolded) {
                 nextFolded = unfolded
                 foldChanged = true
+                foldStructureChanged = true
               }
             }
 
             if (!tr.docChanged && !foldChanged && !meta?.flush) return prev
 
+            const decorations =
+              foldStructureChanged || (tr.docChanged && !inlineOnly)
+                ? buildDecorations(newState.doc, nextFolded)
+                : tr.docChanged
+                  ? prev.decorations === DecorationSet.empty
+                    ? DecorationSet.empty
+                    : prev.decorations.map(tr.mapping, newState.doc)
+                  : prev.decorations
+
             return {
               folded: nextFolded,
-              decorations:
-                tr.docChanged || foldChanged
-                  ? buildDecorations(newState.doc, nextFolded)
-                  : prev.decorations,
+              decorations,
               saveVersion: foldChanged ? prev.saveVersion + 1 : prev.saveVersion,
               flushVersion: meta?.flush ? prev.flushVersion + 1 : prev.flushVersion,
             }

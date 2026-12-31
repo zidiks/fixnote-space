@@ -17,7 +17,6 @@ import {
 type MermaidViewMode = 'preview' | 'split' | 'code'
 
 const RENDER_DEBOUNCE_MS = 220
-const MIN_BLOCK_WIDTH_PX = 320
 
 function iconSvg(paths: readonly string[], size = 14): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg'
@@ -292,10 +291,9 @@ export function openMermaidLightbox(svgMarkup: string, sourceCode: string): () =
 
 /**
  * Notion-inspired Mermaid `NodeView` stored as a standard `codeBlock` (`language = 'mermaid'`).
- * - Clean seamless muted surface with zero chrome at rest.
+ * - Clean seamless muted surface with zero chrome at rest, full-width aligned with text.
  * - Floating white pill toolbar on hover (`Mermaid ▾ | Split | Zoom | Download | Copy | ⋯`).
  * - Seamless vertical Split mode (syntax-highlighted code above, live diagram centered below).
- * - Side edge resize handles on hover for effortless width adjustment.
  * - Keeps ProseMirror's `contentDOM` (`<code>`) mounted at all times for Yjs, Undo, and Markdown.
  */
 export function createMermaidBlockNodeView(
@@ -335,13 +333,22 @@ export function createMermaidBlockNodeView(
     openMenuAnchor = null
     wrapper.classList.remove('has-menu')
     window.removeEventListener('pointerdown', onOutsideMenuClick, true)
+    window.removeEventListener('mousedown', onOutsideMenuMouseDown, true)
     window.removeEventListener('contextmenu', onOutsideMenuContext, true)
     window.removeEventListener('keydown', onMenuEsc, true)
     window.removeEventListener('scroll', onOutsideMenuScroll, true)
+    window.removeEventListener('resize', closePopupMenu)
     window.removeEventListener('blur', closePopupMenu)
+    document.removeEventListener('visibilitychange', onMenuVisibility)
   }
 
   const onOutsideMenuClick = (e: PointerEvent) => {
+    const target = e.target as Node | null
+    if (!target) return
+    if (openMenu?.contains(target) || openMenuAnchor?.contains(target)) return
+    closePopupMenu()
+  }
+  const onOutsideMenuMouseDown = (e: MouseEvent) => {
     const target = e.target as Node | null
     if (!target) return
     if (openMenu?.contains(target) || openMenuAnchor?.contains(target)) return
@@ -356,6 +363,9 @@ export function createMermaidBlockNodeView(
     const target = e.target instanceof Node ? e.target : null
     if (target && openMenu?.contains(target)) return
     closePopupMenu()
+  }
+  const onMenuVisibility = () => {
+    if (document.hidden) closePopupMenu()
   }
   const onMenuEsc = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -486,10 +496,13 @@ export function createMermaidBlockNodeView(
     openMenuAnchor = anchor
     wrapper.classList.add('has-menu')
     window.addEventListener('pointerdown', onOutsideMenuClick, true)
+    window.addEventListener('mousedown', onOutsideMenuMouseDown, true)
     window.addEventListener('contextmenu', onOutsideMenuContext, true)
     window.addEventListener('keydown', onMenuEsc, true)
     window.addEventListener('scroll', onOutsideMenuScroll, true)
+    window.addEventListener('resize', closePopupMenu, { passive: true })
     window.addEventListener('blur', closePopupMenu)
+    document.addEventListener('visibilitychange', onMenuVisibility)
   }
 
   const langBtn = document.createElement('button')
@@ -633,59 +646,7 @@ export function createMermaidBlockNodeView(
   previewPane.append(canvas, errorBar)
   body.append(codePane, previewPane)
 
-  // ── Notion side edge resize handles (left & right vertical bars on hover) ──
-  const makeEdgeHandle = (side: 'left' | 'right') => {
-    const handle = document.createElement('div')
-    handle.className = `fixnote-mermaid-edge fixnote-mermaid-edge-${side}`
-    handle.contentEditable = 'false'
-    const bar = document.createElement('span')
-    bar.className = 'fixnote-mermaid-edge-bar'
-    handle.append(bar)
-    handle.addEventListener('dblclick', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      wrapper.style.maxWidth = ''
-    })
-    handle.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return
-      e.preventDefault()
-      e.stopPropagation()
-      handle.setPointerCapture(e.pointerId)
-      const parentW = wrapper.parentElement?.clientWidth ?? wrapper.offsetWidth
-      const startW = wrapper.offsetWidth
-      const startX = e.clientX
-      const dir = side === 'right' ? 1 : -1
-      let raf = 0
-      let nextW = startW
-      wrapper.classList.add('is-resizing')
-      const onMove = (ev: PointerEvent) => {
-        const delta = (ev.clientX - startX) * dir * 2
-        nextW = Math.max(MIN_BLOCK_WIDTH_PX, Math.min(parentW, Math.round(startW + delta)))
-        if (!raf) {
-          raf = requestAnimationFrame(() => {
-            raf = 0
-            wrapper.style.maxWidth = nextW >= parentW - 6 ? '' : `${nextW}px`
-          })
-        }
-      }
-      const onUp = () => {
-        if (raf) cancelAnimationFrame(raf)
-        wrapper.classList.remove('is-resizing')
-        handle.removeEventListener('pointermove', onMove)
-        handle.removeEventListener('pointerup', onUp)
-        handle.removeEventListener('pointercancel', onUp)
-      }
-      handle.addEventListener('pointermove', onMove)
-      handle.addEventListener('pointerup', onUp)
-      handle.addEventListener('pointercancel', onUp)
-    })
-    return handle
-  }
-
-  const leftHandle = makeEdgeHandle('left')
-  const rightHandle = makeEdgeHandle('right')
-
-  wrapper.append(pill, leftHandle, rightHandle, body)
+  wrapper.append(pill, body)
 
   // Mod+Enter inside the Mermaid code editor collapses cleanly back to Preview.
   const onCodeKeyDown = (e: KeyboardEvent) => {
@@ -794,12 +755,7 @@ export function createMermaidBlockNodeView(
       const target = event.target instanceof Node ? event.target : null
       if (!target) return false
       if (code.contains(target) || target === pre) return false
-      return (
-        pill.contains(target) ||
-        previewPane.contains(target) ||
-        leftHandle.contains(target) ||
-        rightHandle.contains(target)
-      )
+      return pill.contains(target) || previewPane.contains(target)
     },
     ignoreMutation: (mutation) => {
       if (mutation.type === 'selection') return false

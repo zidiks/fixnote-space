@@ -160,13 +160,26 @@ export function linkMarkdown(link: LinkInput, labels: { pageText: string }): str
 
 /** The address of a link note, or null for any other note. */
 export function linkUrlOf(markdown: string): string | null {
-  const lines = markdown.replace(/^\s+/, '').split('\n')
-  const first = lines[0] ?? ''
-  const direct = standaloneUrl(first)
-  if (direct) return direct
-  if (!/^#{1,6}\s/.test(first)) return null
-  const next = lines.slice(1).find((l) => l.trim())
-  return next ? standaloneUrl(next) : null
+  const len = markdown.length
+  let pos = 0
+  let first: string | null = null
+  while (pos < len) {
+    const nl = markdown.indexOf('\n', pos)
+    const end = nl === -1 ? len : nl
+    const raw = markdown.slice(pos, end)
+    pos = nl === -1 ? len : nl + 1
+    if (first === null) {
+      const trimmed = raw.trimStart()
+      if (!trimmed) continue
+      const direct = standaloneUrl(trimmed)
+      if (direct) return direct
+      if (!/^#{1,6}\s/.test(trimmed)) return null
+      first = trimmed
+      continue
+    }
+    if (raw.trim()) return standaloneUrl(raw)
+  }
+  return null
 }
 
 /**

@@ -2,7 +2,8 @@ import { formatRecurrence, parseRecurrence, RECUR_MARK, type Recurrence } from '
 import { i18n } from '@fixnote/i18n'
 import { Extension } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import { AddMarkStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
 import { getEditorView } from './editor-view'
@@ -184,6 +185,32 @@ function buildRecurringState(doc: PmNode, headPos: number): RecurringState {
   }
 }
 
+/**
+ * True when every step in `tr` only edits inline text/marks inside a single textblock outside any
+ * `taskItem`, so no recurring task rule can have been created, removed, or modified.
+ */
+function isPureInlineEditOutsideTasks(tr: Transaction): boolean {
+  if (!tr.steps.length) return false
+  for (let i = 0; i < tr.steps.length; i++) {
+    const step = tr.steps[i]
+    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) continue
+    if (!(step instanceof ReplaceStep)) return false
+    if (step.slice.openStart !== 0 || step.slice.openEnd !== 0) return false
+    const docBefore = tr.docs[i]
+    if (!docBefore) return false
+    const $from = docBefore.resolve(step.from)
+    const $to = docBefore.resolve(step.to)
+    if (!$from.sameParent($to) || !$from.parent.isTextblock) return false
+    for (let d = $from.depth; d >= 1; d--) {
+      if ($from.node(d).type.name === 'taskItem') return false
+    }
+    for (let j = 0; j < step.slice.content.childCount; j++) {
+      if (!step.slice.content.child(j).isInline) return false
+    }
+  }
+  return true
+}
+
 const key = new PluginKey<RecurringState>('recurringTasks')
 
 /**
@@ -200,6 +227,19 @@ export const RecurringTasks = Extension.create({
           init: (_config, state) => buildRecurringState(state.doc, state.selection.$head.pos),
           apply: (tr, prev, _oldState, newState) => {
             if (tr.docChanged) {
+              if (isPureInlineEditOutsideTasks(tr)) {
+                if (!prev.hasRecurring) return prev
+                const mappedEditing =
+                  prev.editingPos !== null ? tr.mapping.map(prev.editingPos, 1) : null
+                const nextEditing = editingRecurringPos(newState.doc, newState.selection.$head.pos)
+                if (nextEditing === mappedEditing) {
+                  return {
+                    decorations: prev.decorations.map(tr.mapping, newState.doc),
+                    hasRecurring: prev.hasRecurring,
+                    editingPos: mappedEditing,
+                  }
+                }
+              }
               return buildRecurringState(newState.doc, newState.selection.$head.pos)
             }
             if (!prev.hasRecurring || !tr.selectionSet) return prev

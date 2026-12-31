@@ -607,11 +607,11 @@ html[data-apple="true"] .fixnote-editor.ProseMirror {
   height: 0.9rem;
 }
 
-/* Notion-style Mermaid diagram block (`mermaid-block.ts`): seamless surface, hover pill, side handles. */
+/* Notion-style Mermaid diagram block (`mermaid-block.ts`): full-width seamless surface and hover pill. */
 .fixnote-editor .fixnote-mermaid-block {
   position: relative;
   width: 100%;
-  margin: 0.85rem auto;
+  margin: 0.85rem 0;
   contain: layout style;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -778,43 +778,6 @@ html[data-apple="true"] .fixnote-editor.ProseMirror {
   height: 1px;
   margin: 4px -4px;
   background: var(--color-border);
-}
-.fixnote-editor .fixnote-mermaid-edge {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 2;
-  width: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: ew-resize;
-  opacity: 0;
-  transition: opacity 150ms var(--ease-apple);
-}
-.fixnote-editor .fixnote-mermaid-edge-left {
-  left: 0;
-}
-.fixnote-editor .fixnote-mermaid-edge-right {
-  right: 0;
-}
-.fixnote-editor .fixnote-mermaid-edge-bar {
-  width: 4px;
-  height: 46px;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-foreground) 44%, transparent);
-  transition:
-    background-color 120ms ease,
-    transform 140ms var(--ease-apple);
-}
-.fixnote-editor .fixnote-mermaid-block:hover .fixnote-mermaid-edge,
-.fixnote-editor .fixnote-mermaid-block.is-resizing .fixnote-mermaid-edge {
-  opacity: 1;
-}
-.fixnote-editor .fixnote-mermaid-edge:hover .fixnote-mermaid-edge-bar,
-.fixnote-editor .fixnote-mermaid-block.is-resizing .fixnote-mermaid-edge-bar {
-  background: color-mix(in oklch, var(--color-foreground) 72%, transparent);
-  transform: scaleY(1.1);
 }
 .fixnote-editor .fixnote-mermaid-body {
   display: flex;

@@ -83,10 +83,11 @@ export function formatRelativeCompact(
 /** Short date for cards: time today, day and month this year, full date otherwise. */
 export function formatCardDate(ts: number, lang: string | undefined, now = new Date()): string {
   const d = new Date(ts)
-  const sameDay = d.toDateString() === now.toDateString()
+  const sameYear = d.getFullYear() === now.getFullYear()
+  const sameDay = sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
   const f = formatters(lang)
   if (sameDay) return f.time.format(d)
-  return (d.getFullYear() === now.getFullYear() ? f.date : f.year).format(d)
+  return (sameYear ? f.date : f.year).format(d)
 }
 
 /** Capitalized localized month name using the cached Intl formatter (0 allocations per section). */

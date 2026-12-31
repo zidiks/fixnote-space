@@ -13,7 +13,7 @@ import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 export function matches(
   note: NoteSummary,
   filter: NoteFilter,
-  folders?: Folder[],
+  folders?: Folder[] | ReadonlyMap<string, Folder>,
 ): boolean | undefined {
   if (filter.scope === 'inbox' && note.folderId !== null) return false
   if (filter.type && note.type !== filter.type) return false
@@ -31,7 +31,7 @@ export function matches(
     const seen = new Set<string>()
     while (id && id !== filter.folderId && !seen.has(id)) {
       seen.add(id)
-      const folder = folders?.find((f) => f.id === id)
+      const folder = Array.isArray(folders) ? folders.find((f) => f.id === id) : folders?.get(id)
       if (!folder) return undefined
       id = folder.parentId
     }
@@ -82,7 +82,8 @@ export function patchPages(
 /** Ordinary text saves do not refetch lists, other notes or the navigation. */
 export function cacheSavedNote(qc: QueryClient, before: Note, saved: Note) {
   qc.setQueryData(['notes', 'one', saved.id], saved)
-  const folders = qc.getQueryData<{ folders: Folder[] }>(['navigation'])?.folders
+  const rawFolders = qc.getQueryData<{ folders: Folder[] }>(['navigation'])?.folders
+  const folders = rawFolders ? new Map(rawFolders.map((f) => [f.id, f])) : undefined
   const { content: _, ...summary } = saved
   for (const query of qc.getQueryCache().findAll({ queryKey: ['notes'] })) {
     const [, kind, arg, sort = 'edited'] = query.queryKey

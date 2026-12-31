@@ -57,6 +57,7 @@ import { syncLinkedProjectsForFolder } from '../lib/project-skills-sync'
 import {
   keys,
   useDeleteWithUndo,
+  useFolderMap,
   useFolderMutations,
   useFolders,
   useInvalidateNotes,
@@ -87,9 +88,11 @@ import { ShareDialog } from './ShareDialog'
 import { FolderProjectDialog, SkillHeader } from './SkillDialogs'
 
 /** Finds the root shared folder containing `folderId` (itself or an ancestor), or null. */
-function sharedRootOf(folders: readonly FolderType[], folderId: string | null): FolderType | null {
+function sharedRootOf(
+  byId: ReadonlyMap<string, FolderType>,
+  folderId: string | null,
+): FolderType | null {
   if (!folderId) return null
-  const byId = new Map(folders.map((f) => [f.id, f]))
   const seen = new Set<string>()
   for (let at = byId.get(folderId); at && !seen.has(at.id); at = byId.get(at.parentId ?? '')) {
     seen.add(at.id)
@@ -100,12 +103,11 @@ function sharedRootOf(folders: readonly FolderType[], folderId: string | null): 
 
 /** True when `folderId` equals `rootId` or is a descendant of `rootId`. */
 function isInsideFolder(
-  folders: readonly FolderType[],
+  byId: ReadonlyMap<string, FolderType>,
   folderId: string | null,
   rootId: string,
 ): boolean {
   if (!folderId) return false
-  const byId = new Map(folders.map((f) => [f.id, f]))
   const seen = new Set<string>()
   for (let at = byId.get(folderId); at && !seen.has(at.id); at = byId.get(at.parentId ?? '')) {
     seen.add(at.id)
@@ -147,8 +149,10 @@ export function NoteView({ id }: { id: string }) {
     track('note_opened')
   }, [selected, loaded, id])
   const folders = useFolders().data ?? []
+  const folderMap = useFolderMap()
   const move = useMoveNote()
   const { create: createFolder } = useFolderMutations()
+  const [moveOpen, setMoveOpen] = useState(false)
   const [newFolder, setNewFolder] = useState(false)
   const [connectProject, setConnectProject] = useState(false)
   const deleteWithUndo = useDeleteWithUndo()
@@ -183,6 +187,7 @@ export function NoteView({ id }: { id: string }) {
     setCommentCount(0)
     setHistoryOpen(false)
     setSharing(false)
+    setMoveOpen(false)
     setNewFolder(false)
     setConnectProject(false)
     setPrivacyRevision(0)
@@ -257,14 +262,14 @@ export function NoteView({ id }: { id: string }) {
     return <p className="p-10 text-center text-sm text-muted-foreground">{t('note.notFound')}</p>
   }
   const n = displayedNote
-  const folder = folders.find((f) => f.id === n.folderId)
+  const folder = n.folderId ? folderMap.get(n.folderId) : undefined
   if (!n.sharedId) soloEditorNoteId.current = n.id
   const keepSoloWhileConnecting = soloEditorNoteId.current === n.id
   // Non-owner editors/admins of a shared folder can reorganize notes inside that shared folder,
   // but cannot move a shared folder's note out of it (the server keeps it in the folder).
   const lockedSharedRoot =
     n.sharedId && folder?.access && folder.access !== 'owner'
-      ? sharedRootOf(folders, n.folderId)
+      ? sharedRootOf(folderMap, n.folderId)
       : null
 
   // Shared notes: leaving or unsharing is handled there too.
@@ -480,7 +485,7 @@ export function NoteView({ id }: { id: string }) {
             </Tooltip>
 
             {n.readOnly ? null : (
-              <DropdownMenu>
+              <DropdownMenu open={moveOpen} onOpenChange={setMoveOpen}>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <DropdownMenuTrigger asChild>
@@ -491,44 +496,49 @@ export function NoteView({ id }: { id: string }) {
                   </TooltipTrigger>
                   <TooltipContent>{t('note.moveTo')}</TooltipContent>
                 </Tooltip>
-                <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
-                  <DropdownMenuLabel>{t('note.moveTo')}</DropdownMenuLabel>
-                  {lockedSharedRoot ? null : (
-                    <>
+                {moveOpen ? (
+                  <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+                    <DropdownMenuLabel>{t('note.moveTo')}</DropdownMenuLabel>
+                    {lockedSharedRoot ? null : (
+                      <>
+                        <DropdownMenuItem
+                          // After the menu has closed, so the dialog gets focus.
+                          onSelect={() => setTimeout(() => setNewFolder(true), 0)}
+                        >
+                          <FolderPlus />
+                          {t('menu.moveToNewFolder')}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onSelect={() => move.mutate({ id: n.id, folderId: null })}
+                        >
+                          <Inbox />
+                          <span className="flex-1">{t('common.noFolder')}</span>
+                          <Check className={cn(n.folderId !== null && 'invisible')} />
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    {folderTree(
+                      folders.filter(
+                        (f) =>
+                          f.access !== 'view' &&
+                          (!n.skill || f.access !== 'edit') &&
+                          (!lockedSharedRoot ||
+                            isInsideFolder(folderMap, f.id, lockedSharedRoot.id)),
+                      ),
+                    ).map(({ folder: f, depth }) => (
                       <DropdownMenuItem
-                        // After the menu has closed, so the dialog gets focus.
-                        onSelect={() => setTimeout(() => setNewFolder(true), 0)}
+                        key={f.id}
+                        onSelect={() => move.mutate({ id: n.id, folderId: f.id })}
+                        style={{ paddingInlineStart: `${0.5 + depth}rem` }}
                       >
-                        <FolderPlus />
-                        {t('menu.moveToNewFolder')}
+                        <Folder />
+                        <span className="flex-1">{f.name}</span>
+                        <Check className={cn(n.folderId !== f.id && 'invisible')} />
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onSelect={() => move.mutate({ id: n.id, folderId: null })}>
-                        <Inbox />
-                        <span className="flex-1">{t('common.noFolder')}</span>
-                        <Check className={cn(n.folderId !== null && 'invisible')} />
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                  {folderTree(
-                    folders.filter(
-                      (f) =>
-                        f.access !== 'view' &&
-                        (!n.skill || f.access !== 'edit') &&
-                        (!lockedSharedRoot || isInsideFolder(folders, f.id, lockedSharedRoot.id)),
-                    ),
-                  ).map(({ folder: f, depth }) => (
-                    <DropdownMenuItem
-                      key={f.id}
-                      onSelect={() => move.mutate({ id: n.id, folderId: f.id })}
-                      style={{ paddingInlineStart: `${0.5 + depth}rem` }}
-                    >
-                      <Folder />
-                      <span className="flex-1">{f.name}</span>
-                      <Check className={cn(n.folderId !== f.id && 'invisible')} />
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
+                    ))}
+                  </DropdownMenuContent>
+                ) : null}
               </DropdownMenu>
             )}
 

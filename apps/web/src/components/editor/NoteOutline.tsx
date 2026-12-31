@@ -278,9 +278,15 @@ export function NoteOutline({
   }, [portal])
 
   const prevNoteId = useRef(noteId)
-  // Keep headings synced with document edits and in-place note swaps.
+  // Keep headings synced with document edits and in-place note swaps (skipped while rail is hidden).
   useEffect(() => {
     if (editor.isDestroyed) return
+    if (prevNoteId.current !== noteId) {
+      prevNoteId.current = noteId
+      setOpen(false)
+      setActiveRange([0, 0])
+    }
+    if (!wideEnough) return
     let timer: ReturnType<typeof setTimeout> | undefined
     const refresh = () => {
       if (editor.isDestroyed) return
@@ -292,18 +298,13 @@ export function NoteOutline({
       clearTimeout(timer)
       timer = setTimeout(refresh, EXTRACT_DEBOUNCE_MS)
     }
-    if (prevNoteId.current !== noteId) {
-      prevNoteId.current = noteId
-      setOpen(false)
-      setActiveRange([0, 0])
-    }
     refresh()
     editor.on('transaction', onTransaction)
     return () => {
       clearTimeout(timer)
       editor.off('transaction', onTransaction)
     }
-  }, [editor, noteId])
+  }, [editor, noteId, wideEnough])
 
   const minLevel = useMemo(
     () => (headings.length ? Math.min(...headings.map((h) => h.level)) : 1),

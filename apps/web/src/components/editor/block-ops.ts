@@ -487,7 +487,9 @@ export function blockMarkdown(editor: Editor, block: BlockTarget): string {
 
 /** Duplicates a block directly underneath itself in one atomic transaction. */
 export function duplicateBlock(editor: Editor, block: BlockTarget): boolean {
-  const { state, view } = editor
+  const view = getEditorView(editor)
+  if (!view) return false
+  const { state } = editor
   const live = resolveBlock(state.doc, block.pos, block.typeName)
   if (!live) return false
   const node = state.doc.nodeAt(live.pos)
@@ -509,7 +511,9 @@ export function duplicateBlock(editor: Editor, block: BlockTarget): boolean {
 
 /** Deletes a block while preserving ProseMirror schema invariants (no empty doc/list/detailsContent). */
 export function deleteBlock(editor: Editor, block: BlockTarget): boolean {
-  const { state, view } = editor
+  const view = getEditorView(editor)
+  if (!view) return false
+  const { state } = editor
   const live = resolveBlock(state.doc, block.pos, block.typeName)
   if (!live) return false
   const { doc, schema } = state
@@ -623,7 +627,9 @@ function extractBlockContent(
  * splits cleanly around the converted block (just like Notion / standard Markdown).
  */
 export function turnBlockInto(editor: Editor, block: BlockTarget, target: TurnIntoTarget): boolean {
-  const { state, view } = editor
+  const view = getEditorView(editor)
+  if (!view) return false
+  const { state } = editor
   const live = resolveBlock(state.doc, block.pos, block.typeName)
   if (!live || !blockCanTurnInto(state.doc, live)) return false
   const node = state.doc.nodeAt(live.pos)
@@ -859,7 +865,9 @@ export function moveBlock(
   targetRef: BlockTarget,
   side: 'before' | 'after',
 ): boolean {
-  const { state, view } = editor
+  const view = getEditorView(editor)
+  if (!view) return false
+  const { state } = editor
   const { doc, schema } = state
   const source = resolveBlock(doc, sourceRef.pos, sourceRef.typeName)
   const target = resolveBlock(doc, targetRef.pos, targetRef.typeName)

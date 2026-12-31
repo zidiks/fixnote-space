@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.2.53",
+    "date": "2026-12-31",
+    "summary": {
+      "ru": "Надёжное закрытие меню действий блока, полноширинные Mermaid-диаграммы и более быстрый ввод, скролл и переключение заметок.",
+      "en": "Reliable block action menu dismissal, full-width Mermaid diagrams, and faster typing, scrolling, and note switching.",
+      "es": "Cierre fiable del menú de acciones de bloque, diagramas Mermaid a ancho completo y mayor fluidez al escribir, desplazarse y cambiar de nota."
+    },
+    "notes": {
+      "ru": [
+        "Меню действий блока больше не зависает на экране: оно надёжно закрывается при клике снаружи, прокрутке, смене фокуса, редактировании текста и повторном нажатии на ручку блока.",
+        "Mermaid-диаграммы теперь всегда отображаются на всю ширину колонки текста — без лишних боковых ручек изменения ширины.",
+        "Ускорили набор текста в длинных заметках со списками и задачами, прокрутку ленты заметок, переключение между заметками и работу локальной базы данных в десктопном приложении."
+      ],
+      "en": [
+        "The block action menu no longer gets stuck open: it now dismisses reliably on outside clicks, scrolling, focus changes, typing, and handle clicks.",
+        "Mermaid diagrams now match the full width of the text column by default, without side resize handles.",
+        "Improved responsiveness when typing in long notes with lists and tasks, scrolling note lists, switching notes, and querying the local desktop database."
+      ],
+      "es": [
+        "El menú de acciones de bloque ya no se queda abierto: se cierra de forma fiable al hacer clic fuera, desplazarse, cambiar el foco, escribir o volver a pulsar el tirador.",
+        "Los diagramas Mermaid ahora ocupan por defecto todo el ancho de la columna de texto, sin tiradores laterales de ancho.",
+        "Mejoramos la fluidez al escribir en notas largas con listas y tareas, al desplazarse por la lista, al cambiar de nota y al consultar la base de datos local en escritorio."
+      ]
+    }
+  },
+  {
     "version": "0.2.52",
     "date": "2026-12-31",
     "summary": {

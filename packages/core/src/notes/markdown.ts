@@ -4,6 +4,13 @@ import { redactProtectedReferences } from '../privacy/reference'
 import { parseSkill } from '../skills'
 
 const FENCE = /^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm
+const HR_LINE = /^([-*_]\s*){3,}$/
+
+function stripFences(markdown: string): string {
+  return markdown.includes('```') || markdown.includes('~~~')
+    ? markdown.replace(FENCE, '')
+    : markdown
+}
 
 function stripInline(line: string): string {
   return line
@@ -32,6 +39,7 @@ const cells = (row: string) =>
  * the card with numbers.
  */
 function tablesAsHeaders(markdown: string): string {
+  if (!markdown.includes('|')) return markdown
   const lines = markdown.split('\n')
   const out: string[] = []
   for (let i = 0; i < lines.length; i++) {
@@ -65,12 +73,11 @@ function stripBlock(line: string, tasks: boolean): string {
 }
 
 function plainLines(markdown: string, tasks = false): string[] {
-  return redactProtectedReferences(markdown)
-    .replace(FENCE, '')
+  return stripFences(redactProtectedReferences(markdown))
     .split('\n')
     .filter((l) => !TABLE_RULE.test(l))
     .map((l) => stripInline(stripBlock(l, tasks)))
-    .filter((l) => l.length > 0 && !/^([-*_]\s*){3,}$/.test(l))
+    .filter((l) => l.length > 0 && !HR_LINE.test(l))
 }
 
 /** The whole note as plain text, one line per block: what full-text search indexes. */
@@ -78,7 +85,10 @@ export function toPlainText(markdown: string, opts: { tasks?: boolean } = {}): s
   // Interactive app blocks contribute only their title/description so HTML/JS never pollutes FTS.
   const withoutApps = summarizeAppBlocks(markdown)
   // Code blocks stay searchable: keep their contents, drop only the fences.
-  const unfenced = withoutApps.replace(FENCE, (block) => block.split('\n').slice(1, -1).join('\n'))
+  const unfenced =
+    withoutApps.includes('```') || withoutApps.includes('~~~')
+      ? withoutApps.replace(FENCE, (block) => block.split('\n').slice(1, -1).join('\n'))
+      : withoutApps
   return plainLines(unfenced, opts.tasks).join('\n')
 }
 
@@ -90,23 +100,58 @@ export function deriveTitle(markdown: string, max = 120): string {
       ? `${skill.meta.name.slice(0, max - 1).trimEnd()}…`
       : skill.meta.name
   }
-  const first = plainLines(markdown)[0] ?? ''
-  return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first
+  const src = stripFences(redactProtectedReferences(markdown))
+  const len = src.length
+  let pos = 0
+  while (pos < len) {
+    const nl = src.indexOf('\n', pos)
+    const end = nl === -1 ? len : nl
+    const raw = src.slice(pos, end)
+    pos = nl === -1 ? len : nl + 1
+    if (!raw || TABLE_RULE.test(raw)) continue
+    const plain = stripInline(stripBlock(raw, false))
+    if (plain.length > 0 && !HR_LINE.test(plain)) {
+      return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain
+    }
+  }
+  return ''
 }
 
 /** Plain text after the title line, whitespace collapsed. */
 export function deriveExcerpt(markdown: string, max = 240): string {
-  const text = plainLines(tablesAsHeaders(summarizeAppBlocks(markdown, true)))
-    .slice(1)
-    .join(' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
+  const src = stripFences(
+    redactProtectedReferences(tablesAsHeaders(summarizeAppBlocks(markdown, true))),
+  )
+  const len = src.length
+  let pos = 0
+  let skippedTitle = false
+  let acc = ''
+  while (pos < len) {
+    const nl = src.indexOf('\n', pos)
+    const end = nl === -1 ? len : nl
+    const raw = src.slice(pos, end)
+    pos = nl === -1 ? len : nl + 1
+    if (!raw || TABLE_RULE.test(raw)) continue
+    const plain = stripInline(stripBlock(raw, false))
+    if (plain.length === 0 || HR_LINE.test(plain)) continue
+    if (!skippedTitle) {
+      skippedTitle = true
+      continue
+    }
+    const piece = plain.replace(/\s+/g, ' ').trim()
+    if (!piece) continue
+    acc = acc ? `${acc} ${piece}` : piece
+    if (acc.length > max) {
+      return `${acc.slice(0, max - 1).trimEnd()}…`
+    }
+  }
+  return acc
 }
 
 /** Checkbox progress, or null when the note has no task items. */
 export function taskProgress(markdown: string): { done: number; total: number } | null {
-  const text = markdown.replace(FENCE, '')
+  if (!markdown.includes('[')) return null
+  const text = stripFences(markdown)
   let done = 0
   let total = 0
   for (const m of text.matchAll(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/gm)) {

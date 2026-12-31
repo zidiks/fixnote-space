@@ -69,8 +69,18 @@ export function VirtualList<T>({
       children.disconnect()
     }
   }, [])
-  const heldIndex = held === null ? -1 : items.findIndex((item) => itemKey(item) === held)
-  const keptIndex = keepKey == null ? -1 : items.findIndex((item) => itemKey(item) === keepKey)
+  const itemKeyRef = useRef(itemKey)
+  itemKeyRef.current = itemKey
+  // Index keys once per `items` array so scroll renders resolve held/kept rows in O(1) instead of O(N).
+  const keyIndex = useMemo(() => {
+    const map = new Map<string, number>()
+    for (let i = 0; i < items.length; i++) {
+      map.set(itemKeyRef.current(items[i] as T), i)
+    }
+    return map
+  }, [items])
+  const heldIndex = held === null ? -1 : (keyIndex.get(held) ?? -1)
+  const keptIndex = keepKey == null ? -1 : (keyIndex.get(keepKey) ?? -1)
   const virtual = useVirtualizer({
     count: items.length,
     getScrollElement: () => scroll,

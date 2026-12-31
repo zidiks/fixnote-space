@@ -71,8 +71,13 @@ export function SlidingIndicator({
     const root = container.current
     if (!root) return
 
+    let trackedTarget: HTMLElement | null = null
+    let trackedRow: HTMLElement | null = null
+
     const measure = (allowMotion: boolean) => {
       const target = root.querySelector<HTMLElement>('[data-active="true"]')
+      trackedTarget = target
+      trackedRow = target?.closest<HTMLElement>('[data-virtual-key]') ?? target
       if (!target) {
         if (!observeMutations) hadActive.current = false
         setAnimate(false)
@@ -101,13 +106,52 @@ export function SlidingIndicator({
     let mo: MutationObserver | undefined
     if (observeMutations) {
       mo = new MutationObserver((records) => {
-        if (
-          records.every(
-            (r) => r.target instanceof HTMLElement && r.target.dataset.slidingIndicator === 'true',
-          )
-        )
-          return
-        schedule()
+        const connected = Boolean(trackedTarget?.isConnected && root.contains(trackedTarget))
+        let relevant = false
+        for (const r of records) {
+          const target = r.target
+          if (target instanceof HTMLElement && target.dataset.slidingIndicator === 'true') continue
+          if (!connected) {
+            // Active row was scrolled out or not yet mounted: only re-check when nodes are added.
+            if (r.type === 'childList' && r.addedNodes.length > 0) {
+              relevant = true
+              break
+            }
+            continue
+          }
+          if (r.type === 'attributes') {
+            // Only style mutations on the active item or its ancestor row can shift its coordinates.
+            if (
+              target instanceof Node &&
+              (target === trackedTarget || target === trackedRow || target.contains(trackedTarget))
+            ) {
+              relevant = true
+              break
+            }
+            continue
+          }
+          // Virtualized rows are absolutely positioned: mounting/unmounting sibling rows during
+          // scroll never moves the active row unless the active row itself is added/removed/mutated.
+          if (!trackedRow || trackedRow === trackedTarget) {
+            relevant = true
+            break
+          }
+          if (target instanceof Node && (target === trackedRow || trackedRow.contains(target))) {
+            relevant = true
+            break
+          }
+          for (const removed of r.removedNodes) {
+            if (
+              removed === trackedRow ||
+              (removed instanceof Node && removed.contains(trackedRow))
+            ) {
+              relevant = true
+              break
+            }
+          }
+          if (relevant) break
+        }
+        if (relevant) schedule()
       })
       mo.observe(root, {
         childList: true,
