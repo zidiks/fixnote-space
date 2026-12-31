@@ -389,15 +389,6 @@ function AppShell() {
   }, [fontMode])
 
   useEffect(() => {
-    applyTheme(theme)
-    if (theme !== 'system') return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => applyTheme('system')
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [theme])
-
-  useEffect(() => {
     if (isApple) document.documentElement.dataset.apple = 'true'
     if (platform.chrome === 'mac-overlay') document.documentElement.dataset.macVibrancy = 'true'
     return () => {
@@ -536,10 +527,26 @@ function AppShell() {
   )
 }
 
+/** Keeps HTML and native desktop window themes synced from the moment `<App>` mounts. */
+function ThemeSync() {
+  const platform = usePlatform()
+  const theme = useUi((s) => s.theme)
+  useEffect(() => {
+    applyTheme(theme, platform.setWindowTheme)
+    if (theme !== 'system') return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => applyTheme('system', platform.setWindowTheme)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [theme, platform.setWindowTheme])
+  return null
+}
+
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <PlatformProvider>
+        <ThemeSync />
         <TooltipProvider delayDuration={400} skipDelayDuration={250}>
           <DbProvider>
             <AccountProvider>

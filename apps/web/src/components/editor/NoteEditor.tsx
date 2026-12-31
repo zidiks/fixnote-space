@@ -156,6 +156,7 @@ import { CollapsibleLists, flushCollapsibleLists } from './collapsible-lists'
 import { combo } from './combo'
 import { CommentsHighlight } from './comments-highlight'
 import { getCachedDoc, setCachedDoc, swapEditorDocument } from './doc-cache'
+import { getEditorDom, getEditorView } from './editor-view'
 import { FindHighlight } from './find-highlight'
 import {
   HyperlinkPopover,
@@ -554,10 +555,13 @@ function EditorMenu({
           e.preventDefault()
           return
         }
-        if (closedByEscape.current && !editor.isDestroyed) {
-          e.preventDefault()
-          restoreSelection()
-          editor.view.focus()
+        if (closedByEscape.current) {
+          const view = getEditorView(editor)
+          if (view) {
+            e.preventDefault()
+            restoreSelection()
+            view.focus()
+          }
         }
       }}
     >
@@ -616,7 +620,9 @@ interface AttachmentRange {
 /** The attached file card, inline chip, or image under a right-click, as the document range it takes. */
 function attachmentAt(editor: Editor, target: EventTarget | null): AttachmentRange | null {
   if (!(target instanceof Element)) return null
-  const { view, state } = editor
+  const view = getEditorView(editor)
+  if (!view) return null
+  const { state } = editor
   const card = target.closest('[data-attachment-file]')
   if (card) {
     const pos = view.posAtDOM(card, 0)
@@ -1317,7 +1323,7 @@ export function NoteEditor({
         baseById.current.set(noteRef.current.id, saved.content)
         pending.current = null
         latest.current = saved.content
-        if (!e.isDestroyed) e.view.dispatch(tr)
+        getEditorView(e)?.dispatch(tr)
         onProtected()
       }
       latest.current = base.current
@@ -1420,11 +1426,12 @@ export function NoteEditor({
 
   const startLink = useCallback(() => {
     const e = editorRef.current
-    if (!e || e.isDestroyed || readOnlyRef.current) return
+    const view = getEditorView(e)
+    if (!e || !view || readOnlyRef.current) return
     const { from, to, empty } = e.state.selection
     if (empty) return
-    const start = e.view.coordsAtPos(from)
-    const end = e.view.coordsAtPos(to)
+    const start = view.coordsAtPos(from)
+    const end = view.coordsAtPos(to)
     const existingHref = String(e.getAttributes('link').href ?? '')
     setSelectionLink({
       from,
@@ -1530,8 +1537,9 @@ export function NoteEditor({
           return
         }
         const { doc } = e.state
+        const view = getEditorView(e)
         // After the top-level block under the pointer, so text is never split mid-line.
-        const hit = at ? e.view.posAtCoords({ left: at.x, top: at.y }) : null
+        const hit = at && view ? view.posAtCoords({ left: at.x, top: at.y }) : null
         let pos = doc.content.size
         if (hit) {
           const $pos = doc.resolve(hit.pos)
@@ -1595,8 +1603,9 @@ export function NoteEditor({
   useEffect(() => {
     const prev = prevAccountPhase.current
     prevAccountPhase.current = accountPhase
-    if (prev !== 'ready' && accountPhase === 'ready' && editor && !editor.isDestroyed) {
-      retryLinkCards(editor.view)
+    if (prev !== 'ready' && accountPhase === 'ready') {
+      const view = getEditorView(editor)
+      if (view) retryLinkCards(view)
     }
   }, [accountPhase, editor])
 
@@ -1649,7 +1658,8 @@ export function NoteEditor({
           } else {
             persisted = lv.persist(e.getMarkdown(), { taken: true })
           }
-          if (start !== undefined) revealRange(e.view, start)
+          const view = getEditorView(e)
+          if (start !== undefined && view) revealRange(view, start)
           return persisted.then(
             () => true,
             () => true,
@@ -1663,12 +1673,14 @@ export function NoteEditor({
         baseById.current.set(noteRef.current.id, after)
         latest.current = after
         if (!range) return true
+        const view = getEditorView(e)
+        if (!view) return false
         const tr = e.state.tr
           .replace(range.from, range.toBefore, next.slice(range.from, range.toAfter))
           .setMeta('preventUpdate', true)
           .setMeta(aiTypingKey, { start: { from: range.from, to: range.toAfter } })
-        e.view.dispatch(tr)
-        revealRange(e.view, range.from)
+        view.dispatch(tr)
+        revealRange(view, range.from)
         return true
       },
     })
@@ -1766,7 +1778,7 @@ export function NoteEditor({
     }
     plainUrls.current = collectPlainUrls(nextDoc)
     swapEditorDocument(e, nextDoc)
-    e.view.dom.setAttribute('aria-label', note.title || t('common.untitled'))
+    getEditorDom(e)?.setAttribute('aria-label', note.title || t('common.untitled'))
     if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0
     if (nextStartWithH1) e.commands.focus('end')
   }, [editor, flush, live, note, onLeave, onRepeat, onSave, onStateChange, t])
@@ -1844,10 +1856,11 @@ export function NoteEditor({
         if (!e || e.isDestroyed) return
         const { from, to } = e.state.selection
         const activeEl = document.activeElement
-        const domFocused = Boolean(e.view?.dom && activeEl && e.view.dom.contains(activeEl))
+        const view = getEditorView(e)
+        const domFocused = Boolean(view?.dom && activeEl && view.dom.contains(activeEl))
         const focused = Boolean(
           e.isFocused ||
-            e.view?.hasFocus() ||
+            view?.hasFocus() ||
             domFocused ||
             (wasFocusedRef.current && (activeEl === document.body || activeEl === null)),
         )
@@ -1937,14 +1950,15 @@ export function NoteEditor({
     }
     if (!h.focused) return
     const docAtHandoff = editor.state.doc
-    editor.view.focus()
+    getEditorView(editor)?.focus()
     const restoreFocus = () => {
-      if (editor.isDestroyed) return
+      const view = getEditorView(editor)
+      if (!view) return
       const activeEl = document.activeElement
       const anotherControlFocused =
         activeEl instanceof HTMLElement &&
         activeEl !== document.body &&
-        !editor.view.dom.contains(activeEl)
+        !view.dom.contains(activeEl)
       if (anotherControlFocused) return
       if (editor.state.doc === docAtHandoff) {
         const clampedMax = editor.state.doc.content.size
@@ -1953,7 +1967,7 @@ export function NoteEditor({
           to: Math.min(targetSelection.to, clampedMax),
         })
       }
-      if (!editor.view.hasFocus()) editor.view.focus()
+      if (!view.hasFocus()) view.focus()
       if (h.scrollTop !== undefined && scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = h.scrollTop
       }
@@ -2001,12 +2015,16 @@ export function NoteEditor({
       if (i > 0 && hardBreak) nodes.push(hardBreak.create())
       if (line) nodes.push(e.schema.text(line))
     })
+    const view = getEditorView(e)
+    if (!view) return
     const tr = e.state.tr
       .replaceWith(target.from, target.to, nodes.length ? nodes : e.schema.text(plain))
       .setMeta('privacyReferenceChange', true)
-    e.view.dispatch(tr)
-    e.view.focus()
+    view.dispatch(tr)
+    view.focus()
   }
+
+  const liveEditor = getEditorDom(editor) ? editor : null
 
   return (
     // Clicks below the text land here and put the caret at the end, like in Bear. Done on
@@ -2016,39 +2034,39 @@ export function NoteEditor({
       ref={editorHostRef}
       className="relative min-h-[50vh] cursor-text pb-24"
       onMouseDown={(e) => {
-        if (e.target !== e.currentTarget || !editor) return
+        const view = getEditorView(editor)
+        if (e.target !== e.currentTarget || !editor || !view) return
         e.preventDefault()
         editor.commands.setTextSelection(editor.state.doc.content.size)
-        editor.view.focus()
+        view.focus()
       }}
       onDragOver={(e) => {
+        const view = getEditorView(editor)
         if (
           readOnly ||
           !editor ||
-          editor.isDestroyed ||
+          !view ||
           !e.dataTransfer?.types.includes('Files') ||
-          editor.view.dragging
+          view.dragging
         ) {
           return
         }
         const host = editorHostRef.current
         if (!host) return
-        const hit = editor.view.posAtCoords({ left: e.clientX, top: e.clientY })
+        const hit = view.posAtCoords({ left: e.clientX, top: e.clientY })
         if (!hit) {
           setDropLineY(null)
           return
         }
         const $pos = editor.state.doc.resolve(hit.pos)
         const afterPos = $pos.depth > 0 ? $pos.after(1) : hit.pos
-        const domNode = editor.view.nodeDOM(
-          $pos.depth > 0 ? $pos.before(1) : Math.max(0, afterPos - 1),
-        )
+        const domNode = view.nodeDOM($pos.depth > 0 ? $pos.before(1) : Math.max(0, afterPos - 1))
         const hostRect = host.getBoundingClientRect()
         if (domNode instanceof HTMLElement) {
           const r = domNode.getBoundingClientRect()
           setDropLineY(r.bottom - hostRect.top + 4)
         } else {
-          const coords = editor.view.coordsAtPos(Math.min(afterPos, editor.state.doc.content.size))
+          const coords = view.coordsAtPos(Math.min(afterPos, editor.state.doc.content.size))
           setDropLineY(coords.bottom - hostRect.top + 4)
         }
       }}
@@ -2065,10 +2083,10 @@ export function NoteEditor({
           className="fixnote-external-drop-line pointer-events-none absolute inset-x-0 z-20"
         />
       ) : null}
-      {editor && !readOnly ? (
+      {liveEditor && !readOnly ? (
         <BlockHandle
           key={note.id}
-          editor={editor}
+          editor={liveEditor}
           hostRef={editorHostRef}
           scrollContainer={scrollContainer ?? null}
           readOnly={readOnly}
@@ -2128,9 +2146,9 @@ export function NoteEditor({
         >
           <EditorContent editor={editor} />
         </ContextMenuTrigger>
-        {editor && menuOpen ? (
+        {liveEditor && menuOpen ? (
           <EditorMenu
-            editor={editor}
+            editor={liveEditor}
             savedSelection={menuSelection}
             readOnly={readOnly}
             onAskAi={() => ai.open('selection')}
@@ -2141,7 +2159,7 @@ export function NoteEditor({
             onCopyImage={(img) => copyAttachmentImageToClipboard(images.current, img.id, img.alt)}
             onPasteFiles={(files) => void insertFiles(files)}
             onProtect={() => {
-              const { from, to } = editor.state.selection
+              const { from, to } = liveEditor.state.selection
               setManualPrivacy({ from, to })
             }}
             onUnprotect={menuProtected ? () => void unprotect(menuProtected) : undefined}
@@ -2174,7 +2192,7 @@ export function NoteEditor({
                       menuAttachment.kind === 'file' ? 'menu.deleteFile' : 'menu.deleteImage',
                     ),
                     run: () =>
-                      editor
+                      liveEditor
                         .chain()
                         .focus()
                         .deleteRange({ from: menuAttachment.from, to: menuAttachment.to })
@@ -2196,7 +2214,7 @@ export function NoteEditor({
             onRepeat={
               menuTask
                 ? () => {
-                    const target = { ...menuTask, rule: repeatOf(editor, menuTask.pos) }
+                    const target = { ...menuTask, rule: repeatOf(liveEditor, menuTask.pos) }
                     // After the menu has closed, so the dialog gets focus.
                     setTimeout(() => setRepeatTask(target), 0)
                   }
@@ -2205,9 +2223,9 @@ export function NoteEditor({
           />
         ) : null}
       </ContextMenu>
-      {editor ? (
+      {liveEditor ? (
         <NoteFindBar
-          editor={editor}
+          editor={liveEditor}
           open={findOpen}
           showReplace={findReplace}
           readOnly={readOnly}
@@ -2226,15 +2244,17 @@ export function NoteEditor({
           }}
         />
       ) : null}
-      {editor ? (
+      {liveEditor ? (
         <NoteOutline
-          editor={editor}
+          editor={liveEditor}
           noteId={note.id}
           portal={findPortal ?? null}
           scrollContainer={scrollContainer ?? null}
         />
       ) : null}
-      {editor && live ? <LiveCarets editor={editor} awareness={live.session.awareness} /> : null}
+      {liveEditor && live ? (
+        <LiveCarets editor={liveEditor} awareness={live.session.awareness} />
+      ) : null}
       {imageText ? <ImageTextDialog id={imageText} onClose={() => setImageText(null)} /> : null}
       {viewerTarget ? (
         <AttachmentViewerDialog target={viewerTarget} onClose={() => setViewerTarget(null)} />
@@ -2261,9 +2281,9 @@ export function NoteEditor({
           }}
         />
       ) : null}
-      {editor ? (
+      {liveEditor ? (
         <AiEditLayer
-          editor={editor}
+          editor={liveEditor}
           ai={ai}
           onLink={!readOnly ? startLink : undefined}
           onComment={!readOnly ? comments.startDraft : undefined}
@@ -2272,10 +2292,12 @@ export function NoteEditor({
           )}
         />
       ) : null}
-      {editor ? <HyperlinkPopover key={note.id} editor={editor} readOnly={readOnly} /> : null}
-      {editor && !readOnly ? (
+      {liveEditor ? (
+        <HyperlinkPopover key={note.id} editor={liveEditor} readOnly={readOnly} />
+      ) : null}
+      {liveEditor && !readOnly ? (
         <SelectionLinkPopover
-          editor={editor}
+          editor={liveEditor}
           target={selectionLink}
           onClose={() => setSelectionLink(null)}
         />
@@ -2305,32 +2327,32 @@ export function NoteEditor({
         onSetStatus={comments.setStatus}
         onDeleteMessage={comments.deleteMessage}
       />
-      {editor && !readOnly ? (
+      {liveEditor && !readOnly ? (
         <SlashMenu
-          editor={editor}
+          editor={liveEditor}
           onInsertImage={() => fileInput.current?.click()}
           onInsertFile={() => anyFileInput.current?.click()}
         />
       ) : null}
-      {editor && !readOnly && live ? (
+      {liveEditor && !readOnly && live ? (
         <MentionMenu
-          editor={editor}
+          editor={liveEditor}
           collaborators={comments.collaborators}
           currentUser={comments.currentUser}
         />
       ) : null}
-      {editor && !readOnly ? (
+      {liveEditor && !readOnly ? (
         <PrivacyReview
-          editor={editor}
+          editor={liveEditor}
           noteId={note.id}
           shared={Boolean(live)}
           manual={manualPrivacy}
           onProtect={protect}
         />
       ) : null}
-      {editor && linkPaste ? (
+      {liveEditor && linkPaste ? (
         <LinkPasteMenu
-          editor={editor}
+          editor={liveEditor}
           paste={linkPaste}
           onChange={changeLinkPaste}
           onClose={closeLinkPaste}

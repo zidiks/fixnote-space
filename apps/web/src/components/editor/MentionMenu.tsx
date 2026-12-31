@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { colorFor, initials, onColor } from '../../lib/collab/people'
+import { getEditorView } from './editor-view'
 
 interface MentionMatch {
   from: number
@@ -101,6 +102,8 @@ export function MentionMenu({
       member: { userId: string; email: string },
       display: string,
     ) => {
+      const view = getEditorView(editor)
+      if (!view) return
       const { schema } = editor.state
       const link = schema.marks.link?.create({ href: `mention:${member.email}` })
       const nodes = link
@@ -109,8 +112,8 @@ export function MentionMenu({
       const tr = editor.state.tr.replaceWith(range.from, range.to, nodes)
       // Ensure typing after the mention space does not inherit the mention link mark.
       tr.setStoredMarks([])
-      editor.view.dispatch(tr)
-      editor.view.focus()
+      view.dispatch(tr)
+      view.focus()
     },
     [editor],
   )
@@ -158,8 +161,9 @@ export function MentionMenu({
       return
     }
     const place = () => {
-      if (editor.isDestroyed) return
-      const coords = editor.view.coordsAtPos(match.from)
+      const view = getEditorView(editor)
+      if (!view) return
+      const coords = view.coordsAtPos(match.from)
       const height = Math.min(menuRef.current?.offsetHeight ?? MENU_MAX_HEIGHT, MENU_MAX_HEIGHT)
       const left = Math.max(8, Math.min(coords.left, window.innerWidth - MENU_WIDTH - 8))
       const below = coords.bottom + 6

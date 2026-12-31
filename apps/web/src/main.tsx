@@ -20,7 +20,7 @@ function BootError({ message }: { message: string }) {
   const title = i18n.isInitialized ? i18n.t('app.startFailed') : 'Could not start Fixnote.'
   const retry = i18n.isInitialized ? i18n.t('common.retry') : 'Try again'
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+    <div className="flex h-full flex-col items-center justify-center gap-3 bg-background p-8 text-center text-foreground">
       <p className="font-medium">{title}</p>
       <p className="max-w-md font-mono text-xs text-muted-foreground">{message}</p>
       <button

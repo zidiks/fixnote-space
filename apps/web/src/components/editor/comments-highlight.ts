@@ -15,6 +15,7 @@ import {
   ySyncPluginKey,
 } from '@tiptap/y-tiptap'
 import { LIVE_FIELD, type LiveEditing } from '../../lib/collab/live'
+import { getEditorView } from './editor-view'
 import { projectScanText } from './privacy-scan'
 
 export interface CommentHighlightRange {
@@ -79,10 +80,11 @@ function rangesEqual(
 }
 
 export function setCommentHighlights(editor: Editor, ranges: CommentHighlightRange[]) {
-  if (editor.isDestroyed) return
+  const view = getEditorView(editor)
+  if (!view) return
   const current = commentsHighlightKey.getState(editor.state)
   if (current && rangesEqual(current.ranges, ranges)) return
-  editor.view.dispatch(editor.state.tr.setMeta(commentsHighlightKey, ranges))
+  view.dispatch(editor.state.tr.setMeta(commentsHighlightKey, ranges))
 }
 
 /** Captures quote + surrounding context (and Yjs RelativePositions on shared notes) for a selection. */
@@ -217,9 +219,10 @@ export function getRangeRect(
   range: { from: number; to: number },
   threadId?: string,
 ): AnchorRect | null {
-  if (editor.isDestroyed) return null
+  const view = getEditorView(editor)
+  if (!view) return null
   if (threadId) {
-    const marks = editor.view.dom.querySelectorAll<HTMLElement>(
+    const marks = view.dom.querySelectorAll<HTMLElement>(
       `.fixnote-comment-mark[data-comment-thread="${CSS.escape(threadId)}"]`,
     )
     if (marks.length > 0) {
@@ -247,8 +250,8 @@ export function getRangeRect(
     // selected line instead of landing on the following line or block boundary.
     while (from < to - 1 && doc.textBetween(from, from + 1) === '\n') from++
     while (to > from + 1 && doc.textBetween(to - 1, to) === '\n') to--
-    const start = editor.view.coordsAtPos(from, 1)
-    const end = editor.view.coordsAtPos(to, -1)
+    const start = view.coordsAtPos(from, 1)
+    const end = view.coordsAtPos(to, -1)
     return {
       left: Math.min(start.left, end.left),
       right: Math.max(start.right, end.right),
@@ -266,11 +269,12 @@ export function scrollToComment(
   range: { from: number; to: number },
   threadId?: string,
 ) {
-  if (editor.isDestroyed) return
+  const view = getEditorView(editor)
+  if (!view) return
   try {
     const rect = getRangeRect(editor, range, threadId)
     if (!rect) return
-    const scroller = findScrollParent(editor.view.dom)
+    const scroller = findScrollParent(view.dom)
     const sr = scroller
       ? scroller.getBoundingClientRect()
       : { top: 0, bottom: window.innerHeight, height: window.innerHeight }

@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode, Schema } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
+import { getEditorView } from './editor-view'
 
 interface CachedDocEntry {
   content: string
@@ -64,14 +65,13 @@ export function clearDocCache(): void {
  * without marking the note dirty or pushing anything onto undo history.
  */
 export function swapEditorDocument(editor: Editor, doc: PmNode): void {
-  if (editor.isDestroyed) return
+  const view = getEditorView(editor)
+  if (!view) return
   const nextState = EditorState.create({
     doc,
     schema: editor.schema,
     plugins: editor.state.plugins,
   })
-  editor.view.updateState(nextState)
-  editor.view.dispatch(
-    editor.state.tr.setMeta('addToHistory', false).setMeta('preventUpdate', true),
-  )
+  view.updateState(nextState)
+  view.dispatch(editor.state.tr.setMeta('addToHistory', false).setMeta('preventUpdate', true))
 }

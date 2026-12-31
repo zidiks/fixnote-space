@@ -151,24 +151,25 @@ function AnchoredCard({
 
   useEffect(() => {
     if (!interactive || !onClose) return
-    const onPointerDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null
       if (!target) return
       if (ref.current?.contains(target)) return
-      if (target.closest('[data-comment-thread]')) return
+      if (target instanceof Element && target.closest('[data-comment-thread]')) return
       onClose()
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         onClose()
       }
     }
-    document.addEventListener('mousedown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown, true)
     return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [interactive, onClose])
 

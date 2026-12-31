@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { getEditorView } from './editor-view'
 import { markMermaidOpenSplit, STARTER_MERMAID_CODE } from './mermaid-render'
 
 interface SlashMatch {
@@ -321,8 +322,9 @@ export function SlashMenu({
       return
     }
     const place = () => {
-      if (editor.isDestroyed) return
-      const coords = editor.view.coordsAtPos(match.from)
+      const view = getEditorView(editor)
+      if (!view) return
+      const coords = view.coordsAtPos(match.from)
       const height = Math.min(menuRef.current?.offsetHeight ?? MENU_MAX_HEIGHT, MENU_MAX_HEIGHT)
       const left = Math.max(8, Math.min(coords.left, window.innerWidth - MENU_WIDTH - 8))
       const below = coords.bottom + 6

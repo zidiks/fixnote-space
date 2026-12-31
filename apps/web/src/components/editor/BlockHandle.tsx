@@ -54,6 +54,7 @@ import {
   type TurnIntoTarget,
   turnBlockInto,
 } from './block-ops'
+import { getEditorDom, getEditorView } from './editor-view'
 
 const DRAG_THRESHOLD_PX = 4
 const HANDLE_WIDTH = 20
@@ -177,11 +178,13 @@ const TURN_INTO_OPTIONS: readonly TurnIntoOption[] = [
 ]
 
 function domElementForBlock(editor: Editor, block: BlockTarget): HTMLElement | null {
+  const view = getEditorView(editor)
+  if (!view) return null
   try {
-    const dom = editor.view.nodeDOM(block.pos)
+    const dom = view.nodeDOM(block.pos)
     if (dom instanceof HTMLElement) return dom
     if (dom?.parentElement) return dom.parentElement
-    const at = editor.view.domAtPos(Math.min(block.pos + 1, editor.state.doc.content.size))
+    const at = view.domAtPos(Math.min(block.pos + 1, editor.state.doc.content.size))
     const el = at.node instanceof HTMLElement ? at.node : at.node.parentElement
     return (
       el?.closest(
@@ -250,8 +253,10 @@ function hitTestBlock(
   ) {
     return null
   }
+  const view = getEditorView(editor)
+  if (!view) return null
   const probeX = Math.min(Math.max(clientX, hostRect.left + 8), hostRect.right - 8)
-  const hit = editor.view.posAtCoords({ left: probeX, top: clientY })
+  const hit = view.posAtCoords({ left: probeX, top: clientY })
   if (hit) {
     const found = blockAtPos(editor.state.doc, hit.inside >= 0 ? hit.inside : hit.pos)
     if (found) return found
@@ -361,6 +366,8 @@ function BlockActionPopover({
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const [subOpen, setSubOpen] = useState(false)
+  const subOpenRef = useRef(subOpen)
+  subOpenRef.current = subOpen
   const [subIdx, setSubIdx] = useState(0)
   const [pos, setPos] = useState<MenuPlacement>(() => computeMenuPlacement(menu.anchorRect, 320))
   const [subPos, setSubPos] = useState<{
@@ -561,20 +568,53 @@ function BlockActionPopover({
     setSubPos({ left, top, origin: fitsRight ? 'top left' : 'top right' })
   }, [subOpen, turnIntoActions.length])
 
-  // Close on outside click or window blur.
+  // Close on outside click, right-click, outside scroll, Escape (regardless of focus), or window blur.
   useEffect(() => {
+    const isInside = (target: Node | null) => {
+      if (!target) return false
+      if (panelRef.current?.contains(target)) return true
+      return target instanceof Element && Boolean(target.closest('[data-block-submenu]'))
+    }
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null
-      if (!target) return
-      if (panelRef.current?.contains(target)) return
-      if (target instanceof Element && target.closest('[data-block-submenu]')) return
+      if (!target || isInside(target)) return
+      // Let clicking the 6-dot handle toggle this popover cleanly inside `onHandlePointerDown`
+      // instead of closing here and immediately reopening on pointerup.
+      if (target instanceof Element && target.closest('.fixnote-block-handle')) return
+      onClose()
+    }
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as Node | null
+      if (isInside(target)) return
+      onClose()
+    }
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (subOpenRef.current) {
+        setSubOpen(false)
+        inputRef.current?.focus({ preventScroll: true })
+      } else {
+        onClose()
+      }
+    }
+    const onScroll = (e: Event) => {
+      const target = e.target instanceof Node ? e.target : null
+      if (isInside(target)) return
       onClose()
     }
     const onBlur = () => onClose()
-    document.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('contextmenu', onContextMenu, true)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('blur', onBlur)
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('contextmenu', onContextMenu, true)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('blur', onBlur)
       clearTimeout(closeSubTimer.current)
     }
@@ -851,6 +891,7 @@ export function BlockHandle({
   const rafRef = useRef<number | null>(null)
   const autoScrollRef = useRef<number | null>(null)
   const pointerYRef = useRef(0)
+  const pointerCleanupRef = useRef<(() => void) | null>(null)
 
   const onMenuOpenChangeRef = useRef(onMenuOpenChange)
   onMenuOpenChangeRef.current = onMenuOpenChange
@@ -883,14 +924,22 @@ export function BlockHandle({
     }
   }, [dragging, editor, openMenu])
 
-  // Clear highlight on unmount.
-  useEffect(() => () => setBlockHighlight(editor, null), [editor])
+  // Clear highlight and any active drag/click window listeners on unmount.
+  useEffect(
+    () => () => {
+      pointerCleanupRef.current?.()
+      pointerCleanupRef.current = null
+      setBlockHighlight(editor, null)
+    },
+    [editor],
+  )
 
   // Track mouse movement over the editor (and its left gutter) to position the handle smoothly.
   useEffect(() => {
     if (readOnly) return
     const host = hostRef.current
-    if (!host) return
+    const dom = getEditorDom(editor)
+    if (!host || !dom) return
     const trackRoot = scrollContainer ?? host
 
     const onPointerMove = (e: PointerEvent) => {
@@ -946,14 +995,14 @@ export function BlockHandle({
 
     trackRoot.addEventListener('pointermove', onPointerMove, { passive: true })
     trackRoot.addEventListener('pointerleave', onPointerLeave)
-    editor.view.dom.addEventListener('keydown', onKeyDown)
+    dom.addEventListener('keydown', onKeyDown)
     scrollContainer?.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
       rafRef.current = null
       trackRoot.removeEventListener('pointermove', onPointerMove)
       trackRoot.removeEventListener('pointerleave', onPointerLeave)
-      editor.view.dom.removeEventListener('keydown', onKeyDown)
+      dom.removeEventListener('keydown', onKeyDown)
       scrollContainer?.removeEventListener('scroll', onScroll)
     }
   }, [closeMenu, editor, hostRef, readOnly, scrollContainer])
@@ -982,15 +1031,34 @@ export function BlockHandle({
 
   // Pointer-driven click-or-drag interaction on the 6-dot handle.
   const onHandlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || readOnly || !hovered) return
+    if (e.button !== 0 || readOnly) return
     e.preventDefault()
     e.stopPropagation()
 
+    // Ensure no stale window listeners remain from a cancelled or interrupted interaction.
+    pointerCleanupRef.current?.()
+    pointerCleanupRef.current = null
+
+    const currentMenu = openMenuRef.current
+    const activeHandlePos = currentMenu?.handlePos ?? hovered
+    if (!activeHandlePos) {
+      if (currentMenu) closeMenu()
+      return
+    }
+
     const startX = e.clientX
     const startY = e.clientY
-    const source = resolveBlock(editor.state.doc, hovered.block.pos, hovered.block.typeName)
-    if (!source) return
+    const source = resolveBlock(
+      editor.state.doc,
+      activeHandlePos.block.pos,
+      activeHandlePos.block.typeName,
+    )
+    if (!source) {
+      if (currentMenu) closeMenu()
+      return
+    }
 
+    const wasOpenForSameBlock = Boolean(currentMenu && currentMenu.block.pos === source.pos)
     const sourceNode = editor.state.doc.nodeAt(source.pos)
     const preview =
       sourceNode?.textContent.trim().slice(0, 60) ||
@@ -1000,10 +1068,12 @@ export function BlockHandle({
     pointerYRef.current = startY
 
     const cleanup = () => {
+      if (pointerCleanupRef.current === cleanup) pointerCleanupRef.current = null
       window.removeEventListener('pointermove', onMove, true)
       window.removeEventListener('pointerup', onUp, true)
       window.removeEventListener('pointercancel', onCancel, true)
       window.removeEventListener('keydown', onEsc, true)
+      window.removeEventListener('blur', onCancel)
       document.body.style.userSelect = ''
     }
 
@@ -1035,7 +1105,10 @@ export function BlockHandle({
         return
       }
       // Click (moved < threshold): toggle the Notion-style action popover.
-      if (openMenuRef.current && openMenuRef.current.block.pos === source.pos) {
+      if (
+        wasOpenForSameBlock ||
+        (openMenuRef.current && openMenuRef.current.block.pos === source.pos)
+      ) {
         closeMenu()
         return
       }
@@ -1050,7 +1123,7 @@ export function BlockHandle({
           }
       setOpenMenu({
         block: source,
-        handlePos: hovered,
+        handlePos: activeHandlePos,
         anchorRect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
       })
     }
@@ -1067,10 +1140,12 @@ export function BlockHandle({
       onCancel()
     }
 
+    pointerCleanupRef.current = cleanup
     window.addEventListener('pointermove', onMove, true)
     window.addEventListener('pointerup', onUp, true)
     window.addEventListener('pointercancel', onCancel, true)
     window.addEventListener('keydown', onEsc, true)
+    window.addEventListener('blur', onCancel)
   }
 
   if (readOnly) return null

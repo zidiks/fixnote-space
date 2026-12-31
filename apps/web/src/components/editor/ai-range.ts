@@ -3,6 +3,7 @@ import { Extension } from '@tiptap/core'
 import { Node as PmNode, Slice } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { getEditorView } from './editor-view'
 
 export interface AiRange {
   from: number
@@ -61,7 +62,9 @@ export const AiRangeExtension = Extension.create({
 })
 
 export function setAiRange(editor: Editor, range: AiRange | null) {
-  editor.view.dispatch(
+  const view = getEditorView(editor)
+  if (!view) return
+  view.dispatch(
     editor.state.tr
       .setMeta(key, range ? { set: range } : { clear: true })
       .setMeta('addToHistory', false),
@@ -115,6 +118,8 @@ export function replaceWithMarkdown(editor: Editor, range: AiRange, markdown: st
     const last = content.lastChild
     slice = new Slice(content, first?.isTextblock ? 1 : 0, last?.isTextblock ? 1 : 0)
   }
+  const view = getEditorView(editor)
+  if (!view) return
   const tr = editor.state.tr.replaceRange(from, to, slice)
-  editor.view.dispatch(tr.setMeta(key, { clear: true }).scrollIntoView())
+  view.dispatch(tr.setMeta(key, { clear: true }).scrollIntoView())
 }

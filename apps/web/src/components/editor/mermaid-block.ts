@@ -5,6 +5,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import type { NodeView } from '@tiptap/pm/view'
 import { toast } from 'sonner'
 import { readFixnoteTheme, subscribeFixnoteTheme } from './app-sandbox'
+import { getEditorDom } from './editor-view'
 import {
   consumeMermaidOpenSplit,
   downloadMermaidSvg,
@@ -312,6 +313,7 @@ export function createMermaidBlockNodeView(
   let wasSelectionInside = false
   let closeLightbox: (() => void) | null = null
   let openMenu: HTMLElement | null = null
+  let openMenuAnchor: HTMLElement | null = null
 
   const editable = editor.isEditable
   const initialText = current.textContent
@@ -330,17 +332,34 @@ export function createMermaidBlockNodeView(
     if (!openMenu) return
     openMenu.remove()
     openMenu = null
+    openMenuAnchor = null
     wrapper.classList.remove('has-menu')
     window.removeEventListener('pointerdown', onOutsideMenuClick, true)
+    window.removeEventListener('contextmenu', onOutsideMenuContext, true)
     window.removeEventListener('keydown', onMenuEsc, true)
+    window.removeEventListener('scroll', onOutsideMenuScroll, true)
+    window.removeEventListener('blur', closePopupMenu)
   }
 
   const onOutsideMenuClick = (e: PointerEvent) => {
-    if (openMenu?.contains(e.target as Node)) return
+    const target = e.target as Node | null
+    if (!target) return
+    if (openMenu?.contains(target) || openMenuAnchor?.contains(target)) return
+    closePopupMenu()
+  }
+  const onOutsideMenuContext = (e: MouseEvent) => {
+    const target = e.target as Node | null
+    if (target && openMenu?.contains(target)) return
+    closePopupMenu()
+  }
+  const onOutsideMenuScroll = (e: Event) => {
+    const target = e.target instanceof Node ? e.target : null
+    if (target && openMenu?.contains(target)) return
     closePopupMenu()
   }
   const onMenuEsc = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
+      e.preventDefault()
       e.stopPropagation()
       closePopupMenu()
     }
@@ -364,7 +383,7 @@ export function createMermaidBlockNodeView(
     const { from, to } = editor.state.selection
     const end = pos + current.nodeSize
     if (from >= pos && to <= end) {
-      editor.view.dom.blur()
+      getEditorDom(editor)?.blur()
     }
   }
 
@@ -464,9 +483,13 @@ export function createMermaidBlockNodeView(
     menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 188))}px`
     document.body.append(menu)
     openMenu = menu
+    openMenuAnchor = anchor
     wrapper.classList.add('has-menu')
     window.addEventListener('pointerdown', onOutsideMenuClick, true)
+    window.addEventListener('contextmenu', onOutsideMenuContext, true)
     window.addEventListener('keydown', onMenuEsc, true)
+    window.addEventListener('scroll', onOutsideMenuScroll, true)
+    window.addEventListener('blur', closePopupMenu)
   }
 
   const langBtn = document.createElement('button')
@@ -477,7 +500,7 @@ export function createMermaidBlockNodeView(
   langBtn.addEventListener('click', (e) => {
     e.preventDefault()
     e.stopPropagation()
-    if (openMenu) closePopupMenu()
+    if (openMenu && openMenuAnchor === langBtn) closePopupMenu()
     else openModeDropdown(langBtn, false)
   })
 
@@ -567,7 +590,7 @@ export function createMermaidBlockNodeView(
   moreBtn.addEventListener('click', (e) => {
     e.preventDefault()
     e.stopPropagation()
-    if (openMenu) closePopupMenu()
+    if (openMenu && openMenuAnchor === moreBtn) closePopupMenu()
     else openModeDropdown(moreBtn, true)
   })
 

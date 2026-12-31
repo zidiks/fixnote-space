@@ -569,4 +569,29 @@ describe('SyncEngine', () => {
       'Personal 1',
     ])
   })
+
+  it('skips pushing unshared non-empty notes inside writable shared folders via personal sync', async () => {
+    const a = await device('a')
+    const team = await a.repo.createFolder('Team')
+    const sub = await a.repo.createFolder('Calls', team.id)
+    await a.db.execute(
+      `INSERT INTO shared_folders (shared_id, folder_id, role, folder_key, owner_id, name)
+       VALUES ('sf-team', ?, 'owner', 'k', 'me', 'Team')`,
+      [team.id],
+    )
+
+    const callNote = await a.repo.createNote({
+      content: '# Call summary\n\nFull text written at once.',
+      folderId: sub.id,
+    })
+    const inboxNote = await a.repo.createNote({
+      content: '# Personal note\n\nStays in personal sync.',
+      folderId: null,
+    })
+
+    await a.engine.sync()
+
+    expect(remote.notes.has(inboxNote.id)).toBe(true)
+    expect(remote.notes.has(callNote.id)).toBe(false)
+  })
 })

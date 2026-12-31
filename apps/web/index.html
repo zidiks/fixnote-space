@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#fbfaf8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1c1b1a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fdfcfb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151312" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -17,16 +17,31 @@
     <title>Fixnote</title>
     <!-- The app stays out of search results; fixnote.space is the site to find (also _headers). -->
     <meta name="robots" content="noindex, nofollow" />
-    <script>
-      // Apply the theme and the type preset before first paint to avoid a flash.
-      try {
-        const t = localStorage.getItem('fixnote.theme') || 'system'
-        const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
-        if (dark) document.documentElement.classList.add('dark')
-        const f = localStorage.getItem('fixnote.font')
-        if (f) document.documentElement.dataset.font = f
-      } catch {}
-    </script>
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+      }
+      html[data-transparent="true"],
+      html[data-transparent="true"] body {
+        background-color: transparent;
+      }
+      html:not([data-transparent="true"]):not([data-mac-vibrancy="true"]),
+      html:not([data-transparent="true"]):not([data-mac-vibrancy="true"]) body {
+        background-color: #fdfcfb;
+        color: #211f1c;
+        color-scheme: light;
+      }
+      html.dark:not([data-transparent="true"]):not([data-mac-vibrancy="true"]),
+      html.dark:not([data-transparent="true"]):not([data-mac-vibrancy="true"]) body {
+        background-color: #151312;
+        color: #ebe9e6;
+        color-scheme: dark;
+      }
+    </style>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

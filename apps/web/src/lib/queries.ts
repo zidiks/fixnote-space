@@ -16,7 +16,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { useUi } from '../app/store'
 import { FAST_SYNC_DELAY, requestSync, scheduleLaterSync, sharedContext } from './account/account'
@@ -402,7 +402,7 @@ export function invalidateNoteData(qc: QueryClient) {
 /** After a local change: refresh everything derived from notes and schedule a fast sync. */
 export function useInvalidateNotes() {
   const qc = useQueryClient()
-  return () => {
+  return useCallback(() => {
     requestSync(FAST_SYNC_DELAY)
     notifyNotesChanged()
     return Promise.all([
@@ -411,7 +411,7 @@ export function useInvalidateNotes() {
       qc.invalidateQueries({ queryKey: ['comment-note-folders'] }),
       qc.invalidateQueries({ queryKey: ['comment-notif-notes'] }),
     ])
-  }
+  }, [qc])
 }
 
 export function useSavedNote() {

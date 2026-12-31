@@ -1,7 +1,7 @@
 import { useTranslation } from '@fixnote/i18n'
 import { Button, Spinner } from '@fixnote/ui'
 import { Check, PhoneCall } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useUi } from '../app/store'
 import { useRepo } from '../lib/db'
 import { listedFolderId } from '../lib/layout'
@@ -83,6 +83,7 @@ export function CallBar() {
     }
   }, [platform.callPill])
 
+  const recoveredRef = useRef(false)
   useEffect(() => {
     setCallDeps({
       transcriber: platform.transcriber,
@@ -98,7 +99,10 @@ export function CallBar() {
         useUi.getState().navigate({ kind: 'note', id: note.id })
       },
     })
-    void recoverCallDraft()
+    if (!recoveredRef.current) {
+      recoveredRef.current = true
+      void recoverCallDraft()
+    }
   }, [platform, repo, invalidate])
 
   useEffect(() => {

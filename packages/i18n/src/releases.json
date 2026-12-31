@@ -1,5 +1,34 @@
 [
   {
+    "version": "0.2.52",
+    "date": "2026-12-31",
+    "summary": {
+      "ru": "Запуск сразу в вашей теме без белой вспышки, исправлен краш редактора на старте, закрытие попапов и дублирование саммари звонков.",
+      "en": "Instant themed startup without white flashes, fixed editor launch crash, popup dismissal, and duplicate call summaries.",
+      "es": "Inicio inmediato con tu tema sin destellos blancos, corregido el fallo al abrir el editor, el cierre de menús y los resúmenes duplicados."
+    },
+    "notes": {
+      "ru": [
+        "Окно приложения теперь знает выбранную тёмную или светлую тему ещё до прогрузки интерфейса — больше нет пустой белой или тёмной вспышки на старте.",
+        "Исправили ошибку запуска редактора (`view['dom']`) на macOS и других системах при быстром открытии заметки.",
+        "Устранили редкое дублирование текста заметки после завершения Call Summary в общих папках при синхронизации между устройствами.",
+        "Попапы редактора (меню блока, Mermaid, AI, ссылки, комментарии, оглавление и проверка приватности) теперь надёжно закрываются по клику снаружи, Escape и повторному клику."
+      ],
+      "en": [
+        "Fixnote now applies your chosen dark or light theme before the window appears, eliminating blank white or dark startup flashes.",
+        "Fixed an editor startup crash (`view['dom']`) on macOS and slower cold launches when opening a note.",
+        "Prevented duplicate note content after Call Summary finishes in shared folders during multi-device sync.",
+        "Editor popups (block menu, Mermaid, AI, links, comments, outline, and privacy review) now dismiss reliably on outside click, Escape, and handle toggle."
+      ],
+      "es": [
+        "Fixnote ahora aplica tu tema oscuro o claro antes de mostrar la ventana, eliminando destellos blancos o oscuros al iniciar.",
+        "Corregimos un fallo al iniciar el editor (`view['dom']`) en macOS y en arranques fríos al abrir una nota.",
+        "Evitamos la duplicación del texto tras finalizar el resumen de llamada en carpetas compartidas al sincronizar entre dispositivos.",
+        "Los menús flotantes del editor (menú de bloque, Mermaid, IA, enlaces, comentarios, esquema y privacidad) ahora se cierran de forma fiable al hacer clic fuera o pulsar Escape."
+      ]
+    }
+  },
+  {
     "version": "0.2.50",
     "date": "2026-12-30",
     "summary": {

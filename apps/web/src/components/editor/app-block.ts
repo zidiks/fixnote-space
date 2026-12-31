@@ -36,6 +36,7 @@ import {
   readFixnoteTheme,
   subscribeFixnoteTheme,
 } from './app-sandbox'
+import { getEditorView } from './editor-view'
 
 export interface AppExpandTarget {
   title: string
@@ -349,6 +350,8 @@ export function createAppBlockNodeView(
       description: patch.description !== undefined ? patch.description : prev.meta.description,
     }
     const nextCode = patch.code !== undefined ? patch.code : prev.code
+    const view = getEditorView(editor)
+    if (!view) return
     if (liveNode.type.name === 'codeBlock') {
       const nextLang = formatAppFenceInfo(nextMeta)
       const tr = editor.state.tr
@@ -357,7 +360,7 @@ export function createAppBlockNodeView(
         nextCode ? editor.state.schema.text(nextCode) : null,
       )
       tr.replaceWith(pos, pos + liveNode.nodeSize, codeNode)
-      editor.view.dispatch(tr)
+      view.dispatch(tr)
       return
     }
     const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
@@ -365,7 +368,7 @@ export function createAppBlockNodeView(
       ...nextMeta,
       code: nextCode,
     })
-    editor.view.dispatch(tr)
+    view.dispatch(tr)
   }
 
   const requestInsert = (markdown: string) => {

@@ -348,6 +348,8 @@ export interface Platform {
   readonly window?: WindowControls
   /** The app drew its first real frame: the desktop window, hidden until then, may appear. */
   readonly shown?: () => void
+  /** Desktop only: syncs the native window chrome/backdrop theme and persists it for next launch. */
+  readonly setWindowTheme?: (theme: 'system' | 'light' | 'dark') => void
   readonly capabilities: PlatformCapabilities
   readonly sql: () => Promise<SqlDriver>
   readonly embedder: () => Promise<Embedder>

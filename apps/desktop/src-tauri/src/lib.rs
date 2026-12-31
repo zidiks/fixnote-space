@@ -23,6 +23,7 @@ mod mcp;
 mod shortcuts;
 mod store;
 mod system_audio;
+mod theme;
 mod tray;
 mod webview;
 
@@ -165,6 +166,7 @@ pub fn run() {
             }
             icon_refresh::after_update(&dir, &app.package_info().version.to_string());
             if let Some(window) = app.get_webview_window("main") {
+                theme::apply_saved(&dir, &window);
                 webview::disable_browser_shortcuts(&window);
                 webview::grant_permissions(&window);
                 std::thread::spawn(move || {
@@ -216,6 +218,7 @@ pub fn run() {
             call_pill::call_pill_dismiss,
             call_pill::call_pill_open,
             call_pill::call_pill_stop,
+            theme::set_window_theme,
             window_ready,
             apple_notes::apple_notes_folders,
             apple_notes::apple_notes_read,

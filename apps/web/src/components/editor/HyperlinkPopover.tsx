@@ -31,6 +31,7 @@ import {
   SquarePen,
   UnlinkIcon,
 } from '../SidebarIcons'
+import { getEditorDom, getEditorView } from './editor-view'
 
 interface HoveredLink {
   kind: 'mark' | 'mention'
@@ -153,8 +154,8 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
 
   // Attach hover listeners to ProseMirror DOM.
   useEffect(() => {
-    if (editor.isDestroyed) return
-    const dom = editor.view.dom
+    const dom = getEditorDom(editor)
+    if (!dom) return
 
     const onMouseOver = (e: MouseEvent) => {
       if (modeRef.current !== 'card') return
@@ -163,12 +164,15 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
       // Skip link cards widget and app blocks.
       if (target.closest('.fixnote-link-card, .fixnote-app-card')) return
 
+      const view = getEditorView(editor)
+      if (!view) return
+
       const mention = target.closest('.fixnote-link-mention') as HTMLElement | null
       if (mention) {
         const href = mention.getAttribute('href') ?? mention.dataset.href ?? ''
         if (!/^https?:\/\//i.test(href)) return
         cancelClose()
-        const pos = editor.view.posAtDOM(mention, 0)
+        const pos = view.posAtDOM(mention, 0)
         const node = editor.state.doc.nodeAt(pos) ?? editor.state.doc.nodeAt(Math.max(0, pos - 1))
         const nodePos = editor.state.doc.nodeAt(pos)?.type.name === 'linkMention' ? pos : pos - 1
         if (node?.type.name !== 'linkMention') return
@@ -189,7 +193,7 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
       const href = anchor.getAttribute('href') ?? ''
       if (!/^https?:\/\//i.test(href)) return
       cancelClose()
-      const pos = editor.view.posAtDOM(anchor, 0)
+      const pos = view.posAtDOM(anchor, 0)
       const range = findLinkMarkRange(editor, pos, href)
       if (!range) return
       const r = anchor.getBoundingClientRect()
@@ -221,22 +225,37 @@ export function HyperlinkPopover({ editor, readOnly }: { editor: Editor; readOnl
     }
   }, [editor, cancelClose, scheduleClose])
 
-  // Close on Escape or click outside when open.
+  // Close on Escape, outside click, outside scroll, or window blur when open.
   useEffect(() => {
     if (!hovered) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeNow()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        closeNow()
+      }
     }
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null
+      if (target && cardRef.current?.contains(target)) return
+      if (target instanceof Element && target.closest('[data-radix-popper-content-wrapper]')) return
+      closeNow()
+    }
+    const onScroll = (e: Event) => {
+      const target = e.target instanceof Node ? e.target : null
       if (target && cardRef.current?.contains(target)) return
       closeNow()
     }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('mousedown', onPointerDown)
+    const onBlur = () => closeNow()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('blur', onBlur)
     return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('blur', onBlur)
     }
   }, [hovered, closeNow])
 
@@ -755,19 +774,23 @@ export function SelectionLinkPopover({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         onClose()
         editor.commands.focus()
       }
     }
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (cardRef.current?.contains(e.target as Node)) return
       onClose()
     }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('mousedown', onPointerDown)
+    const onBlur = () => onClose()
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('blur', onBlur)
     return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('blur', onBlur)
     }
   }, [target, onClose, editor])
 

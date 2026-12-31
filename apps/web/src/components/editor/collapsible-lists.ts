@@ -4,6 +4,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { FOLDED_STORAGE_PREFIX } from '../../lib/folded-storage'
+import { getEditorView } from './editor-view'
 
 const LIST_TYPES = new Set(['bulletList', 'orderedList', 'taskList'])
 const ITEM_TYPES = new Set(['listItem', 'taskItem'])
@@ -245,10 +246,9 @@ function buildDecorations(doc: PmNode, folded: Set<number>): DecorationSet {
 
 /** Flushes any debounced folded-list persistence for the active note before switching documents. */
 export function flushCollapsibleLists(editor: Editor): void {
-  if (editor.isDestroyed) return
-  editor.view.dispatch(
-    editor.state.tr.setMeta(collapsibleListsKey, { flush: true } satisfies FoldMeta),
-  )
+  const view = getEditorView(editor)
+  if (!view) return
+  view.dispatch(editor.state.tr.setMeta(collapsibleListsKey, { flush: true } satisfies FoldMeta))
 }
 
 /**
@@ -266,7 +266,9 @@ export const CollapsibleLists = Extension.create<{
     return {
       // Classic outliner toggle: collapse/expand the nearest foldable list item around the cursor.
       'Mod-.': () => {
-        const { state, view } = this.editor
+        const view = getEditorView(this.editor)
+        if (!view) return false
+        const { state } = this.editor
         const pos = findOwnerItemPos(state.doc, state.selection.$head.pos)
         if (pos === null) return false
         const folded = collapsibleListsKey.getState(state)?.folded

@@ -126,6 +126,7 @@ export function createTauriPlatform(): Platform {
     chrome,
     ...(chrome === 'custom' ? { window: windowControls() } : {}),
     shown: () => void invoke('window_ready').catch(() => undefined),
+    setWindowTheme: (theme) => void invoke('set_window_theme', { theme }).catch(() => undefined),
     capabilities: {
       localTranscription: true,
       localOnlyMode: true,

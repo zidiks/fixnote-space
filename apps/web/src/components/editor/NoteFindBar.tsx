@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, ChevronUp, Replace, ReplaceAll, Search, X } 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { combo } from './combo'
+import { getEditorView } from './editor-view'
 import {
   type FindHighlightState,
   getFindHighlightState,
@@ -131,21 +132,23 @@ export function NoteFindBar({
     const active = cur.matches[cur.activeIndex]
     setFindHighlight(editor, { clear: true })
     onClose()
-    if (!editor.isDestroyed) {
+    const view = getEditorView(editor)
+    if (view) {
       if (active) {
         editor.commands.setTextSelection({ from: active.from, to: active.to })
       }
-      editor.view.focus()
+      view.focus()
     }
   }, [editor, onClose])
 
   const replaceOne = useCallback(() => {
-    if (readOnly || editor.isDestroyed) return
+    const view = getEditorView(editor)
+    if (readOnly || !view) return
     const cur = getFindHighlightState(editor)
     const active = cur.matches[cur.activeIndex]
     if (!active) return
     const tr = editor.state.tr.insertText(replacement, active.from, active.to)
-    editor.view.dispatch(tr)
+    view.dispatch(tr)
     const updated = getFindHighlightState(editor)
     setState(updated)
     if (updated.matches.length > 0) {
@@ -154,7 +157,8 @@ export function NoteFindBar({
   }, [editor, readOnly, replacement])
 
   const replaceAll = useCallback(() => {
-    if (readOnly || editor.isDestroyed) return
+    const view = getEditorView(editor)
+    if (readOnly || !view) return
     const cur = getFindHighlightState(editor)
     if (!cur.matches.length) return
     // Replace from bottom to top in a single transaction so Undo reverts all replacements at once.
@@ -164,7 +168,7 @@ export function NoteFindBar({
       if (!m) continue
       tr.insertText(replacement, m.from, m.to)
     }
-    editor.view.dispatch(tr)
+    view.dispatch(tr)
     setState(getFindHighlightState(editor))
   }, [editor, readOnly, replacement])
 

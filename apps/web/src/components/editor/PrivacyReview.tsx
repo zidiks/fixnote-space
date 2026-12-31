@@ -16,6 +16,7 @@ import {
   requestPrivacyReview,
   takePrivacyRequest,
 } from '../../lib/privacy-review'
+import { getEditorDom, getEditorView } from './editor-view'
 import {
   changedScanRange,
   type NoteCandidate,
@@ -56,8 +57,9 @@ export const PrivacyHighlight = Extension.create({
 })
 
 function highlight(editor: Editor, hit: ScanRange | null) {
-  if (editor.isDestroyed) return
-  editor.view.dispatch(editor.state.tr.setMeta(REVIEW_META, hit).setMeta('addToHistory', false))
+  const view = getEditorView(editor)
+  if (!view) return
+  view.dispatch(editor.state.tr.setMeta(REVIEW_META, hit).setMeta('addToHistory', false))
 }
 
 interface Finding {
@@ -137,8 +139,8 @@ export function PrivacyReview({
       toast.dismiss('privacy-library')
       showing = first
       highlight(editor, first.hit)
-      editor.view.dom
-        .querySelector('.fixnote-privacy-candidate')
+      getEditorDom(editor)
+        ?.querySelector('.fixnote-privacy-candidate')
         ?.scrollIntoView({ block: 'center' })
       setReview(first)
     }
@@ -278,10 +280,9 @@ export function PrivacyReview({
   useLayoutEffect(() => {
     if (!review) return
     const update = () => {
-      if (editor.isDestroyed) return
-      const rect = editor.view.dom
-        .querySelector('.fixnote-privacy-candidate')
-        ?.getBoundingClientRect()
+      const dom = getEditorDom(editor)
+      if (!dom) return
+      const rect = dom.querySelector('.fixnote-privacy-candidate')?.getBoundingClientRect()
       if (!rect) return
       const width = Math.min(288, window.innerWidth - 24)
       const height = panel.current?.offsetHeight ?? 112
@@ -305,6 +306,30 @@ export function PrivacyReview({
   const visible = Boolean(review && position)
   useLayoutEffect(() => {
     if (visible) panel.current?.focus({ preventScroll: true })
+  }, [visible])
+
+  // Dismiss on outside click or Escape regardless of focus.
+  useEffect(() => {
+    if (!visible) return
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null
+      if (!target) return
+      if (panel.current?.contains(target) || offer.current?.contains(target)) return
+      actions.current.close()
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      actions.current.close()
+      requestAnimationFrame(() => offer.current?.focus({ preventScroll: true }))
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
   }, [visible])
 
   const close = () => {

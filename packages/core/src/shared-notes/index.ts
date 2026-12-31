@@ -692,31 +692,36 @@ export class SharedNotes {
     // lost): its key is the note's, not the one made here.
     const mine = (await this.remote.memberships()).find((m) => m.sharedId === sharedId)
     const noteKey = openOwnerOrBoxKey(this.keys, noteId, mine?.wrappedKey ?? wrapped).key
-    // If another device already pushed a Yjs doc for this note, start from it instead of creating
-    // a second independent Yjs doc (which would duplicate the note's text when merged).
-    const existingRemote =
-      mine && mine.wrappedKey !== wrapped ? await this.remote.state(sharedId) : null
+    // If another device already created the shared row, reuse its canonical key and remote Yjs doc
+    // instead of creating a second independent Yjs doc (which would duplicate the text on merge).
+    const raced = Boolean(mine && mine.wrappedKey !== wrapped)
+    const existingRemote = raced ? await this.remote.state(sharedId) : null
+    let shouldPush = false
     await this.locked(async () => {
       const latest = (await this.repo.getNote(noteId)) ?? note
-      let state: Uint8Array
+      let state: Uint8Array | null = null
       let version = 0
+      let dirty = 0
       if (existingRemote?.state) {
         const remoteState = openSharedState(noteKey, sharedId, existingRemote.state)
         state = this.projector.fromMarkdown(remoteState, latest.content)
         version = existingRemote.version
-      } else {
+        dirty = state === remoteState ? 0 : 1
+      } else if (!raced) {
         state = this.projector.fromMarkdown(null, latest.content)
+        dirty = 1
       }
+      shouldPush = dirty === 1 && state !== null
       await this.db.execute(
         `INSERT OR REPLACE INTO shared_docs
            (shared_id, note_id, role, note_key, state, server_version, dirty, projected, created_by)
-         VALUES (?, ?, 'owner', ?, ?, ?, 1, ?, ?)`,
-        [sharedId, noteId, noteKey, state, version, latest.content, this.userId],
+         VALUES (?, ?, 'owner', ?, ?, ?, ?, ?, ?)`,
+        [sharedId, noteId, noteKey, state, version, dirty, latest.content, this.userId],
       )
       await this.db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', [sharedId, noteId])
       await this.migrateLinkFolderItem(noteId, sharedId)
     })
-    await this.push(sharedId)
+    if (shouldPush) await this.push(sharedId)
     return sharedId
   }
 
@@ -1148,8 +1153,9 @@ export class SharedNotes {
     for (const f of settled) {
       await this.sendFolderRemovals(f, report)
     }
+    const deferredSeed = new Set<string>()
     for (const f of settled) {
-      await this.sendFolderAdditions(f, report)
+      await this.sendFolderAdditions(f, report, deferredSeed)
       await this.syncLayout(f, report)
     }
 
@@ -1162,7 +1168,11 @@ export class SharedNotes {
       if (report.unreadable.includes(shared_id)) continue
       try {
         const server = versions.get(shared_id)
-        if (await this.pull(shared_id, server?.version ?? 0)) {
+        if (
+          await this.pull(shared_id, server?.version ?? 0, {
+            allowSeed: !deferredSeed.has(shared_id),
+          })
+        ) {
           report.pulled++
           report.pulledIds.push(shared_id)
         }
@@ -1183,7 +1193,15 @@ export class SharedNotes {
       `SELECT (SELECT count(*) FROM shared_docs WHERE dirty = 1 AND role IN ('owner', 'admin', 'edit'))
             + (SELECT count(*) FROM shared_folders WHERE layout_dirty = 1 AND role IN ('owner', 'admin', 'edit')) AS n`,
     )
-    report.hasPending = Number(pending?.n ?? 0) > 0
+    let waitingOnPeerSeed = false
+    for (const id of deferredSeed) {
+      const d = await this.doc(id)
+      if (d && !d.state) {
+        waitingOnPeerSeed = true
+        break
+      }
+    }
+    report.hasPending = Number(pending?.n ?? 0) > 0 || waitingOnPeerSeed
     return report
   }
 
@@ -1438,6 +1456,7 @@ export class SharedNotes {
   private async sendFolderAdditions(
     f: SharedFolderMembership,
     report: SharedSyncReport,
+    deferredSeed: Set<string>,
   ): Promise<void> {
     const [row] = await this.db.query<FolderRow>(
       'SELECT * FROM shared_folders WHERE shared_id = ?',
@@ -1460,8 +1479,10 @@ export class SharedNotes {
         // An empty new note may still be thrown away; it joins once something is written.
         if (!n.content.trim()) continue
         try {
-          await this.shareIntoFolder(row, n.id, n.content)
+          const res = await this.shareIntoFolder(row, n.id, n.content)
           report.linked++
+          if (res.pushed) report.pushed++
+          if (res.deferredSeed) deferredSeed.add(res.sharedId)
         } catch (err) {
           // Still shared with people on its own: it stays out of the folder rather than stopping
           // the sync of everything else.
@@ -1485,13 +1506,28 @@ export class SharedNotes {
     }
   }
 
-  private async shareIntoFolder(folder: FolderRow, noteId: string, content: string) {
-    const noteKey = newNoteKey()
-    const sharedId = await this.remote.shareInFolder(
-      folder.shared_id,
-      noteId,
-      sealKeyForFolder(folder.folder_key, folder.shared_id, noteKey, noteId),
+  private async shareIntoFolder(
+    folder: FolderRow,
+    noteId: string,
+    content: string,
+  ): Promise<{ sharedId: string; pushed: boolean; deferredSeed: boolean }> {
+    const freshKey = newNoteKey()
+    const sealedKey = sealKeyForFolder(folder.folder_key, folder.shared_id, freshKey, noteId)
+    const sharedId = await this.remote.shareInFolder(folder.shared_id, noteId, sealedKey)
+    // Another device may have already shared this note into the folder: the server keeps the
+    // first device's folderKey, so reuse its canonical key and remote Yjs doc instead of creating
+    // a second independent Yjs doc (which would duplicate the note's text when merged).
+    const serverNote = (await this.remote.folderNotes([folder.shared_id])).find(
+      (n) => n.sharedId === sharedId,
     )
+    const raced = Boolean(serverNote && serverNote.folderKey !== sealedKey)
+    const noteKey =
+      raced && serverNote
+        ? openKeyFromFolder(folder.folder_key, folder.shared_id, serverNote.folderKey, noteId)
+        : freshKey
+    const existingRemote = raced ? await this.remote.state(sharedId) : null
+    let shouldPush = false
+    let deferredSeed = false
     await this.locked(async () => {
       // Another sync/device may have already linked this shared note while the RPC was in flight.
       const existing = await this.doc(sharedId)
@@ -1503,18 +1539,36 @@ export class SharedNotes {
       // Re-read the latest note content inside the lock so typing that happened while the
       // `shareInFolder` RPC was in flight is included in the initial Yjs doc and `projected`.
       const latestContent = (await this.repo.getNote(noteId))?.content ?? content
-      const state = this.projector.fromMarkdown(null, latestContent)
+      let state: Uint8Array | null = null
+      let version = 0
+      let dirty = 0
+      if (existingRemote?.state) {
+        const remoteState = openSharedState(noteKey, sharedId, existingRemote.state)
+        state = this.projector.fromMarkdown(remoteState, latestContent)
+        version = existingRemote.version
+        dirty = state === remoteState ? 0 : 1
+      } else if (!raced) {
+        state = this.projector.fromMarkdown(null, latestContent)
+        dirty = 1
+      } else {
+        // Another device won `shareInFolder` and has not finished pushing its initial state yet;
+        // wait for its state rather than seeding a second independent Yjs doc here.
+        deferredSeed = true
+      }
+      shouldPush = dirty === 1 && state !== null
       await this.db.execute(
         `INSERT OR REPLACE INTO shared_docs
            (shared_id, note_id, role, note_key, state, server_version, dirty, projected,
             folder_shared_id, created_by)
-         VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           sharedId,
           noteId,
           folder.owner_id === this.userId ? 'owner' : folder.role,
           noteKey,
           state,
+          version,
+          dirty,
           latestContent,
           folder.shared_id,
           this.userId,
@@ -1523,6 +1577,8 @@ export class SharedNotes {
       await this.db.execute('UPDATE notes SET shared_id = ? WHERE id = ?', [sharedId, noteId])
       await this.migrateLinkFolderItem(noteId, sharedId)
     })
+    const pushRes = shouldPush ? await this.push(sharedId) : { pushed: false, merged: false }
+    return { sharedId, pushed: pushRes.pushed, deferredSeed }
   }
 
   /** Copies any personal link-folder assignment to the shared note's canonical sync key. */
@@ -1730,7 +1786,11 @@ export class SharedNotes {
    * Markdown to the note. Returns whether the stored document changed (the server had something
    * new, or there was an outside edit), so an open editor takes it in.
    */
-  private async pull(sharedId: string, serverVersion?: number): Promise<boolean> {
+  private async pull(
+    sharedId: string,
+    serverVersion?: number,
+    opts?: { allowSeed?: boolean },
+  ): Promise<boolean> {
     // Known not to have moved (the sync read the versions): only outside edits to take in.
     const known = await this.doc(sharedId)
     const fetch = serverVersion === undefined || !known || serverVersion > known.serverVersion
@@ -1763,7 +1823,11 @@ export class SharedNotes {
       if (!state) {
         // A note linked after an interrupted share/shareInFolder before its initial state reached
         // the server: seed the Yjs document from its local Markdown so the first push uploads it.
-        if (canEdit(doc.role) && (!remote || (!remote.state && remote.version === 0))) {
+        if (
+          opts?.allowSeed !== false &&
+          canEdit(doc.role) &&
+          (!remote || (!remote.state && remote.version === 0))
+        ) {
           const localNote = await this.repo.getNote(doc.noteId)
           if (localNote?.content.trim()) {
             state = this.projector.fromMarkdown(null, localNote.content)
@@ -1885,7 +1949,7 @@ export class SharedNotes {
     )
     const projected = row?.projected ?? null
     const note = await this.repo.getNote(doc.noteId)
-    if (!note || !canEdit(doc.role) || projected === null) return null
+    if (!note || !canEdit(doc.role) || projected === null || !doc.state) return null
     const norm = (s: string) => s.replace(/\r\n?/g, '\n').trimEnd()
     const normNote = norm(note.content)
     if (norm(projected) === normNote) return null

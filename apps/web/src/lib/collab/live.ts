@@ -62,9 +62,11 @@ export async function openShared(sharedId: string, isSkill = false): Promise<Liv
   const ctx = sharedContext()
   if (!ctx) return null
   const stored = await ctx.shared.doc(sharedId)
-  if (!stored) return null
+  // Wait for the canonical Yjs state before starting a live session so a solo→live handoff never
+  // seeds a second independent Y.Doc alongside another device's initial upload.
+  if (!stored?.state) return null
   const doc = new Y.Doc()
-  if (stored.state) Y.applyUpdate(doc, stored.state)
+  Y.applyUpdate(doc, stored.state)
   const readOnly =
     stored.role === 'view' || (isSkill && stored.role === 'edit' && Boolean(stored.folderSharedId))
   const session = new CollabSession({

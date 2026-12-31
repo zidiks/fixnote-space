@@ -5,6 +5,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
+import { getEditorView } from './editor-view'
 
 /** The rule at the end of a task line: ` 🔁 weekly:mon`. */
 const MARK = new RegExp(`\\s*${RECUR_MARK}\\s*(\\S+)$`)
@@ -74,7 +75,9 @@ export interface TaskTarget {
 
 /** The task item under a screen point, if any. */
 export function taskAt(editor: Editor, x: number, y: number): TaskTarget | null {
-  const hit = editor.view.posAtCoords({ left: x, top: y })
+  const view = getEditorView(editor)
+  if (!view) return null
+  const hit = view.posAtCoords({ left: x, top: y })
   if (!hit) return null
   const $pos = editor.state.doc.resolve(hit.inside >= 0 ? hit.inside : hit.pos)
   // posAtCoords may point at the item itself (the checkbox) rather than inside its text.
@@ -103,6 +106,8 @@ export function repeatOf(editor: Editor, pos: number): Recurrence | null {
 
 /** Sets (or with null removes) the rule at the end of the task item at `pos`, as one undo step. */
 export function setRepeat(editor: Editor, pos: number, rule: Recurrence | null): void {
+  const view = getEditorView(editor)
+  if (!view) return
   const item = editor.state.doc.nodeAt(pos)
   const first = item?.firstChild
   if (!first?.isTextblock) return
@@ -114,7 +119,7 @@ export function setRepeat(editor: Editor, pos: number, rule: Recurrence | null):
   const tr = editor.state.tr
   if (text) tr.insertText(text, from, to)
   else tr.delete(from, to)
-  editor.view.dispatch(tr)
+  view.dispatch(tr)
 }
 
 interface RecurringState {

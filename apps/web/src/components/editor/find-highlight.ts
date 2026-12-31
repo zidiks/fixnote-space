@@ -3,6 +3,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
+import { getEditorView } from './editor-view'
 import { projectScanText } from './privacy-scan'
 
 function findScrollParent(el: Element | null): HTMLElement | null {
@@ -94,22 +95,24 @@ const EMPTY_STATE: FindHighlightState = {
 }
 
 export function setFindHighlight(editor: Editor, meta: FindHighlightMeta): FindHighlightState {
-  if (editor.isDestroyed) return EMPTY_STATE
-  editor.view.dispatch(editor.state.tr.setMeta(findHighlightKey, meta))
+  const view = getEditorView(editor)
+  if (!view) return EMPTY_STATE
+  view.dispatch(editor.state.tr.setMeta(findHighlightKey, meta))
   return findHighlightKey.getState(editor.state) ?? EMPTY_STATE
 }
 
 export function getFindHighlightState(editor: Editor): FindHighlightState {
-  if (editor.isDestroyed) return EMPTY_STATE
+  if (!getEditorView(editor)) return EMPTY_STATE
   return findHighlightKey.getState(editor.state) ?? EMPTY_STATE
 }
 
 /** Scrolls the editor scroll container so the active match is comfortably visible. */
 export function scrollToFindMatch(editor: Editor, match: FindMatch | undefined) {
-  if (!match || editor.isDestroyed) return
+  const view = getEditorView(editor)
+  if (!match || !view) return
   try {
-    const coords = editor.view.coordsAtPos(match.from, 1)
-    const scroller = findScrollParent(editor.view.dom)
+    const coords = view.coordsAtPos(match.from, 1)
+    const scroller = findScrollParent(view.dom)
     const sr = scroller
       ? scroller.getBoundingClientRect()
       : { top: 0, bottom: window.innerHeight, height: window.innerHeight }

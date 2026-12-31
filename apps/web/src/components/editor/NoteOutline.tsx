@@ -6,6 +6,7 @@ import type { Editor } from '@tiptap/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isResizing, onResizeSettled } from '../../lib/resize'
+import { getEditorView } from './editor-view'
 
 export interface OutlineHeading {
   pos: number
@@ -150,11 +151,12 @@ function sameHeadings(a: readonly OutlineHeading[], b: readonly OutlineHeading[]
 }
 
 function headingDomElement(editor: Editor, pos: number): HTMLElement | null {
-  if (editor.isDestroyed) return null
-  const direct = editor.view.nodeDOM(pos)
+  const view = getEditorView(editor)
+  if (!view) return null
+  const direct = view.nodeDOM(pos)
   if (direct instanceof HTMLElement) return direct
   try {
-    const { node } = editor.view.domAtPos(Math.min(pos + 1, editor.state.doc.content.size))
+    const { node } = view.domAtPos(Math.min(pos + 1, editor.state.doc.content.size))
     return node instanceof HTMLElement ? node : node.parentElement
   } catch {
     return null
@@ -447,6 +449,31 @@ export function NoteOutline({
     },
     [editor, scrollContainer, headings, computeActive],
   )
+
+  // Dismiss the outline popover on outside click, Escape, or window blur.
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null
+      if (target && navRef.current?.contains(target)) return
+      setOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+    }
+    const onBlur = () => setOpen(false)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [open])
 
   const railDashes = useMemo(
     () => buildRailDashes(headings, activeRange, minLevel),

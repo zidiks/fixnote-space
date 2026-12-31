@@ -7,6 +7,7 @@ import type { Step } from '@tiptap/pm/transform'
 import { Bookmark, Link2, Sparkles, Type } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { getEditorView } from './editor-view'
 
 export type PasteMode = 'mention' | 'bookmark' | 'link' | 'text'
 
@@ -108,8 +109,10 @@ export interface LinkPaste {
 }
 
 /** Inserts a pasted URL in its default form and returns what the menu needs to change it. */
-export function pasteUrl(editor: Editor, url: string): LinkPaste {
-  const { state, view } = editor
+export function pasteUrl(editor: Editor, url: string): LinkPaste | null {
+  const view = getEditorView(editor)
+  if (!view) return null
+  const { state } = editor
   let tr = state.tr
   if (!tr.selection.empty) tr = tr.deleteSelection()
   const at = tr.selection.from
@@ -131,7 +134,8 @@ export function pasteUrl(editor: Editor, url: string): LinkPaste {
 
 /** Replaces the pasted URL with another form of it. */
 function switchMode(editor: Editor, paste: LinkPaste, mode: PasteMode): LinkPaste {
-  const { view } = editor
+  const view = getEditorView(editor)
+  if (!view) return paste
   const tr = view.state.tr
   for (const step of paste.inverse) tr.step(step)
   const first = tr.steps.length

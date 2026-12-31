@@ -10,6 +10,7 @@ import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
 import { toast } from 'sonner'
+import { getEditorView } from './editor-view'
 import { changedScanRange } from './privacy-scan'
 
 type Load = (ref: ProtectedReference) => Promise<string | null>
@@ -361,10 +362,13 @@ export function protectedAt(editor: Editor, target: EventTarget | null): Protect
     return only ? { from: only.from, to: only.to, ref, reference } : null
   }
   let pos = -1
-  try {
-    pos = editor.view.posAtDOM(el, 0)
-  } catch {
-    pos = -1
+  const view = getEditorView(editor)
+  if (view) {
+    try {
+      pos = view.posAtDOM(el, 0)
+    } catch {
+      pos = -1
+    }
   }
   const best =
     pos >= 0

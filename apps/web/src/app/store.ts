@@ -353,15 +353,17 @@ export function applyFontMode(mode: FontMode) {
   }
 }
 
-/** Keeps the `dark` class on <html> in sync with the chosen theme and the OS setting. */
-export function applyTheme(theme: Theme) {
+/** Keeps the `dark` class on <html> and native window theme in sync with the chosen theme. */
+export function applyTheme(theme: Theme, setWindowTheme?: (theme: Theme) => void) {
   const dark =
     theme === 'dark' ||
     (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.classList.toggle('dark', dark)
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   try {
     localStorage.setItem('fixnote.theme', theme)
   } catch {
     // Storage can be unavailable (private mode); the theme still applies for this session.
   }
+  setWindowTheme?.(theme)
 }

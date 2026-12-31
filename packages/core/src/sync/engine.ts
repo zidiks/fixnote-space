@@ -693,8 +693,26 @@ export class SyncEngine {
 
   private async pushNotes(report: SyncReport) {
     // Shared notes sync as shared notes (SharedNotes), not as this account's personal ones.
+    // Non-empty unshared notes inside a writable shared folder subtree are also skipped here so
+    // `SharedNotes.sendFolderAdditions()` promotes them directly into Yjs on the creating device
+    // instead of leaking a `shared_id = NULL` copy to other devices (which could otherwise race
+    // to create a second independent Yjs doc and duplicate the note's text on merge).
     const ids = await this.db.query<{ id: string }>(
-      'SELECT id FROM notes WHERE dirty = 1 AND shared_id IS NULL',
+      `WITH RECURSIVE shared_tree(id) AS (
+         SELECT folder_id FROM shared_folders WHERE role IN ('owner', 'admin', 'edit')
+         UNION
+         SELECT f.id FROM folders f JOIN shared_tree st ON f.parent_id = st.id
+          WHERE f.deleted_at IS NULL
+       )
+       SELECT id FROM notes
+        WHERE dirty = 1
+          AND shared_id IS NULL
+          AND (
+            deleted_at IS NOT NULL
+            OR folder_id IS NULL
+            OR trim(content) = ''
+            OR NOT EXISTS (SELECT 1 FROM shared_tree st WHERE st.id = notes.folder_id)
+          )`,
     )
     for (const { id } of ids) {
       let [local] = await this.db.query<LocalNote>(

@@ -69,7 +69,7 @@ export function DbProvider({ children }: { children: ReactNode }) {
   if (error) {
     appShown()
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-background p-8 text-center text-foreground">
         <p className="font-medium">{t('storage.failed')}</p>
         <p className="max-w-md font-mono text-xs text-muted-foreground">{error}</p>
         <Button variant="outline" size="sm" onClick={start}>
@@ -81,7 +81,7 @@ export function DbProvider({ children }: { children: ReactNode }) {
   if (!value) {
     // Usually a blink; the desktop window is not shown yet. Something to see if it takes longer.
     return (
-      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+      <div className="flex h-full items-center justify-center gap-2 bg-background text-sm text-muted-foreground">
         <Spinner />
         {t('common.loading')}
       </div>

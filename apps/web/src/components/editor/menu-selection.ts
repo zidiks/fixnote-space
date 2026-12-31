@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { getEditorView } from './editor-view'
 
 export interface MenuSelectionRange {
   from: number
@@ -79,8 +80,9 @@ export const MenuSelectionExtension = Extension.create({
 })
 
 export function setMenuSelection(editor: Editor, range: MenuSelectionRange | null) {
-  if (editor.isDestroyed) return
-  editor.view.dispatch(
+  const view = getEditorView(editor)
+  if (!view) return
+  view.dispatch(
     editor.state.tr
       .setMeta(key, range ? { set: range } : { clear: true })
       .setMeta('addToHistory', false),

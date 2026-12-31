@@ -4,6 +4,7 @@ import { Fragment, type Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
+import { getEditorView } from './editor-view'
 import { isMermaidLanguage } from './mermaid-render'
 
 export type ListTypeName = 'bulletList' | 'orderedList' | 'taskList'
@@ -141,8 +142,9 @@ export const BlockHighlight = Extension.create({
 })
 
 export function setBlockHighlight(editor: Editor, range: BlockHighlightRange | null) {
-  if (editor.isDestroyed) return
-  editor.view.dispatch(
+  const view = getEditorView(editor)
+  if (!view) return
+  view.dispatch(
     editor.state.tr
       .setMeta(blockHighlightKey, range ? { set: range } : { clear: true })
       .setMeta('addToHistory', false),

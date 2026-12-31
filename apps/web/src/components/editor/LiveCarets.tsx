@@ -4,6 +4,7 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import type { Awareness } from 'y-protocols/awareness'
 import * as Y from 'yjs'
 import { type LiveUser, onColor } from '../../lib/collab/people'
+import { getEditorDom, getEditorView } from './editor-view'
 
 interface Caret {
   id: number
@@ -24,15 +25,18 @@ export function LiveCarets({ editor, awareness }: { editor: Editor; awareness: A
   const [carets, setCarets] = useState<Caret[]>([])
 
   useEffect(() => {
+    const dom = getEditorDom(editor)
+    if (!dom) return
     let frame = 0
     const measure = () => {
       if (awareness.getStates().size <= 1) {
         setCarets((prev) => (prev.length === 0 ? prev : []))
         return
       }
+      const view = getEditorView(editor)
       const origin = box.current?.getBoundingClientRect()
-      const ystate = ySyncPluginKey.getState(editor.state)
-      if (!origin || editor.isDestroyed || !ystate?.binding || !ystate.binding.mapping.size) {
+      const ystate = view ? ySyncPluginKey.getState(editor.state) : null
+      if (!origin || !view || !ystate?.binding?.mapping.size) {
         setCarets((prev) => (prev.length === 0 ? prev : []))
         return
       }
@@ -50,7 +54,7 @@ export function LiveCarets({ editor, awareness }: { editor: Editor; awareness: A
         const pos = Math.min(Math.max(head, 0), editor.state.doc.content.size)
         let at: { left: number; top: number; bottom: number }
         try {
-          at = editor.view.coordsAtPos(pos)
+          at = view.coordsAtPos(pos)
         } catch {
           continue
         }
@@ -73,7 +77,7 @@ export function LiveCarets({ editor, awareness }: { editor: Editor; awareness: A
     awareness.on('change', schedule)
     editor.on('transaction', schedule)
     const resize = new ResizeObserver(schedule)
-    resize.observe(editor.view.dom)
+    resize.observe(dom)
     return () => {
       cancelAnimationFrame(frame)
       awareness.off('change', schedule)

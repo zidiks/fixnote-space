@@ -86,23 +86,38 @@ export function AppContextMenu({
 
   useEffect(() => {
     if (!target) return
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
+      if (menuRef.current?.contains(e.target as Node)) return
+      onClose()
+    }
+    const onContext = (e: MouseEvent) => {
       if (menuRef.current?.contains(e.target as Node)) return
       onClose()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+      }
     }
-    const onScroll = () => onClose()
-    window.addEventListener('mousedown', onDown, true)
-    window.addEventListener('keydown', onKey)
+    const onScroll = (e: Event) => {
+      const node = e.target instanceof Node ? e.target : null
+      if (node && menuRef.current?.contains(node)) return
+      onClose()
+    }
+    const onBlur = () => onClose()
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('contextmenu', onContext, true)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('blur', onScroll)
+    window.addEventListener('blur', onBlur)
     return () => {
-      window.removeEventListener('mousedown', onDown, true)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('contextmenu', onContext, true)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('blur', onScroll)
+      window.removeEventListener('blur', onBlur)
     }
   }, [target, onClose])
 

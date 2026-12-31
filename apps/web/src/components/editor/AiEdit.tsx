@@ -59,6 +59,7 @@ import {
   replaceWithMarkdown,
   setAiRange,
 } from './ai-range'
+import { getEditorView } from './editor-view'
 import { FormatBar } from './FormatBar'
 
 type Target = 'selection' | 'note'
@@ -824,46 +825,49 @@ function measureAiAnchorRect(
   range: AiRange,
   fallback?: AiAnchorRect,
 ): AiAnchorRect | null {
-  try {
-    const startDom = editor.view.domAtPos(range.from)
-    const endDom = editor.view.domAtPos(range.to)
-    const domRange = document.createRange()
-    domRange.setStart(startDom.node, startDom.offset)
-    domRange.setEnd(endDom.node, endDom.offset)
-    const visibleRects = [...domRange.getClientRects()].filter(
-      (r) => (r.width > 0 || r.height > 0) && (r.left !== 0 || r.top !== 0 || r.bottom !== 0),
-    )
-    if (visibleRects.length > 0) {
-      let left = Number.POSITIVE_INFINITY
-      let top = Number.POSITIVE_INFINITY
-      let bottom = Number.NEGATIVE_INFINITY
-      for (const r of visibleRects) {
-        if (r.left < left) left = r.left
-        if (r.top < top) top = r.top
-        if (r.bottom > bottom) bottom = r.bottom
+  const view = getEditorView(editor)
+  if (view) {
+    try {
+      const startDom = view.domAtPos(range.from)
+      const endDom = view.domAtPos(range.to)
+      const domRange = document.createRange()
+      domRange.setStart(startDom.node, startDom.offset)
+      domRange.setEnd(endDom.node, endDom.offset)
+      const visibleRects = [...domRange.getClientRects()].filter(
+        (r) => (r.width > 0 || r.height > 0) && (r.left !== 0 || r.top !== 0 || r.bottom !== 0),
+      )
+      if (visibleRects.length > 0) {
+        let left = Number.POSITIVE_INFINITY
+        let top = Number.POSITIVE_INFINITY
+        let bottom = Number.NEGATIVE_INFINITY
+        for (const r of visibleRects) {
+          if (r.left < left) left = r.left
+          if (r.top < top) top = r.top
+          if (r.bottom > bottom) bottom = r.bottom
+        }
+        return { left, top, bottom }
       }
-      return { left, top, bottom }
+    } catch {
+      // Fall through to ProseMirror coordinate measurement.
     }
-  } catch {
-    // Fall through to ProseMirror coordinate measurement.
-  }
 
-  try {
-    const start = editor.view.coordsAtPos(range.from)
-    const end = editor.view.coordsAtPos(range.to)
-    const startOk = isValidCoord(start)
-    const endOk = isValidCoord(end)
-    if (startOk && endOk) {
-      return {
-        left: Math.min(start.left, end.left),
-        top: Math.min(start.top, end.top),
-        bottom: Math.max(start.bottom, end.bottom),
+    try {
+      const start = view.coordsAtPos(range.from)
+      const end = view.coordsAtPos(range.to)
+      const startOk = isValidCoord(start)
+      const endOk = isValidCoord(end)
+      if (startOk && endOk) {
+        return {
+          left: Math.min(start.left, end.left),
+          top: Math.min(start.top, end.top),
+          bottom: Math.max(start.bottom, end.bottom),
+        }
       }
+      if (startOk) return { left: start.left, top: start.top, bottom: start.bottom }
+      if (endOk) return { left: end.left, top: end.top, bottom: end.bottom }
+    } catch {
+      // Fall through to fallback rect.
     }
-    if (startOk) return { left: start.left, top: start.top, bottom: start.bottom }
-    if (endOk) return { left: end.left, top: end.top, bottom: end.bottom }
-  } catch {
-    // Fall through to fallback rect.
   }
 
   return fallback && isValidCoord(fallback) ? fallback : null
@@ -907,16 +911,38 @@ function computeFloatingPlacement(
 function FloatingPanel({
   editor,
   fallbackAnchor,
+  canDismissOutside = true,
+  onDismissOutside,
   children,
 }: {
   editor: Editor
   fallbackAnchor?: AiAnchorRect
+  canDismissOutside?: boolean
+  onDismissOutside?: () => void
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<FloatingPlacement | null>(() =>
     computeFloatingPlacement(editor, null, fallbackAnchor),
   )
+
+  useEffect(() => {
+    if (!canDismissOutside || !onDismissOutside) return
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null
+      if (!target) return
+      if (ref.current?.contains(target)) return
+      if (
+        target instanceof Element &&
+        target.closest('[data-sonner-toaster], [data-radix-popper-content-wrapper]')
+      ) {
+        return
+      }
+      onDismissOutside()
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    return () => window.removeEventListener('pointerdown', onPointerDown, true)
+  }, [canDismissOutside, onDismissOutside])
 
   useLayoutEffect(() => {
     let frame = 0
@@ -1084,7 +1110,12 @@ export function AiEditLayer({
       </BubbleMenu>
 
       {s?.target === 'selection' ? (
-        <FloatingPanel editor={editor} fallbackAnchor={s.anchorRect}>
+        <FloatingPanel
+          editor={editor}
+          fallbackAnchor={s.anchorRect}
+          canDismissOutside={s.phase.kind !== 'running'}
+          onDismissOutside={ai.close}
+        >
           <AiEditBody
             ai={ai}
             pickingLang={pickingLang}

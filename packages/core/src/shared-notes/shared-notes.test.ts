@@ -1185,4 +1185,44 @@ describe('shared folders', () => {
       true,
     )
   })
+
+  it('does not duplicate call summary content when two devices race to share a folder note', async () => {
+    const annAcc = await account('ann', 'ann@x.io')
+    const ann1 = await annAcc.device()
+    const ann2 = await annAcc.device()
+
+    // Both devices share the same folder (`Work`) as owner.
+    const now = clock()
+    const work = await ann1.repo.createFolder('Work')
+    await ann2.db.execute(
+      `INSERT INTO folders (id, parent_id, name, sort, created_at, updated_at, dirty)
+       VALUES (?, NULL, 'Work', 0, ?, ?, 0)`,
+      [work.id, now, now],
+    )
+    await ann1.shared.shareFolder(work.id)
+    await ann2.shared.sync()
+
+    // Both devices hold the same unshared full call-summary note inside `Work` (e.g. synced before
+    // promotion or moved into the shared folder) and sync concurrently.
+    const callSummary =
+      '# Call · 15 min\n\n## Summary\nAgreed on launch date.\n\n## Tasks\n- [ ] Ship release'
+    for (const d of [ann1, ann2]) {
+      await d.db.execute(
+        `INSERT INTO notes (id, folder_id, type, title, content, search_text, created_at, updated_at, edited_at, dirty)
+         VALUES ('call-note-1', ?, 'text', 'Call · 15 min', ?, ?, ?, ?, ?, 1)`,
+        [work.id, callSummary, callSummary, now, now, now],
+      )
+    }
+
+    await Promise.all([ann1.shared.sync(), ann2.shared.sync()])
+    await ann1.shared.sync()
+    await ann2.shared.sync()
+
+    const n1 = await ann1.repo.getNote('call-note-1')
+    const n2 = await ann2.repo.getNote('call-note-1')
+    expect(n1?.sharedId).toBeTruthy()
+    expect(n2?.sharedId).toBe(n1?.sharedId)
+    expect(n1?.content).toBe(callSummary)
+    expect(n2?.content).toBe(callSummary)
+  })
 })
